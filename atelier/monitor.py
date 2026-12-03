@@ -39,11 +39,17 @@ def _gpu_limit() -> int:
 GPU_LIMIT = _gpu_limit()
 
 
+def _rss(proc) -> int:
+    try:
+        return proc.memory_info().rss
+    except psutil.Error:  # a child (FaceFusion, the Wi-Fi announcer) can exit between listing and reading
+        return 0
+
+
 def snapshot() -> dict:
     vm = psutil.virtual_memory()
     disk = shutil.disk_usage(config.HOME)
-    children = _proc.children(recursive=True)
-    rss = _proc.memory_info().rss + sum(c.memory_info().rss for c in children if c.is_running())
+    rss = _rss(_proc) + sum(_rss(c) for c in _proc.children(recursive=True))
     loaded = engines.loaded()
     gpu = _gpu()
     # macOS's IOAccelerator counter misses MLX buffers; never report less than our own engines hold.

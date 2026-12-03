@@ -415,3 +415,16 @@ def test_example_inputs_become_uploads():
         assert (config.UPLOADS / name).read_bytes() == (server.SAMPLES / examples[0]).read_bytes()
     assert client.post("/api/samples/..%2Fstyle.css").status_code in (404, 405)  # never served from outside samples/
     assert client.post("/api/samples/nope.jpg").status_code == 404
+
+
+def test_monitor_survives_a_child_process_that_just_exited(monkeypatch):
+    import psutil
+
+    from atelier import monitor
+
+    class Gone:
+        def memory_info(self):
+            raise psutil.ZombieProcess(12375)
+
+    monkeypatch.setattr(monitor._proc, "children", lambda recursive=False: [Gone()])
+    assert monitor.snapshot()["app_rss"] > 0
