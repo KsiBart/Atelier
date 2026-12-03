@@ -1,0 +1,77 @@
+{
+  "_about": "Example prompts offered in the Examples menu of each screen. Add your own in ~/Library/Application Support/Atelier/prompts.json with the same shape: they are listed first. params may set any of the screen's settings (width, height, count, steps, seconds, fast, ...). Keep people fictional.",
+  "image": [
+    {
+      "label": "Cozy reading nook",
+      "prompt": "A cozy reading nook with a green velvet armchair, a tall window with afternoon sun, potted plants and stacks of old books, warm light, photorealistic, 35mm",
+      "params": { "width": 1360, "height": 768 }
+    },
+    {
+      "label": "Studio portrait",
+      "prompt": "Studio portrait of a fictional woman in her 40s with short silver hair and a navy turtleneck, soft window light from the left, plain warm grey background, sharp focus, photorealistic",
+      "params": { "width": 880, "height": 1184 }
+    },
+    {
+      "label": "Rainy neon street",
+      "prompt": "A narrow city street at night in the rain, neon signs in pink and teal reflected on wet cobblestones, a lone cyclist with an umbrella, cinematic, shallow depth of field",
+      "params": { "width": 1360, "height": 768 }
+    },
+    {
+      "label": "Product shot",
+      "prompt": "A minimalist ceramic coffee mug on a light oak table, soft morning light, clean beige background, product photography, high detail",
+      "params": { "width": 1024, "height": 1024 }
+    },
+    {
+      "label": "Poster with text",
+      "prompt": "A vintage travel poster for a coastal town, bold headline text \"VISIT ATELIER BAY\", a lighthouse on a cliff, sailboats, flat illustration style, warm orange and teal palette",
+      "params": { "width": 880, "height": 1184 }
+    },
+    {
+      "label": "Mountain lake at dawn",
+      "prompt": "A glassy alpine lake at dawn surrounded by snowy peaks, mist on the water, a small red canoe on the shore, landscape photography, ultra detailed",
+      "params": { "width": 1360, "height": 768 }
+    },
+    {
+      "label": "Food, top view",
+      "prompt": "Top-down photo of a rustic table with fresh pasta, cherry tomatoes, basil and olive oil in small bowls, natural light, food photography",
+      "params": { "width": 1024, "height": 1024 }
+    },
+    {
+      "label": "Watercolour fox",
+      "prompt": "A watercolour illustration of a red fox curled up asleep in a snowy forest, soft washes of blue and orange, white paper texture, children's book style",
+      "params": { "width": 1184, "height": 880 }
+    }
+  ],
+  "video": [
+    {
+      "label": "Waves at sunset",
+      "prompt": "Slow aerial shot gliding over turquoise waves breaking on a white sand beach at sunset, warm golden light, gentle sound of surf and seagulls",
+      "params": { "width": 1280, "height": 704, "seconds": 5 }
+    },
+    {
+      "label": "Barista pouring latte art",
+      "prompt": "Close-up of a fictional barista's hands pouring steamed milk into a cup, forming a heart of latte art, steam rising, soft cafe chatter and the hiss of the espresso machine",
+      "params": { "width": 1280, "height": 704, "seconds": 5 }
+    },
+    {
+      "label": "Rainy window, vertical",
+      "prompt": "Raindrops running down a window at night, blurred city lights behind, slow focus pull, the sound of steady rain and distant thunder",
+      "params": { "width": 704, "height": 1280, "seconds": 6 }
+    },
+    {
+      "label": "Forest walk",
+      "prompt": "Handheld camera walking along a misty forest path at sunrise, light rays through tall pines, birdsong and footsteps on leaves",
+      "params": { "width": 1280, "height": 704, "seconds": 8 }
+    },
+    {
+      "label": "Talking chef",
+      "prompt": "A fictional chef in a bright kitchen looks at the camera and says \"Today we're making fresh pasta\", then smiles and lifts a bowl of flour, natural light, kitchen sounds",
+      "params": { "width": 1280, "height": 704, "seconds": 5 }
+    },
+    {
+      "label": "Quick draft (Fast)",
+      "prompt": "A paper boat drifting down a small stream after rain, slow camera follow, sound of trickling water",
+      "params": { "width": 768, "height": 512, "seconds": 3, "fast": true }
+    }
+  ]
+}

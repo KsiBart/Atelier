@@ -135,6 +135,23 @@ function progressCard(job) {
     h("div", { class: "bar" }, h("i", { style: `width:${pct(job.progress)}` })));
 }
 
+// "Examples…" menu above a prompt: picking one fills in its prompt and settings (atelier/prompts.json, then yours).
+export function promptExamples(kind, form, sizes, rebuild) {
+  const select = h("select", { class: "examples-select", title: "Fill in an example prompt" }, h("option", { value: "" }, "Examples…"));
+  api.prompts().then((all) => {
+    const list = all[kind] || [];
+    select.append(...list.map((e, i) => h("option", { value: i }, e.label)));
+    select.onchange = () => {
+      const e = list[select.value];
+      if (!e) return;
+      restore(form, { ...e.params, prompt: e.prompt, negative_prompt: e.negative_prompt }, sizes);
+      rebuild();
+    };
+    if (all.error) select.title = `Your prompts file has an error: ${all.error}`;
+  }).catch(() => select.remove());
+  return select;
+}
+
 // Model picker shared by the views. Shows only installed models and points to the Models screen otherwise.
 export function modelPicker(kind, form) {
   const installed = state.models.filter((m) => m.kind === kind && m.status.state === "installed");

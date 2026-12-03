@@ -1,5 +1,5 @@
 import { dropZone, h, slider } from "../ui.js";
-import { generate, modelPicker, restore, studio } from "./studio.js";
+import { generate, modelPicker, promptExamples, restore, studio } from "./studio.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
 const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, fast: false };
@@ -21,7 +21,7 @@ export function videoView() {
       h("h1", {}, "Video"),
       h("p", { class: "sub" }, "Realistic short clips with sound, from text or a start image."),
       modelPicker("video", Object.assign(form, { onModel: build })),
-      h("div", { class: "field" }, h("label", {}, "Prompt", h("output", {}, "⌘↩ to generate")), prompt),
+      h("div", { class: "field" }, h("label", {}, "Prompt", promptExamples("video", form, SIZES, build), h("output", {}, "⌘↩ to generate")), prompt),
       h("div", { class: "field" }, h("label", {}, "Start image (optional)"),
         dropZone({ label: "Animate an image", value: form.image, onChange: (n) => (form.image = n), examples: "start" })),
       h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),

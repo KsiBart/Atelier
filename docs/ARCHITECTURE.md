@@ -107,6 +107,8 @@ By default one job runs at a time: the GPU and unified memory are shared, and ot
 
 **Live preview.** After each denoising step (at most ~3 a second) the image engine turns the model's current guess of the finished image into a quarter-size JPEG without the VAE: the guess comes from two consecutive Euler steps (`latents − σ_next·v`), and a linear map takes the 64 latent channels at each 1/16-scale position to a 4×4 block of RGB pixels (`engines/qwen_preview.npz`, fitted by `scripts/fit_preview.py`; refit if the model or its VAE changes). It costs ~20 ms and lives in `engines.PREVIEWS` until the job ends; `GET /api/jobs/{id}/preview` serves it, and the canvas shows it as the last slide of a running image run.
 
+**Example prompts.** `atelier/prompts.json` lists ready-made prompts per screen (`image`, `video`): each has a `label`, a `prompt`, an optional `negative_prompt` and `params` (any of the screen's settings: `width`, `height`, `count`, `steps`, `seconds`, `fast`, …). Your own file, `<settings folder>/prompts.json` (Settings → App → Example prompts → Show file), has the same shape; its entries come first and survive updates. `GET /api/prompts` merges both, skips invalid entries, and reports a broken file in `error` instead of failing. The Mac and the iPhone show them in the **Examples…** menu above the prompt.
+
 **Example inputs** live in `atelier/ui/assets/samples/` (listed in `index.json`, each tagged `face`, `target` or `start`), all generated with Atelier and showing fictional people. `POST /api/samples/<file>` copies one into `uploads/`, so jobs still only read uploads.
 
 ## Memory

@@ -1,5 +1,6 @@
 // App state + the server connection. Views read `state` and re-render on `subscribe`.
 
+let promptsCache; // example prompts, loaded once per window
 export const state = { models: [], jobs: new Map(), system: null, history: [], settings: null, updates: null };
 const listeners = new Set();
 
@@ -37,6 +38,7 @@ export const api = {
   },
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
+  prompts: () => (promptsCache ??= call("GET", "/api/prompts").catch((e) => { promptsCache = null; throw e; })),
   useSample: (file) => call("POST", `/api/samples/${encodeURIComponent(file)}`),
   upload: (file) => call("PUT", `/api/uploads/${encodeURIComponent(file.name)}`, file, true),
   settings: async () => { state.settings = await call("GET", "/api/settings"); applyTheme(); emit("settings"); },

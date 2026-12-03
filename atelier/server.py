@@ -14,9 +14,11 @@ REST
   PUT    /api/uploads/{name}         raw file body -> {"name": stored name}
   POST   /api/samples/{file}         copy an example input (ui/assets/samples, listed in index.json) to uploads -> {"name"}
   GET    /api/system                 monitor snapshot
+  GET    /api/prompts                example prompts per screen: yours (<settings folder>/prompts.json) first, then
+                                     the built-in atelier/prompts.json -> {image: [...], video: [...], user_file, error}
   GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
   POST   /api/pick-folder            native folder dialog (app window only) -> {"path"}
-  POST   /api/open/{models|data|logs} reveal a folder in Finder
+  POST   /api/open/{models|data|logs|prompts} reveal a folder (or your prompts file, created empty) in Finder
   POST   /api/restart                re-exec the app (applies folder / port changes)
   POST   /api/engines/unload         free all loaded model weights
   GET    /api/hf, POST /api/hf/login {token}, POST /api/hf/logout   Hugging Face account for gated models
@@ -34,6 +36,7 @@ Static
 """
 
 import asyncio
+import json
 import hmac
 import os
 import re
@@ -67,7 +70,7 @@ LOOPBACK = {"127.0.0.1", "::1", "testclient"}
 
 def _lan_allowed(method: str, path: str) -> bool:
     """What another device may do: generate, watch, list, open, delete results. Never settings, updates or the Mac."""
-    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/", "/assets/samples/"))):
+    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs", "/api/prompts") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/", "/assets/samples/"))):
         return True
     return (
         (method == "POST" and (path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith("/cancel"))))
@@ -315,10 +318,40 @@ async def pick(request: Request):
 @app.post("/api/open/{what}")
 def open_folder(what: str):
     paths = config.paths()
+    if what == "prompts":
+        if not USER_PROMPTS.exists():
+            USER_PROMPTS.write_text(json.dumps({"image": [], "video": []}, indent=2) + "\n")
+        subprocess.run(["open", "-R", str(USER_PROMPTS)])
+        return {"ok": True}
     if what not in ("models", "data", "logs"):
         raise HTTPException(404)
     subprocess.run(["open", paths[what]])
     return {"ok": True}
+
+
+BUILTIN_PROMPTS = Path(__file__).parent / "prompts.json"
+USER_PROMPTS = config.APP_DIR / "prompts.json"
+
+
+def _prompt_entries(data, kind: str) -> list[dict]:
+    """Valid entries only: a label and a prompt (text), optional negative_prompt and params (an object)."""
+    out = []
+    for e in (data.get(kind) or []) if isinstance(data, dict) else []:
+        if isinstance(e, dict) and isinstance(e.get("label"), str) and isinstance(e.get("prompt"), str) and e["prompt"].strip():
+            out.append({"label": e["label"][:80], "prompt": e["prompt"], "negative_prompt": str(e.get("negative_prompt") or ""),
+                        "params": e["params"] if isinstance(e.get("params"), dict) else {}})
+    return out
+
+
+@app.get("/api/prompts")
+def prompts():
+    builtin, error = json.loads(BUILTIN_PROMPTS.read_text()), None
+    try:
+        mine = json.loads(USER_PROMPTS.read_text()) if USER_PROMPTS.exists() else {}
+    except ValueError as e:  # a typo in the user's file must not hide the built-in examples
+        mine, error = {}, f"{USER_PROMPTS.name}: {e}"
+    return {kind: _prompt_entries(mine, kind) + _prompt_entries(builtin, kind) for kind in ("image", "video")} | {
+        "user_file": str(USER_PROMPTS), "error": error}
 
 
 def _restart_soon():

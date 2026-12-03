@@ -1,6 +1,6 @@
 import { state } from "../store.js";
 import { dropZone, h, slider } from "../ui.js";
-import { generate, modelPicker, restore, studio } from "./studio.js";
+import { generate, modelPicker, promptExamples, restore, studio } from "./studio.js";
 
 const SIZES = { "1:1": [1024, 1024], "4:3": [1184, 880], "3:4": [880, 1184], "16:9": [1360, 768], "9:16": [768, 1360], "2K": [2048, 2048] };
 
@@ -26,7 +26,7 @@ export function imageView() {
       h("h1", {}, "Image"),
       h("p", { class: "sub" }, m ? m.description : "Text to image"),
       picker,
-      h("div", { class: "field" }, h("label", {}, "Prompt", h("output", {}, "⌘↩ to generate")), prompt),
+      h("div", { class: "field" }, h("label", {}, "Prompt", promptExamples("image", form, SIZES, build), h("output", {}, "⌘↩ to generate")), prompt),
       h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
       slider("Images", form, "count", { min: 1, max: 8 }),
       h("details", {}, h("summary", {}, "Advanced"), h("div", {},

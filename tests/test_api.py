@@ -450,3 +450,21 @@ def test_preview_decoder_shape():
 
     img = Image.open(io.BytesIO(preview(mx.zeros((1, 48 * 80, 64)), 1280, 768)))
     assert img.size == (320, 192)  # a quarter of the final size, same shape
+
+
+def test_example_prompts_merge_yours_first_and_survive_a_broken_file():
+    from atelier import server
+
+    body = client.get("/api/prompts").json()
+    assert body["image"] and body["video"] and body["error"] is None
+    assert all(e["label"] and e["prompt"] for e in body["image"] + body["video"])
+    server.USER_PROMPTS.write_text('{"image": [{"label": "Mine", "prompt": "my cat", "params": {"width": 512}}, {"label": "no prompt"}]}')
+    try:
+        body = client.get("/api/prompts").json()
+        assert body["image"][0] == {"label": "Mine", "prompt": "my cat", "negative_prompt": "", "params": {"width": 512}}
+        assert all(e["label"] != "no prompt" for e in body["image"])  # invalid entries are skipped
+        server.USER_PROMPTS.write_text("{not json")
+        body = client.get("/api/prompts").json()
+        assert body["error"] and body["image"]  # built-in examples still there
+    finally:
+        server.USER_PROMPTS.unlink()

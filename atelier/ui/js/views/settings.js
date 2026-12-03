@@ -179,6 +179,8 @@ export function settingsView() {
         row("Appearance", null, segmented("theme")),
         row("Open on", null, select("start_view")),
         row("Monitor layout", null, segmented("monitor_layout")),
+        row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as atelier/prompts.json.",
+          h("button", { class: "btn", onclick: () => api.open("prompts") }, "Show file")),
         row("Port", "0 picks the first free port from 7860, so each copy of Atelier keeps its own.", (() => {
           const el = h("input", { type: "number", min: 0, max: 65535, value: s.values.port });
           el.onchange = () => save({ port: Number(el.value) });
