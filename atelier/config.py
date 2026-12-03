@@ -32,9 +32,10 @@ def auto_folder(name: str) -> Path:
 
 
 try:
-    APP_NAME = app_name(tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["name"])
+    APP_PKG = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["name"]  # the distribution name, e.g. "atelier"
+    APP_NAME = app_name(APP_PKG)  # "atelier-uncensored" -> "Atelier-Uncensored"
 except (OSError, KeyError, tomllib.TOMLDecodeError):
-    APP_NAME = "Atelier"
+    APP_PKG, APP_NAME = "atelier", "Atelier"
 APP_DIR = Path(os.environ["ATELIER_HOME"]).expanduser() if os.environ.get("ATELIER_HOME") else Path.home() / "Library/Application Support" / APP_NAME
 SETTINGS_FILE = APP_DIR / "settings.json"
 
