@@ -6,7 +6,7 @@ Guide for AI coding agents (and humans in a hurry) working on Atelier.
 
 A local macOS app for Apple Silicon: image generation, video generation and face swap with open models. Python backend (FastAPI + one job queue), a no-build HTML/JS UI in a pywebview window. No cloud, no accounts, no telemetry.
 
-Read `docs/ARCHITECTURE.md` first: it maps every file and folder, in the repo and in the data folder.
+Read `docs/ARCHITECTURE.md` first: it maps every file and folder, in the repo and in the data folder. Then `docs/STATUS.md`: what works (with measurements), open items, and the hard-won lessons about GPU memory.
 
 ## Run
 
