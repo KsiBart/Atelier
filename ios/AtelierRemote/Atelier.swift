@@ -207,6 +207,9 @@ final class Atelier {
 
     func system() async throws -> SystemStats { try await get("/api/system") }
 
+    /// The newest step preview of a running image job (a small JPEG), or nil before the first step and after the end.
+    func preview(_ id: String) async -> Data? { try? await request("GET", "/api/jobs/\(id)/preview") }
+
     /// A result's file. `full` asks for the big view (the Mac app keeps it apart from thumbnails).
     func mediaURL(_ output: String, full: Bool = false) -> URL? {
         guard let server else { return nil }

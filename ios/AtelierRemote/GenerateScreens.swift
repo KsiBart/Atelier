@@ -71,10 +71,49 @@ struct JobProgress: View {
                     .font(.footnote.monospacedDigit()).foregroundStyle(Theme.muted)
             }
             GradientBar(value: job.progress)
+            if job.kind == "image" && job.state == "running" { LivePreview(job: job) }
             if !job.outputs.isEmpty { LiveResults(job: job) }
             Button(job.outputs.isEmpty ? "Cancel" : "Stop and keep \(job.outputs.count)", role: .destructive) { Task { try? await api.cancel(job.id) } }
                 .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.err)
         }
+    }
+}
+
+/// The image being rendered, sharpening step by step (the Mac's live preview), scaled up to the image's shape.
+struct LivePreview: View {
+    @Environment(Atelier.self) private var api
+    let job: Job
+    @State private var frame: UIImage?
+
+    var body: some View {
+        let p = job.params
+        let ratio = Double(p["width"]?.int ?? 1) / Double(max(p["height"]?.int ?? 1, 1))
+        let total = p["count"]?.int ?? 1
+        Group { // nothing to show until the first step (e.g. while the model loads)
+            if let frame {
+                Image(uiImage: frame).resizable().interpolation(.medium)
+                    .aspectRatio(ratio, contentMode: .fit)
+                    .transition(.opacity).id(frame) // fades in each new step
+                    .overlay(alignment: .topLeading) {
+                        Text(total > 1 ? "Live preview · image \(min(job.outputs.count + 1, total)) of \(total)" : "Live preview")
+                            .font(.caption.bold()).padding(.horizontal, 8).padding(.vertical, 4)
+                            .background(.black.opacity(0.55), in: .capsule).foregroundStyle(.white).padding(8)
+                    }
+                    .clipShape(.rect(cornerRadius: 10))
+                    .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
+                    .frame(maxWidth: 520, maxHeight: 300, alignment: .leading) // Cancel stays on screen, even on the open Duo
+            } else {
+                Color.clear.frame(height: 0) // keeps the polling task alive (an empty Group never appears)
+            }
+        }
+            .task(id: job.id) {
+                while !Task.isCancelled {
+                    if let data = await api.preview(job.id), let image = UIImage(data: data) {
+                        withAnimation(.easeOut(duration: 0.25)) { frame = image }
+                    }
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
     }
 }
 
