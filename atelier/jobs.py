@@ -120,8 +120,10 @@ class Queue:
                     self._cv.wait(timeout=2)  # also picks up a changed parallel_jobs setting
             self._publish(job)
             try:
-                engine = engines.get(BY_ID[job.model].engine, busy=self._busy_engines(job))
-                outputs = engine.run(job, BY_ID[job.model], lambda frac, stage="": self._progress(job, frac, stage))
+                name = BY_ID[job.model].engine
+                engine = engines.get(name, busy=self._busy_engines(job))
+                progress = lambda frac, stage="": self._progress(job, frac, stage)  # noqa: E731
+                outputs = engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)
                 job.outputs = [str(p.relative_to(config.OUTPUTS)) for p in outputs]
                 job.state, job.progress = "done", 1.0
             except Cancelled:

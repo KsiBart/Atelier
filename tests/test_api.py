@@ -468,3 +468,23 @@ def test_example_prompts_merge_yours_first_and_survive_a_broken_file():
         assert body["error"] and body["image"]  # built-in examples still there
     finally:
         server.USER_PROMPTS.unlink()
+
+
+def test_an_engine_always_runs_on_the_same_thread():
+    import threading
+
+    seen = []
+    real = FakeEngine.run
+
+    def spy(self, job, model, progress):
+        seen.append(threading.get_ident())
+        return real(self, job, model, progress)
+
+    FakeEngine.run = spy
+    try:
+        ids = [client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": f"t{i}"}}).json()["id"] for i in range(4)]
+        for i in ids:
+            wait(i)
+    finally:
+        FakeEngine.run = real
+    assert len(seen) == 4 and len(set(seen)) == 1  # MLX streams belong to one thread: never hop
