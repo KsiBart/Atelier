@@ -1,0 +1,36 @@
+# Xcode project for the Atelier iPhone app. Generate it with `xcodegen` in this folder (see README.md).
+name: AtelierRemote
+options:
+  bundleIdPrefix: io.github.ksibart
+  deploymentTarget:
+    iOS: "18.0"
+targets:
+  AtelierRemote:
+    type: application
+    platform: iOS
+    sources: [AtelierRemote]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.ksibart.atelier.remote
+        PRODUCT_NAME: Atelier
+        MARKETING_VERSION: "0.1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        SWIFT_VERSION: "5.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        CODE_SIGN_STYLE: Automatic
+    info:
+      path: AtelierRemote/Info.plist
+      properties:
+        CFBundleDisplayName: Atelier
+        UILaunchScreen: {}
+        # every orientation and no UIRequiresFullScreen: the app resizes with the screen (iPhone Duo, iPad, Split View)
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: true
+        NSBonjourServices: [_atelier._tcp]
+        NSLocalNetworkUsageDescription: Atelier looks for your Mac running Atelier on this Wi-Fi to generate images and video.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        NSPhotoLibraryAddUsageDescription: Atelier saves the results you choose to your Photos.

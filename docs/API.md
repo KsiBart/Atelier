@@ -20,7 +20,7 @@ Each call waits for the result, reports progress, and returns `{job_id, files, s
 
 ## REST
 
-The address is in `~/Library/Application Support/Atelier/server.json` (`{"url": "http://127.0.0.1:<port>"}`), written at every start; the app window picks a new port each launch unless Settings → App → Port is set. `--server` uses 7860.
+The address is in `~/Library/Application Support/Atelier/server.json` (`{"url": "http://127.0.0.1:<port>"}`), written at every start; each copy of Atelier takes the first free port from 7860 unless Settings → App → Port is set.
 
 ```bash
 URL=$(python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/Library/Application Support/Atelier/server.json")))["url"])')
@@ -39,6 +39,12 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 
 Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image`. The full route list is at the top of `atelier/server.py`.
 
+## From other devices (iPhone app)
+
+Off by default. With **Settings → Network → Share on local network** on (and a restart), Atelier also listens on the Wi-Fi and announces itself with Bonjour as `_atelier._tcp` (TXT `name=<app name>`, `key=yes|no`), so the iPhone app lists every running Atelier by name and port. Without discovery, use `http://<mac>.local:<port>` as shown in Settings.
+
+Other devices reach `GET /api/info` (`{name, version, key_required}`, always open), `GET /api/models`, `GET /api/system`, the job routes (`GET/POST /api/jobs`, `GET/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`), `PUT /api/uploads/{name}`, `GET /outputs/...`, `GET /uploads/...` and the `/api/events` websocket. Everything else answers 403. With an access key set, send `Authorization: Bearer <key>` (or `?key=<key>` for media URLs); a wrong or missing key answers 401.
+
 ## Security
 
-The API listens on 127.0.0.1 only, so nothing on the network can reach it. Requests that carry another site's `Origin` are refused, so a web page in your browser cannot start jobs. Any program running as you on this Mac can use it, the same as it could use your files.
+Unless you turn on sharing, the API listens on 127.0.0.1 only, so nothing on the network can reach it. Shared, other devices get only the routes above, and only with the key if you set one; use a key on any Wi-Fi you don't control. Requests that carry another site's `Origin` are refused, so a web page in your browser cannot start jobs. Any program running as you on this Mac can use it, the same as it could use your files.

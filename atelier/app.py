@@ -3,9 +3,9 @@
 `atelier` opens the app. `atelier --server` runs only the server on port 7860 (for UI work in a browser).
 """
 
+import atexit
 import json
 import os
-import socket
 import sys
 import threading
 import time
@@ -14,17 +14,11 @@ from pathlib import Path
 
 import uvicorn
 
-from . import config  # sets HF_HUB_CACHE before any engine imports
-
-
-def _free_port() -> int:
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        return s.getsockname()[1]
+from . import config, network  # config sets HF_HUB_CACHE before any engine imports
 
 
 def _serve(port: int) -> uvicorn.Server:
-    server = uvicorn.Server(uvicorn.Config("atelier.server:app", host="127.0.0.1", port=port, log_level="warning"))
+    server = uvicorn.Server(uvicorn.Config("atelier.server:app", host=network.host(), port=port, log_level="warning"))
     threading.Thread(target=server.run, daemon=True, name="server").start()
     for _ in range(200):  # up to 10 s
         try:
@@ -52,20 +46,25 @@ def _brand_process():
 def _announce(port: int):
     """Tell agents where the API is (the window's port changes every launch): atelier-mcp reads this file."""
     (config.APP_DIR / "server.json").write_text(json.dumps({"url": f"http://127.0.0.1:{port}", "pid": os.getpid()}))
+    from . import server
+
+    server.listen_port = port
+    network.announce(port)
+    atexit.register(network.stop)
 
 
 def main():
     port = config.settings()["port"]
+    port = port or network.free_port()
     if "--server" in sys.argv:
-        _announce(port or 7860)
-        uvicorn.run("atelier.server:app", host="127.0.0.1", port=port or 7860)
+        _announce(port)
+        uvicorn.run("atelier.server:app", host=network.host(), port=port)
         return
     import webview
 
     from . import server
 
     _brand_process()
-    port = port or _free_port()
     _serve(port)
     _announce(port)
 

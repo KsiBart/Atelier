@@ -27,7 +27,7 @@ Data (models, outputs) goes to `$ATELIER_HOME`, else `/Volumes/AI/Atelier`, else
 - **Models are data.** New models are `Model(...)` entries in `atelier/models.py`, not new code paths, unless they need a new engine.
 - **Report progress** through the `progress(fraction, stage)` callback and let `Cancelled` propagate. Kill subprocesses on any exception (see `engines/facefusion.py`).
 - **Outputs only through `engines.output_path()`**, inputs only from `config.UPLOADS`. Never accept a path from the client.
-- **Bind to 127.0.0.1 only.** Do not add network-facing options.
+- **This Mac only, unless the owner shares.** The server binds to 127.0.0.1; Settings → Network → Share on local network (off by default) binds every interface. Other devices then pass `server.LanGuard`: only the routes in `_lan_allowed`, plus the access key when one is set. Never widen that list to settings, updates, the Hugging Face sign-in or anything that acts on the Mac, and add no other network-facing option.
 - **No build step for the UI.** Plain ES modules, `h()` from `ui.js`. Colours and spacing come from the CSS variables at the top of `style.css`.
 - **Do not weaken FaceFusion's content filter** or add features meant to make non-consensual images of real people.
 - **No new dependency** for something a few lines can do. Pin engine libraries (`mflux`, `diffusers`) exactly: their APIs move fast.

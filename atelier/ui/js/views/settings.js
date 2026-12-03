@@ -119,6 +119,26 @@ function updatesCard() {
     row("Check for model news", "New weights for your models and new releases from their publishers, every 12 hours.", toggle("check_model_updates")));
 }
 
+// Off by default: the server then answers this Mac only. On, the iPhone app (and anything on the Wi-Fi) can generate,
+// watch and manage results, never change settings; with an access key set, only devices that know it.
+function networkCard() {
+  const s = state.settings;
+  const key = h("input", { type: "text", value: s.values.access_key, placeholder: "No key: anyone on this Wi-Fi", spellcheck: false });
+  key.onchange = () => save({ access_key: key.value.trim() });
+  const generate = () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    save({ access_key: btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "") });
+  };
+  return h("div", { class: "card" }, h("h3", {}, "Network"),
+    row("Share on local network", "Lets the Atelier iPhone app on your Wi-Fi generate, watch and manage results. Settings stay on this Mac. Applies after a restart.", toggle("share_on_network")),
+    s.network?.sharing && s.network.url && row("Address", "The iPhone app finds this Mac on its own; type this only if it does not.", h("code", {}, s.network.url)),
+    h("div", { class: "setting path" },
+      h("div", {}, h("div", { class: "name" }, "Access key"), h("div", { class: "hint" }, "Optional. When set, other devices must enter it. This Mac and agents on it never need it.")),
+      h("div", { class: "ctl" }, key,
+        h("button", { class: "btn", onclick: generate }, "Generate"),
+        s.values.access_key && h("button", { class: "btn", onclick: () => save({ access_key: "" }) }, "Clear"))));
+}
+
 export function settingsView() {
   const root = h("div", { class: "page" });
   const render = () => {
@@ -127,7 +147,7 @@ export function settingsView() {
     root.replaceChildren(h("div", { class: "settings" },
       h("div", { class: "page-head" }, h("h1", {}, "Settings")),
       p.warning && h("div", { class: "banner" }, p.warning),
-      s.restart_needed && h("div", { class: "banner" }, h("span", {}, "Restart Atelier to use the new folders or port. Move existing files between folders in Finder first if you want to keep them."),
+      s.restart_needed && h("div", { class: "banner" }, h("span", {}, "Restart Atelier to apply the new folders, port or network sharing. Move existing files between folders in Finder first if you want to keep them."),
         h("button", { class: "btn", onclick: () => api.restart().then(() => setTimeout(() => location.reload(), 2500)).catch((e) => toast(e.message, true)) }, "Restart now")),
 
       h("div", { class: "card" }, h("h3", {}, "Storage"),
@@ -150,11 +170,13 @@ export function settingsView() {
         row("Appearance", null, segmented("theme")),
         row("Open on", null, select("start_view")),
         row("Monitor layout", null, segmented("monitor_layout")),
-        row("Port", "0 picks a free port each launch. The server only listens on this Mac.", (() => {
+        row("Port", "0 picks the first free port from 7860, so each copy of Atelier keeps its own.", (() => {
           const el = h("input", { type: "number", min: 0, max: 65535, value: s.values.port });
           el.onchange = () => save({ port: Number(el.value) });
           return el;
         })())),
+
+      networkCard(),
 
       updatesCard(),
 

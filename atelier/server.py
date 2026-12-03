@@ -21,7 +21,9 @@ REST
   GET    /api/updates                {app: release status, models: new weights + new publisher releases}
   POST   /api/updates/check          check both now
   POST   /api/updates/apply          update the app to the latest release, then restart
+  GET    /api/info                   {name, version, key_required}: what a phone shows before it connects
 For agents: the running server's address is in <settings folder>/server.json; `atelier-mcp` wraps this API as MCP tools.
+Other devices (Settings → Network, off by default) reach only the routes in _lan_allowed, with the access key if set.
 Requests from a web page of another origin are refused, so a website cannot drive the local API.
 Websocket
   /api/events                        {"type": "job", "job": {...}} and {"type": "system", ...} every second
@@ -30,6 +32,7 @@ Static
 """
 
 import asyncio
+import hmac
 import os
 import re
 import shutil
@@ -44,10 +47,11 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import JSONResponse
+from urllib.parse import parse_qs
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
-from . import config, engines, models, monitor, updates
+from . import config, engines, models, monitor, network, updates
 from .jobs import Queue
 
 UI = Path(__file__).parent / "ui"
@@ -55,6 +59,57 @@ MAX_UPLOAD = 4 * 2**30  # 4 GB: long source videos for face swap
 
 app = FastAPI(title=config.APP_NAME)
 queue = Queue()
+listen_port = None  # set by app.py
+LOOPBACK = {"127.0.0.1", "::1", "testclient"}
+
+
+def _lan_allowed(method: str, path: str) -> bool:
+    """What another device may do: generate, watch, list, open, delete results. Never settings, updates or the Mac."""
+    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/"))):
+        return True
+    return (
+        (method == "POST" and (path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith("/cancel"))))
+        or (method == "DELETE" and path.startswith("/api/jobs/"))
+        or (method == "PUT" and path.startswith("/api/uploads/"))
+        or (method == "WS" and path == "/api/events")
+    )
+
+
+class LanGuard:
+    """Requests from other devices: only when sharing is on, only _lan_allowed routes, with the access key if one is set."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] in ("http", "websocket") and (scope.get("client") or ("",))[0] not in LOOPBACK:
+            s = config.settings()
+            method = "WS" if scope["type"] == "websocket" else scope["method"]
+            if not s["share_on_network"] or not _lan_allowed(method, scope["path"]):
+                return await self._deny(scope, receive, send, 403, "not available over the network")
+            if s["access_key"] and scope["path"] != "/api/info" and not self._key_ok(scope, s["access_key"]):
+                return await self._deny(scope, receive, send, 401, "access key required")
+        await self.app(scope, receive, send)
+
+    @staticmethod
+    def _key_ok(scope, key: str) -> bool:
+        auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode()
+        given = auth.removeprefix("Bearer ").strip() or (parse_qs(scope.get("query_string", b"").decode()).get("key") or [""])[0]
+        return hmac.compare_digest(given.encode(), key.encode())
+
+    @staticmethod
+    async def _deny(scope, receive, send, status, detail):
+        if scope["type"] == "websocket":
+            return await send({"type": "websocket.close", "code": 1008})
+        await JSONResponse({"detail": detail}, status_code=status)(scope, receive, send)
+
+
+app.add_middleware(LanGuard)
+
+
+@app.get("/api/info")
+def info():
+    return {"name": config.APP_NAME, "version": updates.current(), "key_required": bool(config.settings()["access_key"])}
 
 
 @app.middleware("http")
@@ -208,6 +263,7 @@ def _settings_payload():
         "overridden": config.overridden(),
         "can_pick_folder": pick_folder is not None,
         "can_save": save_dialog is not None,
+        "network": {"sharing": _STARTED_WITH["share_on_network"], "url": network.local_url(listen_port) if listen_port else None},
     }
 
 
@@ -244,6 +300,7 @@ def open_folder(what: str):
 def _restart_soon():
     def _exec():
         time.sleep(0.3)  # let the response reach the UI
+        network.stop()  # the next run announces itself again
         os.execv(sys.executable, [sys.executable, "-m", "atelier.app", *sys.argv[1:]])
 
     threading.Thread(target=_exec, daemon=True).start()

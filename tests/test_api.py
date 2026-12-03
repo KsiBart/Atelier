@@ -317,3 +317,38 @@ def server_queue():
     from atelier import server
 
     return server.queue
+
+
+def test_other_devices_only_when_shared_only_allowed_routes_and_with_the_key():
+    phone = TestClient(app, client=("192.168.1.20", 50000))
+    body = {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "from the phone"}}
+    try:
+        assert phone.get("/api/jobs").status_code == 403  # sharing off (the default): nothing from the network
+        client.put("/api/settings", json={"share_on_network": True})
+        assert phone.get("/api/jobs").status_code == 200
+        assert phone.get("/api/settings").status_code == 403  # never settings, updates or the Mac itself
+        assert phone.post("/api/updates/apply").status_code == 403
+        job = phone.post("/api/jobs", json=body).json()
+        assert wait(job["id"])["state"] == "done"
+
+        client.put("/api/settings", json={"access_key": "s3cret"})
+        assert phone.get("/api/jobs").status_code == 401
+        assert phone.get("/api/info").json() == {"name": "Atelier", "version": phone.get("/api/info").json()["version"], "key_required": True}
+        assert phone.get("/api/jobs", headers={"Authorization": "Bearer s3cret"}).status_code == 200
+        assert phone.get("/api/system?key=s3cret").status_code == 200
+        assert phone.get("/api/jobs", headers={"Authorization": "Bearer wrong"}).status_code == 401
+        assert client.get("/api/jobs").status_code == 200  # this Mac never needs the key
+        assert client.put("/api/settings", json={"access_key": "has space"}).status_code == 400
+    finally:
+        client.put("/api/settings", json={"share_on_network": None, "access_key": None})
+
+
+def test_free_port_skips_a_taken_one():
+    import socket
+
+    from atelier import network
+
+    with socket.socket() as taken:
+        taken.bind(("127.0.0.1", 0))
+        port = taken.getsockname()[1]
+        assert network.free_port(port) == port + 1

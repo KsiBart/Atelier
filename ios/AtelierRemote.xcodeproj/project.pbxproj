@@ -1,0 +1,330 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		2C30E141D1938C6E36B38574 /* ServersScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDA31854D0F4B4C39F839DE7 /* ServersScreen.swift */; };
+		9ED357F2FA8BC3E272B7B681 /* GalleryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01D925EE8A10F653B3B34AEB /* GalleryScreen.swift */; };
+		C03B8B52924284CF07A78FB8 /* MonitorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */; };
+		C34C066DB423D14F6B72330D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EC0BF717B21AD80A8BD2F796 /* Assets.xcassets */; };
+		C8DF52D71441F0EC8C6973CE /* GenerateScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */; };
+		D33A354026AAB1428A97FE85 /* AtelierRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */; };
+		FC13E8271208AB4A9925AD26 /* Atelier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 458AD06225AC3749D1224620 /* Atelier.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXFileReference section */
+		01D925EE8A10F653B3B34AEB /* GalleryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryScreen.swift; sourceTree = "<group>"; };
+		2BD43DC19E87E65C80BD59CF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		458AD06225AC3749D1224620 /* Atelier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Atelier.swift; sourceTree = "<group>"; };
+		4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorScreen.swift; sourceTree = "<group>"; };
+		630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierRemoteApp.swift; sourceTree = "<group>"; };
+		8F30E4DBA22082D144D98A41 /* AtelierRemote.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AtelierRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerateScreens.swift; sourceTree = "<group>"; };
+		EC0BF717B21AD80A8BD2F796 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		EDA31854D0F4B4C39F839DE7 /* ServersScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServersScreen.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXGroup section */
+		00615D1E60C0B52E28F05D2E /* AtelierRemote */ = {
+			isa = PBXGroup;
+			children = (
+				EC0BF717B21AD80A8BD2F796 /* Assets.xcassets */,
+				458AD06225AC3749D1224620 /* Atelier.swift */,
+				630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */,
+				01D925EE8A10F653B3B34AEB /* GalleryScreen.swift */,
+				C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */,
+				2BD43DC19E87E65C80BD59CF /* Info.plist */,
+				4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */,
+				EDA31854D0F4B4C39F839DE7 /* ServersScreen.swift */,
+			);
+			path = AtelierRemote;
+			sourceTree = "<group>";
+		};
+		2EDF5A95C0DD1BBD31BF6BE4 = {
+			isa = PBXGroup;
+			children = (
+				00615D1E60C0B52E28F05D2E /* AtelierRemote */,
+				C80DA155F9AC83727729F6B0 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		C80DA155F9AC83727729F6B0 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				8F30E4DBA22082D144D98A41 /* AtelierRemote.app */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		E34C8DD8B0039924A013D3B1 /* AtelierRemote */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 29E9A951971D0D82E2986864 /* Build configuration list for PBXNativeTarget "AtelierRemote" */;
+			buildPhases = (
+				2A25138D2D2DC0DFB478E87C /* Sources */,
+				DB0D522E285D7557A5C5AEB3 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = AtelierRemote;
+			packageProductDependencies = (
+			);
+			productName = AtelierRemote;
+			productReference = 8F30E4DBA22082D144D98A41 /* AtelierRemote.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		6A05C4DDB5AB2D344665D582 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1430;
+				TargetAttributes = {
+					E34C8DD8B0039924A013D3B1 = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = F81892707294E79B8656D5C4 /* Build configuration list for PBXProject "AtelierRemote" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 2EDF5A95C0DD1BBD31BF6BE4;
+			minimizedProjectReferenceProxies = 1;
+			preferredProjectObjectVersion = 77;
+			productRefGroup = C80DA155F9AC83727729F6B0 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				E34C8DD8B0039924A013D3B1 /* AtelierRemote */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		DB0D522E285D7557A5C5AEB3 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				C34C066DB423D14F6B72330D /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		2A25138D2D2DC0DFB478E87C /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FC13E8271208AB4A9925AD26 /* Atelier.swift in Sources */,
+				D33A354026AAB1428A97FE85 /* AtelierRemoteApp.swift in Sources */,
+				9ED357F2FA8BC3E272B7B681 /* GalleryScreen.swift in Sources */,
+				C8DF52D71441F0EC8C6973CE /* GenerateScreens.swift in Sources */,
+				C03B8B52924284CF07A78FB8 /* MonitorScreen.swift in Sources */,
+				2C30E141D1938C6E36B38574 /* ServersScreen.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin XCBuildConfiguration section */
+		7FA5221587BD76E988C47B4C /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = AtelierRemote/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.ksibart.atelier.remote;
+				PRODUCT_NAME = Atelier;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		A9612CF4994EFE5B99AEF7C8 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		E0422463809247F2B1470C07 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 1;
+				INFOPLIST_FILE = AtelierRemote/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 0.1.0;
+				PRODUCT_BUNDLE_IDENTIFIER = io.github.ksibart.atelier.remote;
+				PRODUCT_NAME = Atelier;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		F6E6B4289CC476B7B8999271 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		29E9A951971D0D82E2986864 /* Build configuration list for PBXNativeTarget "AtelierRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				E0422463809247F2B1470C07 /* Debug */,
+				7FA5221587BD76E988C47B4C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		F81892707294E79B8656D5C4 /* Build configuration list for PBXProject "AtelierRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				A9612CF4994EFE5B99AEF7C8 /* Debug */,
+				F6E6B4289CC476B7B8999271 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 6A05C4DDB5AB2D344665D582 /* Project object */;
+}

@@ -8,7 +8,7 @@ Atelier is one Python process with three layers. The UI never talks to a model d
  └───────────────▲──────────────────────────┬─────────────────┘
                  │ websocket /api/events     │ REST /api/*
  ┌───────────────┴──────────────────────────▼─────────────────┐
- │  atelier/server.py   FastAPI on 127.0.0.1 (random port)     │
+ │  atelier/server.py   FastAPI on 127.0.0.1, port 7860+       │
  │  atelier/jobs.py     one worker thread, one job at a time   │
  │  atelier/models.py   catalog + Hugging Face downloader      │
  │  atelier/monitor.py  GPU / RAM / CPU / disk, no sudo        │
@@ -34,6 +34,8 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 | `atelier/models.py` | `CATALOG` of models, install state, the downloader (keeps only the weight shards a repo's index uses). |
 | `atelier/monitor.py` | Snapshot of machine stats, read once a second by the websocket. |
 | `atelier/mcp_server.py` | MCP server for agents (`atelier-mcp`): image and video tools over the REST API. See [API.md](API.md). |
+| `atelier/network.py` | Sharing on the local network (off by default): bind address, first free port from 7860, Bonjour announcement (`_atelier._tcp`). |
+| `ios/` | The iPhone app (SwiftUI): finds Ateliers on the Wi-Fi, generates images and video, gallery, monitor. See ios/README.md. |
 | `atelier/updates.py` | App updates from GitHub releases: check, and fast-forward + `uv sync` + restart. |
 | `atelier/engines/__init__.py` | Engine registry, lazy loading, `output_path()`. |
 | `atelier/engines/*.py` | One file per engine. |
@@ -84,7 +86,9 @@ Three places, all shown and changeable in **Settings**:
 | | `video_cpu_offload` | `engines/ltx_video.py` (diffusers model CPU offload) |
 | | `face_swap_execution`, `face_swap_model` | `engines/facefusion.py` CLI flags |
 | App | `theme`, `start_view`, `monitor_layout` | UI (`store.js`, `app.js`, `views/pages.js`) |
-| | `port` | `app.py` at start |
+| | `port` | `app.py` at start (0 = first free from 7860) |
+| Network | `share_on_network` | `app.py` / `network.py` at start: bind address and Bonjour |
+| | `access_key` | `server.LanGuard`, read per request |
 
 UI preferences live in this file, not in browser storage: the window's port changes every launch, and browser storage is per port.
 
@@ -117,7 +121,7 @@ Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, r
 
 ## Security
 
-* The server binds to `127.0.0.1` only. Nothing is reachable from the network.
+* The server binds to `127.0.0.1` unless **Share on local network** is on (off by default). Then other devices pass `LanGuard` in `server.py`: generate, watch, list, open and delete results only (`_lan_allowed`), never settings, updates, the Hugging Face sign-in or Finder actions, and only with the access key when one is set (`Authorization: Bearer` or `?key=`, compared in constant time). Requests from this Mac never need the key.
 * Upload names are replaced by random ids; job params can only point at files inside `uploads/`.
 * Requests carrying another site's `Origin` header are refused (a web page cannot drive the API); agents and scripts send none.
 * No telemetry. The only network traffic is model downloads you start from the Models screen.

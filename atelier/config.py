@@ -54,7 +54,10 @@ DEFAULT_SETTINGS = {
     "theme": "system",  # system | dark | light
     "start_view": "image",
     "monitor_layout": "graphs",  # graphs | dashboard
-    "port": 0,  # 0 = a free port each launch (restart)
+    "port": 0,  # 0 = the first free port from 7860 (restart)
+    # network: off = this Mac only. On = also reachable on the Wi-Fi (the iOS app); restart
+    "share_on_network": False,
+    "access_key": "",  # "" = none. Other devices must send it (Authorization: Bearer <key> or ?key=); this Mac never
     # updates
     "check_updates": True,  # look for a new Atelier release on GitHub at launch and every 6 h (no download until asked)
     "check_model_updates": True,  # look for new weights of installed models and new releases from model publishers
@@ -71,7 +74,7 @@ CHOICES = {
     "start_view": ["image", "video", "faceswap", "gallery", "monitor"],
     "monitor_layout": ["graphs", "dashboard"],
 }
-RESTART_KEYS = {"models_dir", "data_dir", "port"}
+RESTART_KEYS = {"models_dir", "data_dir", "port", "share_on_network"}
 
 
 # --- hardware tier: the defaults are the best quality this Mac can hold -------------------------------------
@@ -139,6 +142,10 @@ def save_settings(values: dict) -> dict:
             value = int(value)
             if value and not 1024 <= value <= 65535:
                 raise ValueError("port: use 0 (automatic) or 1024-65535")
+        elif key == "access_key":
+            value = str(value).strip()
+            if len(value) > 128 or not value.isprintable() or " " in value:
+                raise ValueError("access key: up to 128 characters, no spaces")
         elif key.endswith("_dir") and value:
             path = Path(value).expanduser()
             if not path.is_absolute():
