@@ -66,6 +66,7 @@ struct ModelInfo: Codable, Identifiable, Hashable {
     let id: String
     let name: String
     let kind: String
+    let description: String?
     let defaults: [String: JSONValue]
     let status: Status
     var installed: Bool { status.state == "installed" }

@@ -1,4 +1,4 @@
-// Image and Video: the same settings as the Mac app, sent as a job to the connected Atelier.
+// Image and Video: the same settings and layout as the Mac app, sent as a job to the connected Atelier.
 // Jobs queue on the Mac (one at a time by default), so Generate always works; finished images show as they arrive.
 
 import PhotosUI
@@ -37,27 +37,43 @@ struct QueueLine: View {
         if running + waiting > 0 {
             Label([running > 0 ? "\(running) running" : nil, waiting > 0 ? "\(waiting) waiting" : nil].compactMap { $0 }.joined(separator: " · "),
                   systemImage: "list.bullet.rectangle")
-                .font(.footnote).foregroundStyle(.secondary)
+                .font(.footnote).foregroundStyle(Theme.muted)
         }
     }
 }
 
-/// Progress of one job: stage, percent, time left, Cancel, and every result finished so far.
+/// The Mac's progress bar: a thin track with the gradient fill.
+struct GradientBar: View {
+    let value: Double
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Theme.panel2)
+                Capsule().fill(Theme.gradient).frame(width: max(6, geo.size.width * min(max(value, 0), 1)))
+            }
+        }
+        .frame(height: 6)
+        .animation(.easeOut(duration: 0.4), value: value)
+    }
+}
+
+/// Progress of one job: stage, time left, percent, Cancel, and every result finished so far.
 struct JobProgress: View {
     @Environment(Atelier.self) private var api
     let job: Job
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(job.state == "queued" ? "Waiting in queue" : (job.stage.isEmpty ? "Starting" : job.stage)).lineLimit(1)
+                Text(job.state == "queued" ? "Waiting in queue" : (job.stage.isEmpty ? "Starting" : job.stage))
+                    .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text).lineLimit(1)
                 Spacer()
-                if let left = job.timeLeft { Text(left).foregroundStyle(.secondary) }
-                Text(job.progress, format: .percent.precision(.fractionLength(0))).monospacedDigit().foregroundStyle(.secondary)
+                Text([job.timeLeft, job.progress.formatted(.percent.precision(.fractionLength(0)))].compactMap { $0 }.joined(separator: " · "))
+                    .font(.footnote.monospacedDigit()).foregroundStyle(Theme.muted)
             }
-            ProgressView(value: job.progress)
+            GradientBar(value: job.progress)
             if !job.outputs.isEmpty { LiveResults(job: job) }
-            Button("Cancel", role: .destructive) { Task { try? await api.cancel(job.id) } }
-                .help(job.outputs.isEmpty ? "Stop the job" : "Stop now and keep the finished images")
+            Button(job.outputs.isEmpty ? "Cancel" : "Stop and keep \(job.outputs.count)", role: .destructive) { Task { try? await api.cancel(job.id) } }
+                .font(.subheadline.weight(.semibold)).foregroundStyle(Theme.err)
         }
     }
 }
@@ -83,23 +99,44 @@ struct RunView: View {
     let run: Run
 
     var body: some View {
-        if let error = run.error {
-            Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.red)
-        }
-        if let job = run.job {
-            if job.isActive {
-                JobProgress(job: job)
-            } else if job.hasResults {
-                if job.state == "cancelled" { Text("Cancelled: kept \(job.outputs.count) finished").font(.footnote).foregroundStyle(.secondary) }
-                RunTile(job: job).frame(maxWidth: 220)
-            } else if job.state == "cancelled" {
-                Text("Cancelled").foregroundStyle(.secondary)
+        if run.error != nil || run.job != nil {
+            VStack(alignment: .leading, spacing: 10) {
+                if let error = run.error {
+                    Label(error, systemImage: "exclamationmark.triangle").font(.subheadline).foregroundStyle(Theme.err)
+                }
+                if let job = run.job {
+                    if job.isActive {
+                        JobProgress(job: job)
+                    } else if job.hasResults {
+                        if job.state == "cancelled" { Text("Stopped: kept \(job.outputs.count) finished").font(.footnote).foregroundStyle(Theme.muted) }
+                        RunTile(job: job).frame(maxWidth: 240)
+                    } else if job.state == "cancelled" {
+                        Text("Cancelled").foregroundStyle(Theme.muted)
+                    }
+                }
             }
+            .card()
         }
     }
 }
 
+/// A text field in the Mac app's input style.
+struct WellField: View {
+    let placeholder: String
+    @Binding var text: String
+    var lines: ClosedRange<Int> = 1...1
+    var numeric = false
+    var body: some View {
+        TextField(placeholder, text: $text, axis: lines.upperBound > 1 ? .vertical : .horizontal)
+            .lineLimit(lines)
+            .keyboardType(numeric ? .numberPad : .default)
+            .foregroundStyle(Theme.text)
+            .well()
+    }
+}
+
 struct ImageScreen: View {
+    @FocusState private var typing: Bool
     @Environment(Atelier.self) private var api
     @Environment(AppState.self) private var app
     @State private var run = Run()
@@ -107,52 +144,65 @@ struct ImageScreen: View {
     var body: some View {
         @Bindable var app = app
         let models = api.models.filter { $0.kind == "image" && $0.installed }
-        Form {
-            if models.count > 1 {
-                Picker("Model", selection: $app.image.model) {
-                    ForEach(models) { Text($0.name).tag($0.id) }
-                }
-                .onChange(of: app.image.model) { _, id in
-                    if let steps = models.first(where: { $0.id == id })?.defaults["steps"]?.int { app.image.steps = steps }
-                }
-            }
-            Section("Prompt") {
-                TextField("A cinematic portrait of…", text: $app.image.prompt, axis: .vertical).lineLimit(3...12)
-            }
-            Section("Shape") {
-                Picker("Shape", selection: $app.image.shape) {
-                    ForEach(ImageForm.shapes, id: \.0) { Text($0.0).tag($0.0) }
-                }
-                .pickerStyle(.segmented)
-                Stepper("Images: \(app.image.count)", value: $app.image.count, in: 1...8)
-            }
-            Section {
-                DisclosureGroup("Advanced") {
-                    TextField("Things to avoid", text: $app.image.negative)
-                    Stepper("Steps: \(app.image.steps)", value: $app.image.steps, in: 4...80)
-                    VStack(alignment: .leading) {
-                        Text("Guidance: \(app.image.guidance == 1 ? "off" : app.image.guidance.formatted())")
-                        Slider(value: $app.image.guidance, in: 1...8, step: 0.5)
+        let size = ImageForm.shapes.first { $0.0 == app.image.shape } ?? ImageForm.shapes[0]
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PageHeader(title: "Image", subtitle: models.first { $0.id == app.image.model }?.description ?? "Text to image")
+                if models.count > 1 {
+                    VStack(alignment: .leading, spacing: 8) {
+                        FieldLabel(title: "Model")
+                        Chips(options: models.map { ($0.name, $0.id) }, selection: $app.image.model)
                     }
-                    TextField("Seed (random)", text: $app.image.seed).keyboardType(.numberPad)
+                    .onChange(of: app.image.model) { _, id in
+                        if let steps = models.first(where: { $0.id == id })?.defaults["steps"]?.int { app.image.steps = steps }
+                    }
                 }
-            }
-            Section {
-                Button(action: generate) {
-                    Label(api.jobs.contains(where: \.isActive) ? "Add to queue" : "Generate", systemImage: "sparkles").frame(maxWidth: .infinity)
+                VStack(alignment: .leading, spacing: 8) {
+                    FieldLabel(title: "Prompt")
+                    WellField(placeholder: "A cinematic portrait of…", text: $app.image.prompt, lines: 4...12).focused($typing)
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(app.image.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || api.server == nil)
-                QueueLine(kind: "image")
+                VStack(alignment: .leading, spacing: 8) {
+                    FieldLabel(title: "Shape", value: "\(size.1)×\(size.2)")
+                    Chips(options: ImageForm.shapes.map { ($0.0, $0.0) }, selection: $app.image.shape)
+                }
+                ValueSlider(title: "Images", value: $app.image.count.asDouble, range: 1...8)
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            FieldLabel(title: "Negative prompt")
+                            WellField(placeholder: "Things to avoid (optional)", text: $app.image.negative).focused($typing)
+                        }
+                        ValueSlider(title: "Steps", value: $app.image.steps.asDouble, range: 4...80)
+                        ValueSlider(title: "Guidance", value: $app.image.guidance, range: 1...8, step: 0.5) { $0 == 1 ? "off" : $0.formatted() }
+                        VStack(alignment: .leading, spacing: 8) {
+                            FieldLabel(title: "Seed")
+                            WellField(placeholder: "Random", text: $app.image.seed, numeric: true).focused($typing)
+                        }
+                    }
+                    .padding(.top, 12)
+                } label: {
+                    Text("Advanced").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                }
+                .tint(Theme.muted)
+                VStack(spacing: 10) {
+                    GradientButton(title: api.jobs.contains(where: \.isActive) ? "Add to queue" : "Generate", systemImage: "sparkles",
+                                   disabled: app.image.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || api.server == nil, action: generate)
+                    QueueLine(kind: "image")
+                }
                 RunView(run: run)
             }
+            .padding(20)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Image")
+        .atelierPage()
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: GalleryItem.self) { DetailView(item: $0) }
-        .scrollDismissesKeyboard(.interactively)
+        .keyboardDone($typing)
     }
 
     private func generate() {
+        hideKeyboard()
         let f = app.image
         let size = ImageForm.shapes.first { $0.0 == f.shape } ?? ImageForm.shapes[0]
         run.start(api, kind: "image", model: f.model, params: [
@@ -165,6 +215,7 @@ struct ImageScreen: View {
 }
 
 struct VideoScreen: View {
+    @FocusState private var typing: Bool
     @Environment(Atelier.self) private var api
     @Environment(AppState.self) private var app
     @State private var run = Run()
@@ -175,67 +226,74 @@ struct VideoScreen: View {
 
     var body: some View {
         @Bindable var app = app
-        Form {
-            Section("Prompt") {
-                TextField("Describe the scene, the motion and the camera. Mention sounds and speech too.", text: $app.video.prompt, axis: .vertical)
-                    .lineLimit(3...12)
-            }
-            Section("Start image (optional)") {
-                PhotosPicker(selection: $pick, matching: .images) {
-                    Label(startImage == nil ? "Animate a photo" : "Change photo", systemImage: "photo.on.rectangle")
+        let size = VideoForm.shapes.first { $0.0 == app.video.shape } ?? VideoForm.shapes[0]
+        ScrollView {
+            VStack(alignment: .leading, spacing: 22) {
+                PageHeader(title: "Video", subtitle: "Realistic short clips with sound, from text or a start image.")
+                VStack(alignment: .leading, spacing: 8) {
+                    FieldLabel(title: "Prompt")
+                    WellField(placeholder: "Describe the scene, the motion and the camera. Mention sounds and speech too.", text: $app.video.prompt, lines: 4...12).focused($typing)
                 }
-                if !samples.isEmpty {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(samples) { s in
-                                Button { sample = sample == s ? nil : s; if sample != nil { startImage = nil; pick = nil } } label: {
-                                    AsyncImage(url: api.sampleURL(s)) { $0.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
-                                        .frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 8))
-                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(sample == s ? Color.accentColor : .clear, lineWidth: 3))
+                VStack(alignment: .leading, spacing: 10) {
+                    FieldLabel(title: "Start image (optional)")
+                    startImageWell
+                    if !samples.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: 8) {
+                                ForEach(samples) { s in
+                                    Button { sample = sample == s ? nil : s; if sample != nil { startImage = nil; pick = nil } } label: {
+                                        AsyncImage(url: api.sampleURL(s)) { $0.resizable().scaledToFill() } placeholder: { Theme.panel2 }
+                                            .frame(width: 64, height: 64).clipShape(.rect(cornerRadius: 10))
+                                            .overlay(RoundedRectangle(cornerRadius: 10).stroke(sample == s ? Theme.accent : Theme.border, lineWidth: sample == s ? 2.5 : 1))
+                                    }
+                                    .buttonStyle(.plain)
+                                    .accessibilityLabel(s.label)
                                 }
-                                .buttonStyle(.plain)
-                                .accessibilityLabel(s.label)
                             }
                         }
+                        Text(sample.map { "Example: \($0.label)" } ?? "Or start from an example").font(.caption).foregroundStyle(Theme.muted)
                     }
-                    if let sample { Text("Example: \(sample.label)").font(.footnote).foregroundStyle(.secondary) }
                 }
-                if let startImage {
-                    Image(uiImage: startImage).resizable().scaledToFit().frame(maxHeight: 160).clipShape(.rect(cornerRadius: 10))
-                    Button("Remove photo", role: .destructive) { self.startImage = nil; pick = nil }
+                VStack(alignment: .leading, spacing: 8) {
+                    FieldLabel(title: "Shape", value: "\(size.1)×\(size.2)")
+                    Chips(options: VideoForm.shapes.map { ($0.0, $0.0) }, selection: $app.video.shape)
                 }
-            }
-            Section("Shape and length") {
-                Picker("Shape", selection: $app.video.shape) {
-                    ForEach(VideoForm.shapes, id: \.0) { Text($0.0).tag($0.0) }
+                ValueSlider(title: "Length", value: $app.video.seconds.asDouble, range: 2...10) { "\(Int($0)) s" }
+                VStack(alignment: .leading, spacing: 8) {
+                    FieldLabel(title: "Mode", value: app.video.fast ? "one pass at full size" : "draft, upscale, refine")
+                    Chips(options: [("Quality", false), ("Fast", true)], selection: $app.video.fast)
                 }
-                .pickerStyle(.segmented)
-                Stepper("Length: \(app.video.seconds) s", value: $app.video.seconds, in: 2...10)
-                Picker("Mode", selection: $app.video.fast) {
-                    Text("Quality").tag(false)
-                    Text("Fast").tag(true)
+                DisclosureGroup {
+                    VStack(alignment: .leading, spacing: 16) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            FieldLabel(title: "Negative prompt")
+                            WellField(placeholder: "Things to avoid (optional)", text: $app.video.negative).focused($typing)
+                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            FieldLabel(title: "Seed")
+                            WellField(placeholder: "Random", text: $app.video.seed, numeric: true).focused($typing)
+                        }
+                    }
+                    .padding(.top, 12)
+                } label: {
+                    Text("Advanced").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
                 }
-                .pickerStyle(.segmented)
-            }
-            Section {
-                DisclosureGroup("Advanced") {
-                    TextField("Things to avoid", text: $app.video.negative)
-                    TextField("Seed (random)", text: $app.video.seed).keyboardType(.numberPad)
+                .tint(Theme.muted)
+                VStack(spacing: 10) {
+                    GradientButton(title: api.jobs.contains(where: \.isActive) ? "Add to queue" : "Generate video", systemImage: "film",
+                                   disabled: app.video.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || api.server == nil, action: generate)
+                    QueueLine(kind: "video")
                 }
-            }
-            Section {
-                Button(action: generate) {
-                    Label(api.jobs.contains(where: \.isActive) ? "Add to queue" : "Generate video", systemImage: "film").frame(maxWidth: .infinity)
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(app.video.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || api.server == nil)
-                QueueLine(kind: "video")
                 RunView(run: run)
             }
+            .padding(20)
+            .frame(maxWidth: 760)
+            .frame(maxWidth: .infinity)
         }
-        .navigationTitle("Video")
+        .atelierPage()
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: GalleryItem.self) { DetailView(item: $0) }
-        .scrollDismissesKeyboard(.interactively)
+        .keyboardDone($typing)
         .task(id: api.server?.url) { samples = await api.samples(for: "start") }
         .onChange(of: pick) { _, item in
             Task {
@@ -245,7 +303,35 @@ struct VideoScreen: View {
         }
     }
 
+    /// The Mac's dashed drop zone: pick a photo, or show the one picked.
+    private var startImageWell: some View {
+        PhotosPicker(selection: $pick, matching: .images) {
+            Group {
+                if let startImage {
+                    Image(uiImage: startImage).resizable().scaledToFill().frame(height: 160).clipped()
+                        .overlay(alignment: .topTrailing) {
+                            Button { self.startImage = nil; pick = nil } label: {
+                                Image(systemName: "xmark").font(.caption.bold()).padding(8).background(.black.opacity(0.6), in: .circle).foregroundStyle(.white)
+                            }
+                            .padding(8)
+                        }
+                } else {
+                    VStack(spacing: 4) {
+                        Image(systemName: "photo.on.rectangle").font(.title2).foregroundStyle(Theme.accent)
+                        Text("Animate a photo").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.text)
+                        Text("Choose from your Photos").font(.caption).foregroundStyle(Theme.muted)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 120)
+                }
+            }
+            .clipShape(.rect(cornerRadius: Theme.radius))
+            .overlay(RoundedRectangle(cornerRadius: Theme.radius).strokeBorder(Theme.border, style: StrokeStyle(lineWidth: 1.5, dash: startImage == nil ? [6, 5] : [])))
+        }
+        .buttonStyle(.plain)
+    }
+
     private func generate() {
+        hideKeyboard()
         let f = app.video
         let size = VideoForm.shapes.first { $0.0 == f.shape } ?? VideoForm.shapes[0]
         let photo = startImage?.jpegData(compressionQuality: 0.92)

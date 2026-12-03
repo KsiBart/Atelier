@@ -75,6 +75,7 @@ struct ServersScreen: View {
     @State private var manual = ""
     @State private var message: String?
     @State private var busy = false
+    @FocusState private var typing: Bool
 
     var body: some View {
         @Bindable var api = api
@@ -103,39 +104,45 @@ struct ServersScreen: View {
                     .disabled(found.url == nil || busy)
                 }
             } header: {
-                Text("On this Wi-Fi")
+                FieldLabel(title: "On this Wi-Fi")
             }
+            .listRowBackground(Theme.panel)
 
             Section {
-                TextField("http://my-mac.local:7860", text: $manual)
+                TextField("http://my-mac.local:7860", text: $manual).focused($typing)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                     .onSubmit(connectManual)
                 Button("Connect", action: connectManual).disabled(manual.isEmpty || busy)
             } header: {
-                Text("Type an address")
+                FieldLabel(title: "Type an address")
             }
+            .listRowBackground(Theme.panel)
 
             if let server = api.server {
                 Section {
                     LabeledContent("Atelier", value: api.info.map { "\($0.name) \($0.version)" } ?? server.name)
                     LabeledContent("Address", value: server.url)
-                    SecureField("Access key (if the Mac has one)", text: $api.key)
+                    SecureField("Access key (if the Mac has one)", text: $api.key).focused($typing)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .onSubmit { connect(server) }
                     Button("Check connection") { connect(server) }.disabled(busy)
                 } header: {
-                    Text("Connected")
+                    FieldLabel(title: "Connected")
                 }
+                .listRowBackground(Theme.panel)
             }
 
             if let message {
-                Section { Text(message).foregroundStyle(message.hasPrefix("Connected") ? Color.secondary : Color.red) }
+                Section { Text(message).foregroundStyle(message.hasPrefix("Connected") ? Theme.ok : Theme.err) }.listRowBackground(Theme.panel)
             }
         }
+        .atelierPage()
+        .foregroundStyle(Theme.text)
         .navigationTitle("Servers")
+        .keyboardDone($typing)
         .task { discovery.start() }
     }
 

@@ -113,6 +113,7 @@ struct RootView: View {
             Tab("Servers", systemImage: "desktopcomputer", value: Screen.servers) { NavigationStack { ServersScreen() } }
         }
         .tabViewStyle(.sidebarAdaptable)
+        .tint(Theme.accent)
         .task {
             if api.server == nil { app.screen = .servers } else { try? await api.refresh() }
             // keep the job list current for the tabs' activity: often while something runs, rarely otherwise

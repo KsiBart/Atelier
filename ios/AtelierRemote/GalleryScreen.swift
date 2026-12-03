@@ -21,7 +21,7 @@ struct Thumbnail: View {
     @State private var frame: UIImage?
 
     var body: some View {
-        Color.secondary.opacity(0.12)
+        Theme.panel2
             .overlay {
                 if item.isVideo {
                     if let frame { Image(uiImage: frame).resizable().scaledToFill() }
@@ -34,7 +34,8 @@ struct Thumbnail: View {
                     Image(systemName: "play.fill").font(.caption).padding(6).background(.black.opacity(0.55), in: .circle).foregroundStyle(.white).padding(6)
                 }
             }
-            .clipShape(.rect(cornerRadius: 8))
+            .clipShape(.rect(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).stroke(Theme.border))
             .task(id: item.id) {
                 guard item.isVideo, frame == nil, let url = api.mediaURL(item.output) else { return }
                 let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
@@ -107,23 +108,21 @@ struct GalleryScreen: View {
 
     var body: some View {
         ScrollView {
-            Picker("Show", selection: $filter) {
-                Text("All").tag("all")
-                Text("Images").tag("image")
-                Text("Videos").tag("video")
+            VStack(alignment: .leading, spacing: 16) {
+                PageHeader(title: "Gallery")
+                Chips(options: [("All", "all"), ("Images", "image"), ("Videos", "video")], selection: $filter)
+                if let error { Text(error).font(.subheadline).foregroundStyle(Theme.err) }
+                if runs.isEmpty && error == nil {
+                    Text("Nothing here yet. Results from this Atelier show up here.").foregroundStyle(Theme.muted).padding(.top, 40)
+                }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                    ForEach(runs) { RunTile(job: $0) }
+                }
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal)
-            if let error { Text(error).foregroundStyle(.red).padding() }
-            if runs.isEmpty && error == nil {
-                ContentUnavailableView("Nothing here yet", systemImage: "photo.on.rectangle", description: Text("Results from this Atelier show up here."))
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 4)], spacing: 4) {
-                ForEach(runs) { RunTile(job: $0) }
-            }
-            .padding(.horizontal, 4)
+            .padding(20)
         }
-        .navigationTitle("Gallery")
+        .atelierPage()
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: GalleryItem.self) { DetailView(item: $0) }
         .refreshable { await load() }
         .task { await load() }
@@ -181,9 +180,10 @@ struct DetailView: View {
                     }
                 }
                 .listRowInsets(EdgeInsets())
+                .listRowBackground(Theme.panel2)
             }
             if !job.prompt.isEmpty {
-                Section("Prompt") { Text(job.prompt).textSelection(.enabled) }
+                Section("Prompt") { Text(job.prompt).textSelection(.enabled).listRowBackground(Theme.panel) }
             }
             Section("Settings") {
                 LabeledContent("Model", value: api.models.first { $0.id == job.model }?.name ?? job.model)
@@ -194,8 +194,11 @@ struct DetailView: View {
                 if let seconds = job.seconds { LabeledContent("Took", value: "\(seconds) s") }
                 LabeledContent("Created", value: Date(timeIntervalSince1970: job.created).formatted(date: .abbreviated, time: .shortened))
             }
-            if let message { Section { Text(message).foregroundStyle(.secondary) } }
+            .listRowBackground(Theme.panel)
+            if let message { Section { Text(message).foregroundStyle(Theme.muted).listRowBackground(Theme.panel) } }
         }
+        .atelierPage()
+        .foregroundStyle(Theme.text)
         .navigationTitle(job.kind == "video" ? "Video" : "Image")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

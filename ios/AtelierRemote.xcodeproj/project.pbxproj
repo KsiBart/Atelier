@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		264044B0E2C16F7E87A53B72 /* Theme.swift in Sources */ = {isa = PBXBuildFile; fileRef = 848074E7ECC1DC54630DC8CD /* Theme.swift */; };
 		2C30E141D1938C6E36B38574 /* ServersScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = EDA31854D0F4B4C39F839DE7 /* ServersScreen.swift */; };
 		9ED357F2FA8BC3E272B7B681 /* GalleryScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 01D925EE8A10F653B3B34AEB /* GalleryScreen.swift */; };
 		C03B8B52924284CF07A78FB8 /* MonitorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */; };
@@ -22,6 +23,7 @@
 		458AD06225AC3749D1224620 /* Atelier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Atelier.swift; sourceTree = "<group>"; };
 		4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorScreen.swift; sourceTree = "<group>"; };
 		630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierRemoteApp.swift; sourceTree = "<group>"; };
+		848074E7ECC1DC54630DC8CD /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		8F30E4DBA22082D144D98A41 /* AtelierRemote.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AtelierRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerateScreens.swift; sourceTree = "<group>"; };
 		EC0BF717B21AD80A8BD2F796 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -40,6 +42,7 @@
 				2BD43DC19E87E65C80BD59CF /* Info.plist */,
 				4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */,
 				EDA31854D0F4B4C39F839DE7 /* ServersScreen.swift */,
+				848074E7ECC1DC54630DC8CD /* Theme.swift */,
 			);
 			path = AtelierRemote;
 			sourceTree = "<group>";
@@ -88,7 +91,7 @@
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
-				LastUpgradeCheck = 1430;
+				LastUpgradeCheck = 1600;
 				TargetAttributes = {
 					E34C8DD8B0039924A013D3B1 = {
 						ProvisioningStyle = Automatic;
@@ -136,6 +139,7 @@
 				C8DF52D71441F0EC8C6973CE /* GenerateScreens.swift in Sources */,
 				C03B8B52924284CF07A78FB8 /* MonitorScreen.swift in Sources */,
 				2C30E141D1938C6E36B38574 /* ServersScreen.swift in Sources */,
+				264044B0E2C16F7E87A53B72 /* Theme.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

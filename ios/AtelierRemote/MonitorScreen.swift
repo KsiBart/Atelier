@@ -9,7 +9,8 @@ struct MonitorScreen: View {
 
     var body: some View {
         ScrollView {
-            if let error { Text(error).foregroundStyle(.red).padding() }
+            PageHeader(title: "Monitor", subtitle: api.info.map { "\($0.name) on your Mac · live" }).padding([.horizontal, .top], 20)
+            if let error { Text(error).foregroundStyle(Theme.err).padding() }
             if let s = stats {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                     Meter(title: "GPU", fraction: (s.gpuUtil ?? 0) / 100, value: "\(Int(s.gpuUtil ?? 0))%")
@@ -21,7 +22,8 @@ struct MonitorScreen: View {
 
                 let running = api.jobs.filter { $0.state == "running" }
                 let waiting = api.jobs.filter { $0.state == "queued" }.sorted { $0.created < $1.created }
-                GroupBox(running.isEmpty && waiting.isEmpty ? "Jobs" : "Jobs · \(running.count) running · \(waiting.count) waiting") {
+                VStack(alignment: .leading, spacing: 12) {
+                    FieldLabel(title: "Jobs", value: running.isEmpty && waiting.isEmpty ? nil : "\(running.count) running · \(waiting.count) waiting")
                     VStack(alignment: .leading, spacing: 14) {
                         if running.isEmpty && waiting.isEmpty {
                             Text("Idle").foregroundStyle(.secondary)
@@ -44,22 +46,27 @@ struct MonitorScreen: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                .card()
                 .padding(.horizontal)
 
-                GroupBox("Loaded models") {
+                VStack(alignment: .leading, spacing: 10) {
+                    FieldLabel(title: "Loaded models")
                     if s.engines.isEmpty {
-                        Text("None: memory is free").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        Text("None: memory is free").foregroundStyle(Theme.muted).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     ForEach(s.engines, id: \.self) { engine in
                         LabeledContent(engine.name.replacingOccurrences(of: "_", with: " "), value: engine.memory.map(gb) ?? "loaded")
                     }
                 }
+                .card()
                 .padding()
             } else if error == nil {
                 ProgressView().padding(.top, 80)
             }
         }
-        .navigationTitle("Monitor")
+        .atelierPage()
+        .foregroundStyle(Theme.text)
+        .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: GalleryItem.self) { DetailView(item: $0) }
         .task {
             while !Task.isCancelled { // jobs come from the app-wide refresh (RootView); the machine every second
@@ -79,17 +86,21 @@ private struct Meter: View {
     var total: String?
 
     var body: some View {
-        VStack(spacing: 8) {
-            Gauge(value: min(max(fraction, 0), 1)) { EmptyView() } currentValueLabel: { Text(value).font(.caption2.monospacedDigit()) }
-                .gaugeStyle(.accessoryCircularCapacity)
-                .tint(fraction > 0.85 ? .red : .accentColor)
-                .scaleEffect(1.5)
-                .frame(height: 80)
-            Text(title).font(.headline)
-            Text(total.map { "of \($0)" } ?? " ").font(.caption).foregroundStyle(.secondary) // same height in every card
+        VStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(Theme.panel2, lineWidth: 10)
+                Circle().trim(from: 0, to: min(max(fraction, 0.001), 1))
+                    .stroke(AngularGradient(colors: Theme.gradientColors + [Theme.gradientColors[0]], center: .center),
+                            style: StrokeStyle(lineWidth: 10, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                    .animation(.easeOut(duration: 0.6), value: fraction)
+                Text(value).font(.callout.monospacedDigit().weight(.semibold)).multilineTextAlignment(.center).minimumScaleFactor(0.6).padding(14)
+            }
+            .frame(width: 104, height: 104)
+            Text(title.uppercased()).font(.caption.weight(.semibold)).tracking(0.6).foregroundStyle(Theme.muted)
+            Text(total.map { "of \($0)" } ?? " ").font(.caption2).foregroundStyle(Theme.muted) // same height in every card
         }
         .frame(maxWidth: .infinity, alignment: .top)
-        .padding(.vertical, 12)
-        .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14))
+        .card()
     }
 }
