@@ -31,8 +31,11 @@ final class Discovery {
         found = results.compactMap { result -> Found? in
             guard case let .service(name, _, _, _) = result.endpoint else { return nil }
             var keyRequired = false
-            if case let .bonjour(txt) = result.metadata { keyRequired = txt["key"] == "yes" }
-            if urls[name] == nil { resolve(result.endpoint, name: name) }
+            if case let .bonjour(txt) = result.metadata {
+                keyRequired = txt["key"] == "yes"
+                if let url = txt["url"], url.hasPrefix("http") { urls[name] = url } // the Mac says where it is
+            }
+            if urls[name] == nil { resolve(result.endpoint, name: name) } // older Macs: connect once to learn it
             return Found(name: name, url: urls[name], keyRequired: keyRequired)
         }
         .sorted { $0.name < $1.name }
@@ -55,8 +58,9 @@ final class Discovery {
                     }
                 }
                 connection.cancel()
-            case .failed, .waiting:
+            case .failed:
                 connection.cancel()
+            // .waiting (a permission prompt, a firewall deciding): keep waiting, it becomes .ready once allowed
             default:
                 break
             }

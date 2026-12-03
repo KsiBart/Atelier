@@ -48,7 +48,8 @@ def announce(port: int) -> None:
     stop()
     if not config.settings()["share_on_network"]:
         return
-    txt = [f"name={config.APP_NAME}", f"key={'yes' if config.settings()['access_key'] else 'no'}"]
+    # url: the phone can connect at once, without resolving the service first (that can stall behind permission prompts)
+    txt = [f"name={config.APP_NAME}", f"key={'yes' if config.settings()['access_key'] else 'no'}", f"url={local_url(port)}"]
     _announcer = subprocess.Popen(
         ["dns-sd", "-R", f"{config.APP_NAME} on {socket.gethostname().split('.')[0]}", SERVICE, "local", str(port), *txt],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
