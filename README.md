@@ -45,7 +45,7 @@ Atelier is a simple app for the **current** generation of open image and video m
 | **Gallery** | Every result with its prompt and settings; click one to open it with its prompt and settings filled in, ready to tweak and run again; hover for a Download button (save anywhere, Downloads first) |
 | **Models** | One-click install from Hugging Face, progress, licences, stored on the drive you choose |
 | **Monitor** | Two layouts: live graphs, or a dashboard with gauges, a unified-memory breakdown, loaded models (with Unload) and a job timeline |
-| **iPhone app** | Native SwiftUI app: finds every Atelier on your Wi-Fi, generates images and video, browses, saves and deletes results, shows the monitor. Turn on Settings → Network → Share on local network |
+| **iPhone app** | Native SwiftUI app: finds every Atelier on your Wi-Fi, generates images and video, browses, saves and deletes results, shows the monitor, and can make images on the phone itself (offline mode). Turn on Settings → Network → Share on local network. It lives in its own private repository, KsiBart/Atelier-iOS |
 | **Agents & API** | MCP tools `generate_image`, `generate_video`, `list_models`; REST API with wait-for-result ([docs/API.md](docs/API.md)) |
 | **Settings** | Models and data folders, keep models loaded, image precision (bf16 / 8-bit / 4-bit), video memory saver, face swap model and device, Hugging Face sign-in, theme, start screen, port |
 

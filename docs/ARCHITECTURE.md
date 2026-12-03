@@ -35,7 +35,7 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 | `atelier/monitor.py` | Snapshot of machine stats, read once a second by the websocket. |
 | `atelier/mcp_server.py` | MCP server for agents (`atelier-mcp`): image and video tools over the REST API. See [API.md](API.md). |
 | `atelier/network.py` | Sharing on the local network (off by default): bind address, first free port from 7860, Bonjour announcement (`_atelier._tcp`). |
-| `ios/` | The iPhone app (SwiftUI): finds Ateliers on the Wi-Fi, generates images and video, gallery, monitor. See ios/README.md. |
+| (iPhone app) | Moved to its own private repository, KsiBart/Atelier-iOS (with its history). It talks to Atelier only through the REST API below and bundles a copy of `atelier/prompts.json` (refreshed by its `scripts/update-prompts.sh`). |
 | `atelier/updates.py` | App updates from GitHub releases: check, and fast-forward + `uv sync` + restart. |
 | `atelier/engines/__init__.py` | Engine registry, lazy loading, `output_path()`. |
 | `atelier/engines/*.py` | One file per engine. |
@@ -107,7 +107,7 @@ By default one job runs at a time: the GPU and unified memory are shared, and ot
 
 **Live preview.** After each denoising step (at most ~3 a second) the image engine turns the model's current guess of the finished image into a quarter-size JPEG without the VAE: the guess comes from two consecutive Euler steps (`latents − σ_next·v`), and a linear map takes the 64 latent channels at each 1/16-scale position to a 4×4 block of RGB pixels (`engines/qwen_preview.npz`, fitted by `scripts/fit_preview.py`; refit if the model or its VAE changes). It costs ~20 ms and lives in `engines.PREVIEWS` until the job ends; `GET /api/jobs/{id}/preview` serves it, and the canvas shows it as the last slide of a running image run.
 
-**Example prompts.** `atelier/prompts.json` lists ready-made prompts per screen (`image`, `video`): each has a `label`, a `prompt`, an optional `negative_prompt` and `params` (any of the screen's settings: `width`, `height`, `count`, `steps`, `seconds`, `fast`, …). Your own file, `<settings folder>/prompts.json` (Settings → App → Example prompts → Show file), has the same shape; its entries come first and survive updates. `GET /api/prompts` merges both, skips invalid entries, and reports a broken file in `error` instead of failing. The Mac and the iPhone show them in the **Examples…** menu above the prompt.
+**Example prompts.** `atelier/prompts.json` lists ready-made prompts per screen (`image`, `video`): each has a `label`, a `prompt`, an optional `negative_prompt` and `params` (any of the screen's settings: `width`, `height`, `count`, `steps`, `seconds`, `fast`, …). Your own file, `<settings folder>/prompts.json` (Settings → App → Example prompts → Show file), has the same shape; its entries come first and survive updates. `GET /api/prompts` merges both, skips invalid entries, and reports a broken file in `error` instead of failing. The Mac and the iPhone show them in the **Examples…** menu above the prompt (the iPhone app also ships a copy for offline mode, so a change here reaches it on its next release).
 
 **Example inputs** live in `atelier/ui/assets/samples/` (listed in `index.json`, each tagged `face`, `target` or `start`), all generated with Atelier and showing fictional people. `POST /api/samples/<file>` copies one into `uploads/`, so jobs still only read uploads.
 
