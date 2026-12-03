@@ -54,7 +54,7 @@ export function studio(kind, controls, { onReuse } = {}) {
           : j.state === "running" || j.state === "queued"
             ? h("div", { class: "thumb pending" }, j.state === "queued" ? "Queued" : pct(j.progress))
             : null,
-      ),
+      ).filter(Boolean), // replaceChildren would print null as text
     );
   };
 

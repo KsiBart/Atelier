@@ -38,7 +38,7 @@ export function duration(job) {
 export function media(path, { controls = false, autoplay = false } = {}) {
   const src = mediaUrl(path);
   return isVideo(path)
-    ? h("video", { src, controls, autoplay, loop: autoplay, muted: !controls, playsinline: true, preload: "metadata" })
+    ? h("video", { src: autoplay ? src : `${src}#t=0.1`, controls, autoplay, loop: autoplay, muted: !controls, playsinline: true, preload: "metadata" }) // #t: WebKit draws no frame for a paused thumbnail otherwise
     : h("img", { src, loading: "lazy", alt: "" });
 }
 
@@ -94,8 +94,8 @@ export function lightbox(job, { onReuse } = {}) {
     ["Model", job.model], ["Seed", p.seed], ["Size", p.width && `${p.width}×${p.height}`],
     ["Steps", p.steps], ["Time", duration(job)], ["Created", new Date(job.created * 1000).toLocaleString()],
   ].filter(([, v]) => v != null && v !== "");
-  const box = h("div", { class: "lightbox", onclick: (e) => e.target === box && close() },
-    h("div", { class: "media", onclick: (e) => e.target.classList.contains("media") && close() },
+  const box = h("div", { class: "lightbox", onclick: (e) => { if (e.target === box) close(); } },
+    h("div", { class: "media", onclick: (e) => { if (e.target.classList.contains("media")) close(); } },
       job.outputs[0] ? media(job.outputs[0], { controls: true, autoplay: true }) : h("p", {}, job.error || "No output")),
     h("aside", {},
       p.prompt && h("div", { class: "prompt" }, p.prompt),

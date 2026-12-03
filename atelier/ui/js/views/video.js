@@ -10,7 +10,7 @@ export function videoView() {
   const build = () => {
     const prompt = h("textarea", { placeholder: "Describe the scene, the motion and the camera. Mention sounds and speech too." }, form.prompt);
     prompt.oninput = () => (form.prompt = prompt.value);
-    prompt.onkeydown = (e) => e.key === "Enter" && (e.metaKey || e.ctrlKey) && go.click();
+    prompt.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.click(); }; // a handler that returns false cancels the key
     const neg = h("input", { type: "text", placeholder: "Things to avoid (optional)", value: form.negative_prompt });
     neg.oninput = () => (form.negative_prompt = neg.value);
     const seed = h("input", { type: "number", placeholder: "Random", value: form.seed });
