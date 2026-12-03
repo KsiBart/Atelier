@@ -24,6 +24,7 @@ struct EngineBadge: View {
 
 /// Under Servers: download the model, then pick this iPhone as the place to generate.
 struct OnThisIPhoneSection: View {
+    @Environment(Atelier.self) private var api
     @Environment(KleinModel.self) private var model
     @Environment(AppState.self) private var app
     @State private var confirmDelete = false
@@ -59,7 +60,10 @@ struct OnThisIPhoneSection: View {
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
                 Toggle("Wi-Fi only", isOn: $model.wifiOnly).tint(Theme.accent)
-                Button("Download \(size)") { model.download() }
+                Button("Download \(size)") {
+                    model.onReady = { [app, api] in if api.server == nil { app.onDevice = true } }
+                    model.download()
+                }
                 if case .failed(let message) = model.state { Text(message).font(.footnote).foregroundStyle(Theme.err) }
             }
             Text("Memory: \(DeviceMemory.summary)").font(.caption).foregroundStyle(Theme.muted)
@@ -183,7 +187,7 @@ struct LocalDetailView: View {
         let file = gallery.url(result)
         List {
             Section {
-                if let image = UIImage(contentsOfFile: file.path) { Image(uiImage: image).resizable().scaledToFit() }
+                if let image = UIImage(contentsOfFile: file.path) { Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 420) }
             }
             .listRowInsets(EdgeInsets()).listRowBackground(Theme.panel2)
             Section("Prompt") { Text(result.prompt).textSelection(.enabled) }.listRowBackground(Theme.panel)

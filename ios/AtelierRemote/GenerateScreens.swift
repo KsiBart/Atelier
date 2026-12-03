@@ -178,6 +178,18 @@ struct PromptLabel: View {
     }
 }
 
+/// Under a greyed-out Generate when no Mac is chosen: why, and where to fix it.
+struct NotConnectedHint: View {
+    @Environment(AppState.self) private var app
+    var body: some View {
+        Button { app.screen = .servers } label: {
+            Label("Not connected. Choose your Mac or This iPhone under Servers.", systemImage: "exclamationmark.circle")
+                .font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 /// A text field in the Mac app's input style.
 struct WellField: View {
     let placeholder: String
@@ -246,6 +258,7 @@ struct ImageScreen: View {
                     GradientButton(title: api.jobs.contains(where: \.isActive) ? "Add to queue" : "Generate", systemImage: "sparkles",
                                    disabled: app.image.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || api.server == nil, action: generate)
                     QueueLine(kind: "image")
+                    if api.server == nil { NotConnectedHint() }
                 }
                 RunView(run: run)
             }
@@ -341,6 +354,7 @@ struct VideoScreen: View {
                     GradientButton(title: api.jobs.contains(where: \.isActive) ? "Add to queue" : "Generate video", systemImage: "film",
                                    disabled: app.video.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || api.server == nil, action: generate)
                     QueueLine(kind: "video")
+                    if api.server == nil { NotConnectedHint() }
                 }
                 RunView(run: run)
             }

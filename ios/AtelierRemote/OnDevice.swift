@@ -56,6 +56,8 @@ final class KleinModel {
         didSet { UserDefaults.standard.set(wifiOnly, forKey: "model.wifiOnly") }
     }
     private var task: Task<Void, Never>?
+    /// Called once a download completes (the app then switches to this iPhone if no Mac is connected).
+    var onReady: (() -> Void)?
 
     nonisolated static var directory: URL {
         URL.applicationSupportDirectory.appending(path: "Models/flux2-klein-4b-q4", directoryHint: .isDirectory)
@@ -116,6 +118,7 @@ final class KleinModel {
                 try folder.setResourceValues(values)
                 try FileManager.default.moveItem(at: Self.partial, to: Self.directory)
                 state = .ready
+                onReady?()
             } catch is CancellationError {
                 state = .absent
             } catch {
@@ -223,6 +226,11 @@ final class LocalRun {
 
     func start(prompt: String, width: Int, height: Int, count: Int, steps: Int, seed: UInt64?, gallery: LocalGallery) {
         guard !running else { return }
+        #if targetEnvironment(simulator)
+        // MLX cannot run on the Simulator's GPU (no architecture name, no shared heaps): it would crash the app
+        error = "Generating on the iPhone needs a real iPhone: the Simulator's GPU cannot run the model."
+        return
+        #endif
         running = true; error = nil; made = []; progress = 0; stage = "Loading \(KleinModel.name)"
         stop.withLock { $0 = false }
         let stop = stop
