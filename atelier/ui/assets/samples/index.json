@@ -1,0 +1,75 @@
+[
+ {
+  "file": "face-1.jpg",
+  "label": "Woman, 30s",
+  "use": [
+   "face"
+  ]
+ },
+ {
+  "file": "face-2.jpg",
+  "label": "Man, 40s",
+  "use": [
+   "face"
+  ]
+ },
+ {
+  "file": "face-3.jpg",
+  "label": "Woman, 60s",
+  "use": [
+   "face"
+  ]
+ },
+ {
+  "file": "face-4.jpg",
+  "label": "Man, 20s",
+  "use": [
+   "face"
+  ]
+ },
+ {
+  "file": "target-1.jpg",
+  "label": "Rainy street",
+  "use": [
+   "target",
+   "start"
+  ]
+ },
+ {
+  "file": "target-2.jpg",
+  "label": "Chef",
+  "use": [
+   "target",
+   "start"
+  ]
+ },
+ {
+  "file": "target-3.jpg",
+  "label": "Hiker",
+  "use": [
+   "target",
+   "start"
+  ]
+ },
+ {
+  "file": "start-1.jpg",
+  "label": "Forest lake",
+  "use": [
+   "start"
+  ]
+ },
+ {
+  "file": "start-2.jpg",
+  "label": "Coffee by the window",
+  "use": [
+   "start"
+  ]
+ },
+ {
+  "file": "start-3.jpg",
+  "label": "Coastal road",
+  "use": [
+   "start"
+  ]
+ }
+]

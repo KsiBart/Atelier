@@ -23,3 +23,7 @@ Atelier uses these open-source libraries, each under its own licence: [mflux](ht
 ## Trademarks
 
 Product and model names belong to their owners and are used only to describe compatibility. Atelier is not affiliated with or endorsed by any of them.
+
+## Example inputs
+
+The example images in `atelier/ui/assets/samples/` (offered under the Face Swap, Video and image-to-image drop areas) were generated with Atelier using Qwen-Image 2.1 Turbo. Every person in them is fictional. They are provided for trying the app and fall under the same terms as other Qwen-Image 2.1 output (NOTICE above).
