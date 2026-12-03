@@ -22,17 +22,29 @@ from pathlib import Path
 
 from . import config
 
-REPO = "KsiBart/Atelier"
 ROOT = Path(__file__).resolve().parent.parent  # the git checkout the app runs from
 CHECK_EVERY = 6 * 3600
 
+
+def _repo_from_origin() -> str:
+    """The GitHub owner/name of this checkout's origin, so a fork follows its own releases."""
+    try:
+        url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT, capture_output=True, text=True, timeout=10).stdout.strip()
+        if "github.com" in url:
+            return url.split("github.com", 1)[1].lstrip(":/").removesuffix(".git")
+    except (OSError, subprocess.SubprocessError):
+        pass
+    return "KsiBart/Atelier"
+
+
+REPO = _repo_from_origin()
 _state = {"checked": 0.0, "latest": None, "error": None, "updating": False}
 _lock = threading.Lock()
 
 
 def current() -> str:
     try:
-        return importlib.metadata.version("atelier")
+        return importlib.metadata.version(config.APP_PKG)
     except importlib.metadata.PackageNotFoundError:
         return "0.0.0"
 
@@ -54,7 +66,7 @@ def _git(*args: str) -> subprocess.CompletedProcess:
 def _fetch_latest() -> dict | None:
     req = urllib.request.Request(
         f"https://api.github.com/repos/{REPO}/releases/latest",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": "Atelier-updater"},
+        headers={"Accept": "application/vnd.github+json", "User-Agent": f"{config.APP_NAME}-updater"},
     )
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -100,7 +112,7 @@ def status() -> dict:
 def _blocked() -> str | None:
     """Why this checkout can't be updated in place, or None."""
     if not (ROOT / ".git").exists():
-        return "This copy of Atelier is not a git checkout. Download the new version from GitHub."
+        return f"This copy of {config.APP_NAME} is not a git checkout. Download the new version from GitHub."
     if _git("status", "--porcelain", "--untracked-files=no").stdout.strip():
         return "This checkout has local changes. Commit or stash them, then update with git."
     return None

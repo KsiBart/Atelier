@@ -53,7 +53,7 @@ from .jobs import Queue
 UI = Path(__file__).parent / "ui"
 MAX_UPLOAD = 4 * 2**30  # 4 GB: long source videos for face swap
 
-app = FastAPI(title="Atelier")
+app = FastAPI(title=config.APP_NAME)
 queue = Queue()
 
 
@@ -152,7 +152,7 @@ async def save_job(job_id: str, index: int | None = None):
     if save_dialog is None:
         raise HTTPException(501, "the save dialog is only in the app window")
     files = [config.OUTPUTS / rel for rel in (job.outputs if index is None else [job.outputs[index]])]
-    picked = await asyncio.to_thread(save_dialog, f"Atelier-{files[0].name}" if len(files) == 1 else None)
+    picked = await asyncio.to_thread(save_dialog, f"{config.APP_NAME}-{files[0].name}" if len(files) == 1 else None)
     if not picked:
         return {"saved": []}
     if len(files) == 1:  # the save panel already asked before replacing a file
@@ -160,9 +160,9 @@ async def save_job(job_id: str, index: int | None = None):
     else:  # several results: into the chosen folder, never over an existing file
         targets = []
         for f in files:
-            t, n = Path(picked) / f"Atelier-{f.name}", 1
+            t, n = Path(picked) / f"{config.APP_NAME}-{f.name}", 1
             while t.exists() or t in targets:
-                t, n = Path(picked) / f"Atelier-{f.stem}-{n}{f.suffix}", n + 1
+                t, n = Path(picked) / f"{config.APP_NAME}-{f.stem}-{n}{f.suffix}", n + 1
             targets.append(t)
     for f, t in zip(files, targets):
         shutil.copy2(f, t)
