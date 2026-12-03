@@ -1,6 +1,6 @@
 // Small DOM helpers shared by all views. No framework: `h(tag, props, ...children)` builds elements.
 
-import { api } from "./store.js";
+import { api, state } from "./store.js";
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -28,6 +28,22 @@ export const gb = (bytes) => `${(bytes / 2 ** 30).toFixed(1)} GB`;
 export const pct = (x) => `${Math.round(x * 100)}%`;
 export const isVideo = (path) => /\.(mp4|mov|webm|m4v|mkv)$/i.test(path);
 export const mediaUrl = (path) => `/outputs/${path.split("/").map(encodeURIComponent).join("/")}`;
+
+const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>';
+
+// Saves a result where the user picks (Downloads first). In a plain browser (--server) it is a normal download.
+export function downloadButton(job, { label = "", cls = "dl", index = 0 } = {}) {
+  return h("button", { class: cls, title: "Download", html: DOWNLOAD_ICON + (label ? `<span>${label}</span>` : ""), onclick: async (e) => {
+    e.stopPropagation();
+    if (!state.settings?.can_save) return h("a", { href: mediaUrl(job.outputs[index]), download: "" }).click();
+    try {
+      const { saved } = await api.save(job.id, index);
+      if (saved.length) toast(`Saved ${saved.length > 1 ? `${saved.length} files ` : ""}to ${saved[0].replace(/^\/Users\/[^/]+/, "~").replace(/\/[^/]+$/, "")}`);
+    } catch (err) {
+      toast(err.message, true);
+    }
+  } });
+}
 
 export function duration(job) {
   if (!job.started) return "";
@@ -85,7 +101,7 @@ export function slider(label, obj, key, { min, max, step = 1, fmt = (v) => v }) 
   return h("div", { class: "field" }, h("label", {}, label, out), input);
 }
 
-export function lightbox(job, { onReuse } = {}) {
+export function lightbox(job, { onReuse, index = 0 } = {}) {
   const close = () => (box.remove(), document.removeEventListener("keydown", esc));
   const esc = (e) => e.key === "Escape" && close();
   document.addEventListener("keydown", esc);
@@ -96,11 +112,12 @@ export function lightbox(job, { onReuse } = {}) {
   ].filter(([, v]) => v != null && v !== "");
   const box = h("div", { class: "lightbox", onclick: (e) => { if (e.target === box) close(); } },
     h("div", { class: "media", onclick: (e) => { if (e.target.classList.contains("media")) close(); } },
-      job.outputs[0] ? media(job.outputs[0], { controls: true, autoplay: true }) : h("p", {}, job.error || "No output")),
+      job.outputs[index] ? media(job.outputs[index], { controls: true, autoplay: true }) : h("p", {}, job.error || "No output")),
     h("aside", {},
       p.prompt && h("div", { class: "prompt" }, p.prompt),
       h("dl", {}, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))])),
       h("div", { class: "grid2" },
+        downloadButton(job, { label: "Download", cls: "btn", index }),
         h("button", { class: "btn", onclick: () => api.reveal(job.id) }, "Show in Finder"),
         onReuse && h("button", { class: "btn", onclick: () => { close(); onReuse(job); } }, "Reuse settings")),
       h("button", { class: "btn danger", onclick: async () => { await api.remove(job.id); close(); } }, "Delete")),

@@ -2,7 +2,7 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, jobsOf, state, subscribe } from "../store.js";
-import { duration, h, lightbox, media, pct, toast } from "../ui.js";
+import { downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
 
 const EMPTY = {
   image: ["Describe an image", "Write a prompt on the left and press Generate. Everything runs on this Mac."],
@@ -13,8 +13,8 @@ const EMPTY = {
 let toOpen = null; // a result the Gallery asked to open here
 
 // Opens a result in its own screen: shown on the canvas, its prompt and settings filled in on the left.
-export function openInStudio(job) {
-  toOpen = job;
+export function openInStudio(job, index = 0) {
+  toOpen = { job, index };
   location.hash = job.kind;
 }
 
@@ -26,42 +26,45 @@ export function restore(form, params, sizes = {}) {
 }
 
 export function studio(kind, controls, { onReuse } = {}) {
-  const opened = toOpen?.kind === kind ? toOpen : null;
+  const opened = toOpen?.job.kind === kind ? toOpen : null;
   toOpen = null;
-  let selected = opened?.id || jobsOf(kind).find((j) => j.state === "done")?.id;
+  // which result is on the canvas: a job and one of its outputs (a run can make up to 8 images)
+  let selected = { id: opened?.job.id || jobsOf(kind).find((j) => j.state === "done")?.id, i: opened?.index || 0 };
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
 
   const render = () => {
     const jobs = jobsOf(kind);
-    const sel = state.jobs.get(selected) || jobs.find((j) => j.state === "done");
+    const sel = state.jobs.get(selected.id) || jobs.find((j) => j.state === "done");
+    const at = sel?.id === selected.id ? Math.min(selected.i, Math.max(0, (sel.outputs?.length || 1) - 1)) : 0;
     const running = jobs.find((j) => j.state === "running" || j.state === "queued");
     stage.replaceChildren();
     if (sel?.outputs?.length) {
-      const m = media(sel.outputs[0], { controls: true, autoplay: true });
+      const m = media(sel.outputs[at], { controls: true, autoplay: true });
       m.classList.add("result");
-      m.ondblclick = () => lightbox(sel, { onReuse });
-      stage.append(m);
+      m.ondblclick = () => lightbox(sel, { onReuse, index: at });
+      stage.append(m, downloadButton(sel, { index: at }));
     } else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "assets/icon.svg" }), h("h2", {}, title), h("p", {}, text)));
     }
     if (running) stage.append(progressCard(running));
     strip.replaceChildren(
-      ...jobs.slice(0, 40).map((j) =>
-        j.state === "done" && j.outputs[0]
-          ? h("div", { class: `thumb${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "", onclick: () => { selected = j.id; onReuse?.(j); render(); }, ondblclick: () => lightbox(j, { onReuse }) }, media(j.outputs[0]))
+      ...jobs.slice(0, 40).flatMap((j) =>
+        j.state === "done"
+          ? j.outputs.map((out, i) => h("div", { class: `thumb${j.id === sel?.id && i === at ? " sel" : ""}`, title: j.params.prompt || "",
+              onclick: () => { selected = { id: j.id, i }; onReuse?.(j); render(); }, ondblclick: () => lightbox(j, { onReuse, index: i }) }, media(out)))
           : j.state === "running" || j.state === "queued"
-            ? h("div", { class: "thumb pending" }, j.state === "queued" ? "Queued" : pct(j.progress))
-            : null,
-      ).filter(Boolean), // replaceChildren would print null as text
+            ? [h("div", { class: "thumb pending" }, j.state === "queued" ? "Queued" : pct(j.progress))]
+            : [],
+      ),
     );
   };
 
   const off = subscribe((what) => {
     if (what?.finished?.kind === kind) {
       const j = what.finished;
-      if (j.state === "done") selected = j.id;
+      if (j.state === "done") selected = { id: j.id, i: 0 };
       else if (j.state === "error") toast(j.error, true);
     }
     if (what === "jobs" || what?.finished) render();

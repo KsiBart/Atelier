@@ -266,3 +266,24 @@ def test_mcp_tool_generates_through_the_running_server():
         assert Path(result["files"][0]).read_bytes() == b"png" and result["job_id"]
     finally:
         server.should_exit = True
+
+
+def test_save_copies_one_or_all_outputs_without_overwriting(monkeypatch, tmp_path):
+    from atelier import server
+
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "s"}}).json()["id"])
+    real = server.queue.jobs[job["id"]]
+    second = config.OUTPUTS / (real.outputs[0].replace(".png", "-1.png"))
+    second.write_bytes(b"png2")
+    real.outputs.append(str(second.relative_to(config.OUTPUTS)))
+
+    assert client.post(f"/api/jobs/{job['id']}/save").status_code == 501  # no window: no dialog
+    monkeypatch.setattr(server, "save_dialog", lambda name: str(tmp_path / "one.png") if name else str(tmp_path))
+    saved = client.post(f"/api/jobs/{job['id']}/save?index=1").json()["saved"]
+    assert saved == [str(tmp_path / "one.png")] and (tmp_path / "one.png").read_bytes() == b"png2"
+    (tmp_path / f"Atelier-{Path(real.outputs[0]).name}").write_bytes(b"old")  # already there: never overwritten
+    saved = client.post(f"/api/jobs/{job['id']}/save").json()["saved"]
+    assert len(saved) == 2 and (tmp_path / f"Atelier-{Path(real.outputs[0]).name}").read_bytes() == b"old"
+    assert client.post(f"/api/jobs/{job['id']}/save?index=5").status_code == 404
+    monkeypatch.setattr(server, "save_dialog", lambda name: None)  # cancelled
+    assert client.post(f"/api/jobs/{job['id']}/save?index=0").json() == {"saved": []}

@@ -9,6 +9,7 @@ REST
   POST   /api/jobs/{id}/cancel
   DELETE /api/jobs/{id}              removes the job and its files
   POST   /api/jobs/{id}/reveal       shows the output in Finder
+  POST   /api/jobs/{id}/save?index=I save dialog (Downloads first), copies output I (or all of them) there -> {"saved": [paths]}
   PUT    /api/uploads/{name}         raw file body -> {"name": stored name}
   GET    /api/system                 monitor snapshot
   GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
@@ -31,6 +32,7 @@ Static
 import asyncio
 import os
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -139,6 +141,31 @@ def reveal_job(job_id: str):
     return {"ok": True}
 
 
+@app.post("/api/jobs/{job_id}/save")
+async def save_job(job_id: str, index: int | None = None):
+    job = queue.jobs.get(job_id)
+    if not job or not job.outputs or (index is not None and not 0 <= index < len(job.outputs)):
+        raise HTTPException(404)
+    if save_dialog is None:
+        raise HTTPException(501, "the save dialog is only in the app window")
+    files = [config.OUTPUTS / rel for rel in (job.outputs if index is None else [job.outputs[index]])]
+    picked = await asyncio.to_thread(save_dialog, f"Atelier-{files[0].name}" if len(files) == 1 else None)
+    if not picked:
+        return {"saved": []}
+    if len(files) == 1:  # the save panel already asked before replacing a file
+        targets = [Path(picked)]
+    else:  # several results: into the chosen folder, never over an existing file
+        targets = []
+        for f in files:
+            t, n = Path(picked) / f"Atelier-{f.name}", 1
+            while t.exists() or t in targets:
+                t, n = Path(picked) / f"Atelier-{f.stem}-{n}{f.suffix}", n + 1
+            targets.append(t)
+    for f, t in zip(files, targets):
+        shutil.copy2(f, t)
+    return {"saved": [str(t) for t in targets]}
+
+
 @app.put("/api/uploads/{name}")
 async def upload(name: str, request: Request):
     suffix = Path(name).suffix.lower()
@@ -164,6 +191,7 @@ def system():
 
 _STARTED_WITH = config.settings()  # restart-only settings take effect from these values until the app restarts
 pick_folder = None  # set by app.py in window mode: () -> str | None, the native folder dialog
+save_dialog = None  # set by app.py in window mode: (file name | None for a folder) -> chosen path | None
 
 
 def _settings_payload():
@@ -176,6 +204,7 @@ def _settings_payload():
         "tier": config.TIER,
         "overridden": config.overridden(),
         "can_pick_folder": pick_folder is not None,
+        "can_save": save_dialog is not None,
     }
 
 

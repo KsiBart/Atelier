@@ -30,6 +30,7 @@ export const api = {
   cancel: (id) => call("POST", `/api/jobs/${id}/cancel`),
   remove: async (id) => { await call("DELETE", `/api/jobs/${id}`); state.jobs.delete(id); emit("jobs"); },
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
+  save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
   upload: (file) => call("PUT", `/api/uploads/${encodeURIComponent(file.name)}`, file, true),
   settings: async () => { state.settings = await call("GET", "/api/settings"); applyTheme(); emit("settings"); },
   saveSettings: async (values) => {

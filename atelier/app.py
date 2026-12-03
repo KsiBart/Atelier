@@ -74,6 +74,16 @@ def main():
         return picked[0] if picked else None
 
     server.pick_folder = pick_folder
+
+    def save_dialog(filename):
+        downloads = str(Path.home() / "Downloads")
+        if filename:
+            picked = window.create_file_dialog(webview.FileDialog.SAVE, directory=downloads, save_filename=filename)
+        else:
+            picked = window.create_file_dialog(webview.FileDialog.FOLDER, directory=downloads)
+        return (picked if isinstance(picked, str) else picked[0]) if picked else None
+
+    server.save_dialog = save_dialog
     window = webview.create_window(
         "Atelier",
         f"http://127.0.0.1:{port}/",
