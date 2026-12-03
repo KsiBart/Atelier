@@ -11,13 +11,14 @@
   <aside class="sidebar">
     <div class="brand"><img src="assets/icon.svg" alt=""><span>Atelier</span></div>
     <nav>
-      <a href="#image" data-view="image"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="4"/><circle cx="9" cy="9" r="2"/><path d="m21 15-5-5L5 21"/></svg>Image</a>
-      <a href="#video" data-view="video"><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-3v10l-6-3"/></svg>Video</a>
-      <a href="#faceswap" data-view="faceswap"><svg viewBox="0 0 24 24"><circle cx="8" cy="9" r="3"/><circle cx="16" cy="15" r="3"/><path d="M14 5h5v5M10 19H5v-5"/></svg>Face Swap</a>
-      <a href="#gallery" data-view="gallery"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Gallery</a>
-      <a href="#models" data-view="models"><svg viewBox="0 0 24 24"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg>Models</a>
-      <a href="#monitor" data-view="monitor"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Monitor</a>
-      <a href="#settings" data-view="settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/></svg>Settings</a>
+      <!-- Atelier's own duotone icons: line in currentColor, `.ac` parts filled with the accent. -->
+      <a href="#image" data-view="image"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path class="ac" d="M3.5 17 9 12.5l4 3 3-2.5L20.5 17v.5a2.5 2.5 0 0 1-2.5 2.5H6a2.5 2.5 0 0 1-2.5-2.5z"/><circle class="ac solid" cx="16" cy="8.5" r="1.8"/></svg>Image</a>
+      <a href="#video" data-view="video"><svg viewBox="0 0 24 24"><rect class="ac light" x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/></svg>Video</a>
+      <a href="#faceswap" data-view="faceswap"><svg viewBox="0 0 24 24"><circle cx="8" cy="10" r="3.2"/><path d="M3 19c.8-2.8 2.8-4.4 5-4.4s4.2 1.6 5 4.4"/><circle class="ac strong" cx="16" cy="10" r="3.2"/><path d="M13.5 15.4c.8-.5 1.6-.8 2.5-.8 2.2 0 4.2 1.6 5 4.4"/></svg>Face Swap</a>
+      <a href="#gallery" data-view="gallery"><svg viewBox="0 0 24 24"><rect class="ac" x="3" y="3" width="8" height="10" rx="2"/><rect x="13" y="3" width="8" height="6" rx="2"/><rect x="3" y="15" width="8" height="6" rx="2"/><rect x="13" y="11" width="8" height="10" rx="2"/></svg>Gallery</a>
+      <a href="#models" data-view="models"><svg viewBox="0 0 24 24"><ellipse class="ac" cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/></svg>Models</a>
+      <a href="#monitor" data-view="monitor"><svg viewBox="0 0 24 24"><path d="M4 18a8 8 0 0 1 16 0"/><path class="ac-line" d="M4 18a8 8 0 0 1 5-7.4"/><path d="M12 18l3.5-5"/><circle cx="12" cy="18" r="1.4" fill="currentColor"/></svg>Monitor</a>
+      <a href="#settings" data-view="settings"><svg viewBox="0 0 24 24"><path d="M6 4v16M12 4v16M18 4v16"/><circle class="knob" cx="6" cy="15" r="2.3"/><circle class="ac solid" cx="12" cy="8" r="2.3"/><circle class="knob" cx="18" cy="13" r="2.3"/></svg>Settings</a>
     </nav>
     <div class="mini-monitor" id="mini-monitor"></div>
   </aside>

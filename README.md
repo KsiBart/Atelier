@@ -44,10 +44,20 @@ Atelier is a simple app for the **current** generation of open image and video m
 | **Monitor** | Two layouts: live graphs, or a dashboard with gauges, a unified-memory breakdown, loaded models (with Unload) and a job timeline |
 | **Settings** | Models and data folders, keep models loaded, image precision (bf16 / 8-bit / 4-bit), video memory saver, face swap model and device, Hugging Face sign-in, theme, start screen, port |
 
-<p align="center">
-  <img src="marketing/screen-monitor.png" alt="Monitor dashboard" width="49%">
-  <img src="marketing/screen-settings.png" alt="Settings" width="49%">
-</p>
+## Screenshots
+
+| | |
+|---|---|
+| ![Image: text to image with Qwen-Image 2.1](marketing/screen-image.png) | ![Face Swap: a face moved onto a street photo](marketing/screen-faceswap.png) |
+| **Image**: write a prompt, pick a shape, generate | **Face Swap**: drop a face and a photo or video |
+| ![Video: text or start image to video with sound](marketing/screen-video.png) | ![Gallery of every result](marketing/screen-gallery.png) |
+| **Video**: clips with sound, from text or an image | **Gallery**: every result with its settings |
+| ![Monitor dashboard with gauges, memory and jobs](marketing/screen-monitor-dashboard.png) | ![Monitor graphs](marketing/screen-monitor-graphs.png) |
+| **Monitor · Dashboard**: memory, loaded models, jobs | **Monitor · Graphs**: three minutes of live history |
+| ![Settings with automatic hardware tuning](marketing/screen-settings.png) | ![Models screen with one-click installs](marketing/screen-models.png) |
+| **Settings**: tuned for your Mac, all of it changeable | **Models**: install from the publisher in one click |
+
+All people in these screenshots are fictional and were generated with Atelier.
 
 ## Requirements
 

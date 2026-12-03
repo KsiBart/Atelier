@@ -44,6 +44,10 @@ def snapshot() -> dict:
     disk = shutil.disk_usage(config.HOME)
     children = _proc.children(recursive=True)
     rss = _proc.memory_info().rss + sum(c.memory_info().rss for c in children if c.is_running())
+    loaded = engines.loaded()
+    gpu = _gpu()
+    # macOS's IOAccelerator counter misses MLX buffers; never report less than our own engines hold.
+    gpu["gpu_mem_used"] = max(gpu.get("gpu_mem_used", 0), sum(e["memory"] or 0 for e in loaded))
     return {
         "cpu_percent": psutil.cpu_percent(),
         "ram_total": vm.total,
@@ -54,6 +58,6 @@ def snapshot() -> dict:
         "disk_total": disk.total,
         "home": str(config.HOME),
         "models_dir": str(config.MODELS),
-        "engines": engines.loaded(),
-        **_gpu(),
+        "engines": loaded,
+        **gpu,
     }

@@ -133,7 +133,8 @@ function dashboard() {
   const render = () => {
     const s = state.system;
     if (!s) return;
-    METRICS.forEach(([, frac, label], i) => gauges[i].set(frac(s), label(s).replace(/<small>\s*\/\s*/, "<small>of ")));
+    // Inside a ring: whole GB from 100 up, so "104 GB" fits where "104.3 GB" did not.
+    METRICS.forEach(([, frac, label], i) => gauges[i].set(frac(s), label(s).replace(/<small>\s*\/\s*/, "<small>of ").replace(/^(\d{3,})\.\d/, "$1")));
     const ours = (s.engines || []).reduce((a, e) => a + (e.memory || 0), 0);
     const gpu = Math.max(s.gpu_mem_used ?? 0, ours);
     const parts = [["Atelier models", ours], ["Other GPU use (other apps)", gpu - ours], ["Other RAM use", Math.max(0, s.ram_used - gpu)]];
@@ -149,15 +150,15 @@ function dashboard() {
   const renderJobs = () => {
     const jobs = jobsOf().filter((j) => j.started).slice(0, 10);
     if (!jobs.length) return timeline.replaceChildren(h("p", { style: "color:var(--muted)" }, "No jobs yet."));
+    // Bars compare durations (the longest recent job fills the lane), so short and long jobs both stay readable.
     const now = Date.now() / 1000;
-    const start = Math.min(...jobs.map((j) => j.started));
-    const span = Math.max(60, now - start);
+    const took = (j) => (j.finished || now) - j.started;
+    const longest = Math.max(...jobs.map(took), 1);
     timeline.replaceChildren(...jobs.map((j) => {
-      const left = ((j.started - start) / span) * 100;
-      const width = (((j.finished || now) - j.started) / span) * 100;
+      const width = (took(j) / longest) * 100;
       return h("div", { class: "row" },
         h("span", {}, j.kind === "faceswap" ? "Face swap" : j.kind[0].toUpperCase() + j.kind.slice(1)),
-        h("div", { class: "lane", title: j.params.prompt || "" }, h("b", { class: j.state === "error" ? "err" : "", style: `left:${left}%;width:${width}%` })),
+        h("div", { class: "lane", title: j.params.prompt || "" }, h("b", { class: j.state === "error" ? "err" : "", style: `left:0;width:${width}%` })),
         h("span", { style: "text-align:right;color:var(--muted)" }, j.state === "running" ? pct(j.progress) : duration(j)));
     }));
   };
