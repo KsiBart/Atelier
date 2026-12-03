@@ -91,7 +91,7 @@ struct LocalImageScreen: View {
             VStack(alignment: .leading, spacing: 22) {
                 PageHeader(title: "Image", subtitle: "On this iPhone · \(KleinModel.name). No Mac needed.")
                 VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(title: "Prompt")
+                    PromptLabel(examples: Examples.bundled?.image ?? []) { app.useImage($0) }
                     WellField(placeholder: "A cinematic portrait of…", text: $app.image.prompt, lines: 4...12).focused($typing)
                 }
                 VStack(alignment: .leading, spacing: 8) {

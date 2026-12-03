@@ -159,6 +159,25 @@ struct RunView: View {
     }
 }
 
+/// "PROMPT" with the Examples menu on the right, like the Mac's prompt row. Picking one fills the form; the menu has no
+/// selection of its own.
+struct PromptLabel: View {
+    let examples: [ExamplePrompt]
+    let use: (ExamplePrompt) -> Void
+    var body: some View {
+        HStack {
+            FieldLabel(title: "Prompt")
+            if !examples.isEmpty {
+                Menu {
+                    ForEach(examples, id: \.self) { e in Button(e.label) { use(e) } }
+                } label: {
+                    Label("Examples", systemImage: "text.badge.star").font(.caption.weight(.semibold)).foregroundStyle(Theme.accent)
+                }
+            }
+        }
+    }
+}
+
 /// A text field in the Mac app's input style.
 struct WellField: View {
     let placeholder: String
@@ -197,7 +216,7 @@ struct ImageScreen: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(title: "Prompt")
+                    PromptLabel(examples: api.examples?.image ?? []) { app.useImage($0) }
                     WellField(placeholder: "A cinematic portrait of…", text: $app.image.prompt, lines: 4...12).focused($typing)
                 }
                 VStack(alignment: .leading, spacing: 8) {
@@ -270,7 +289,7 @@ struct VideoScreen: View {
             VStack(alignment: .leading, spacing: 22) {
                 PageHeader(title: "Video", subtitle: "Realistic short clips with sound, from text or a start image.")
                 VStack(alignment: .leading, spacing: 8) {
-                    FieldLabel(title: "Prompt")
+                    PromptLabel(examples: api.examples?.video ?? []) { app.useVideo($0) }
                     WellField(placeholder: "Describe the scene, the motion and the camera. Mention sounds and speech too.", text: $app.video.prompt, lines: 4...12).focused($typing)
                 }
                 VStack(alignment: .leading, spacing: 10) {

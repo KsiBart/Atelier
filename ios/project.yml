@@ -12,7 +12,11 @@ targets:
   AtelierRemote:
     type: application
     platform: iOS
-    sources: [AtelierRemote]
+    sources:
+      - AtelierRemote
+      # the Mac app's example prompts, shipped for offline mode (the same file, so they never drift apart)
+      - path: ../atelier/prompts.json
+        buildPhase: resources
     dependencies:
       - package: MLXSwiftImage
         product: FluxKlein

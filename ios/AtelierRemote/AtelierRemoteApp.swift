@@ -60,6 +60,37 @@ final class AppState {
         return finished[tab].map { Text("\($0)") }
     }
 
+    /// The shape closest to `width`×`height`: the same size if listed, otherwise the nearest aspect ratio.
+    static func shape(_ shapes: [(String, Int, Int)], width: Int?, height: Int?) -> String? {
+        guard let width, let height, width > 0, height > 0 else { return nil }
+        if let same = shapes.first(where: { $0.1 == width && $0.2 == height }) { return same.0 }
+        let ratio = log(Double(width) / Double(height))
+        return shapes.filter { $0.0 != "2K" }.min { abs(log(Double($0.1) / Double($0.2)) - ratio) < abs(log(Double($1.1) / Double($1.2)) - ratio) }?.0
+    }
+
+    /// Fill the Image form from an example (the Mac's "Examples…" menu).
+    func useImage(_ e: ExamplePrompt) {
+        let p = e.params ?? [:]
+        image.prompt = e.prompt
+        image.negative = e.negativePrompt ?? ""
+        if let shape = AppState.shape(ImageForm.shapes, width: p["width"]?.int, height: p["height"]?.int) { image.shape = shape }
+        if let count = p["count"]?.int { image.count = count }
+        if let steps = p["steps"]?.int { image.steps = steps }
+        if let guidance = p["guidance"]?.double { image.guidance = guidance }
+        // on this iPhone: the same aspect at the phone's size, at most 4 images; klein keeps its own steps (1–8)
+        if let shape = AppState.shape(LocalForm.shapes, width: p["width"]?.int, height: p["height"]?.int) { local.shape = shape }
+        if let count = p["count"]?.int { local.count = min(max(count, 1), 4) }
+    }
+
+    func useVideo(_ e: ExamplePrompt) {
+        let p = e.params ?? [:]
+        video.prompt = e.prompt
+        video.negative = e.negativePrompt ?? ""
+        if let shape = AppState.shape(VideoForm.shapes, width: p["width"]?.int, height: p["height"]?.int) { video.shape = shape }
+        if let seconds = p["seconds"]?.int { video.seconds = min(max(seconds, 2), 10) }
+        if let fast = p["fast"]?.bool { video.fast = fast }
+    }
+
     /// Fill a form from a finished job and open its screen ("Reuse" in the gallery).
     func reuse(_ job: Job) {
         let p = job.params

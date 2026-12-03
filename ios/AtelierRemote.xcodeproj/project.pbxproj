@@ -15,6 +15,7 @@
 		C8DF52D71441F0EC8C6973CE /* GenerateScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */; };
 		CE389C41776D0A5FD8B7A608 /* OnDeviceScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C8CBBF24EE6BFB0B690AB7 /* OnDeviceScreens.swift */; };
 		D33A354026AAB1428A97FE85 /* AtelierRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */; };
+		DA47F69CA0FC1E3671164538 /* prompts.json in Resources */ = {isa = PBXBuildFile; fileRef = 8CDEFD897721BB7C46D6CDE0 /* prompts.json */; };
 		E02FF38F773089ADB8DD1A99 /* OnDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37CD74D14CF21F1F4A72AFBD /* OnDevice.swift */; };
 		FC13E8271208AB4A9925AD26 /* Atelier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 458AD06225AC3749D1224620 /* Atelier.swift */; };
 		FEBFE9C76851D86D8E8FA14F /* FluxKlein in Frameworks */ = {isa = PBXBuildFile; productRef = 557800C5FF5BEE26302903AD /* FluxKlein */; };
@@ -30,6 +31,7 @@
 		54C8CBBF24EE6BFB0B690AB7 /* OnDeviceScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDeviceScreens.swift; sourceTree = "<group>"; };
 		630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierRemoteApp.swift; sourceTree = "<group>"; };
 		848074E7ECC1DC54630DC8CD /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
+		8CDEFD897721BB7C46D6CDE0 /* prompts.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = prompts.json; sourceTree = "<group>"; };
 		8F30E4DBA22082D144D98A41 /* AtelierRemote.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AtelierRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		A1AD7DA78D10216ED962794D /* AtelierRemote.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AtelierRemote.entitlements; sourceTree = "<group>"; };
 		C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerateScreens.swift; sourceTree = "<group>"; };
@@ -71,10 +73,20 @@
 		2EDF5A95C0DD1BBD31BF6BE4 = {
 			isa = PBXGroup;
 			children = (
+				B7CB398516965089651D4A14 /* atelier */,
 				00615D1E60C0B52E28F05D2E /* AtelierRemote */,
 				DA5C4CE8333334D8366FCBE1 /* Packages */,
 				C80DA155F9AC83727729F6B0 /* Products */,
 			);
+			sourceTree = "<group>";
+		};
+		B7CB398516965089651D4A14 /* atelier */ = {
+			isa = PBXGroup;
+			children = (
+				8CDEFD897721BB7C46D6CDE0 /* prompts.json */,
+			);
+			name = atelier;
+			path = ../atelier;
 			sourceTree = "<group>";
 		};
 		C80DA155F9AC83727729F6B0 /* Products */ = {
@@ -158,6 +170,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				C34C066DB423D14F6B72330D /* Assets.xcassets in Resources */,
+				DA47F69CA0FC1E3671164538 /* prompts.json in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};

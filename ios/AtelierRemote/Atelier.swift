@@ -80,6 +80,24 @@ struct Sample: Codable, Hashable, Identifiable {
     let use: [String]
 }
 
+/// An example from the Mac's "Examples…" menu: a prompt and any form settings (width, height, count, steps, guidance, seconds, fast).
+struct ExamplePrompt: Codable, Hashable {
+    let label: String
+    let prompt: String
+    var negativePrompt: String?
+    var params: [String: JSONValue]?
+    enum CodingKeys: String, CodingKey { case label, prompt, negativePrompt = "negative_prompt", params }
+}
+
+struct Examples: Codable {
+    var image: [ExamplePrompt]
+    var video: [ExamplePrompt]
+
+    /// The copy of atelier/prompts.json in the app, for offline mode.
+    static let bundled: Examples? = Bundle.main.url(forResource: "prompts", withExtension: "json")
+        .flatMap { try? Data(contentsOf: $0) }.flatMap { try? JSONDecoder().decode(Examples.self, from: $0) }
+}
+
 struct ServerInfo: Codable {
     let name: String
     let version: String
@@ -119,6 +137,8 @@ final class Atelier {
     var info: ServerInfo?
     var models: [ModelInfo] = []
     var jobs: [Job] = []
+    /// The Mac's example prompts (GET /api/prompts), loaded once per connection; nil until then or on an older Mac.
+    var examples: Examples?
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "server"), let saved = try? JSONDecoder().decode(Server.self, from: data) {
@@ -135,6 +155,7 @@ final class Atelier {
         info = nil
         models = []
         jobs = []
+        examples = nil
         info = try await get("/api/info")
         try await refresh()
     }
@@ -145,6 +166,7 @@ final class Atelier {
         info = try await get("/api/info")
         models = try await get("/api/models")
         jobs = try await get("/api/jobs")
+        if examples == nil { examples = try? await get("/api/prompts") }
     }
 
     // MARK: jobs
