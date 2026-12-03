@@ -74,6 +74,10 @@ All people in these screenshots are fictional and were generated with Atelier.
 
 ## Install
 
+Download **Atelier.dmg** from the [latest release](https://github.com/KsiBart/Atelier/releases/latest), open it and drag Atelier to Applications. On first launch it downloads Python and the engines (a few GB, once). The app is not notarized yet: the first time, confirm it in System Settings → Privacy & Security → Open Anyway.
+
+From source instead:
+
 ```bash
 git clone https://github.com/KsiBart/Atelier.git ~/Atelier
 ```

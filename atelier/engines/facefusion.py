@@ -1,6 +1,6 @@
 """Face swap with FaceFusion (https://github.com/facefusion/facefusion, OpenRAIL-AS licence).
 
-FaceFusion is not vendored. It is cloned into <home>/engines/facefusion with its own virtualenv and run
+FaceFusion is not vendored. Its tagged source is downloaded into <home>/engines/facefusion with its own virtualenv and run
 headless as a subprocess, so its dependencies never mix with ours. Its content filter stays on: Atelier
 does not patch or bypass it.
 
@@ -8,7 +8,11 @@ Params: source (uploaded face image), target (uploaded image or video), enhance 
 """
 
 import re
+import shutil
 import subprocess
+import tarfile
+import tempfile
+import urllib.request
 from pathlib import Path
 
 from .. import config
@@ -25,17 +29,30 @@ def is_installed() -> bool:
     return PYTHON.exists() and (DIR / ".assets/models").is_dir()
 
 
+def _download_source() -> None:
+    """FaceFusion's tagged source from GitHub, as a tarball: no git needed (DMG installs have none)."""
+    url = f"https://github.com/facefusion/facefusion/archive/refs/tags/{VERSION}.tar.gz"
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "ff.tar.gz"
+        with urllib.request.urlopen(url, timeout=60) as r, open(archive, "wb") as f:
+            shutil.copyfileobj(r, f)
+        with tarfile.open(archive) as t:
+            t.extractall(Path(tmp) / "src", filter="data")
+        (top,) = (Path(tmp) / "src").iterdir()
+        shutil.move(str(top), DIR)
+
+
 def install(progress) -> None:
+    uv = config.uv()
     steps = [
-        ["git", "clone", "--depth", "1", "--branch", VERSION, "https://github.com/facefusion/facefusion.git", str(DIR)],
-        ["uv", "venv", "--python", "3.13", str(DIR / ".venv")],
-        ["uv", "pip", "install", "--python", str(PYTHON), "-r", str(DIR / "requirements.txt")],
+        [uv, "venv", "--python", "3.13", str(DIR / ".venv")],
+        [uv, "pip", "install", "--python", str(PYTHON), "-r", str(DIR / "requirements.txt")],
         [str(PYTHON), "facefusion.py", "force-download", "--download-scope", "lite"],
     ]
-    if DIR.exists():
-        steps = steps[1:]
+    if not DIR.exists():
+        _download_source()
     for i, cmd in enumerate(steps):
-        subprocess.run(cmd, cwd=DIR if DIR.exists() else config.ENGINES, check=True, capture_output=True)
+        subprocess.run(cmd, cwd=DIR, check=True, capture_output=True)
         progress((i + 1) / len(steps))
 
 

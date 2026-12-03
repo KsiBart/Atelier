@@ -1,8 +1,10 @@
 """App updates from GitHub releases.
 
-Atelier runs from a git checkout (see scripts/build_app.sh), so an update is: fast-forward the checkout to the release
-tag, `uv sync`, restart. It never touches a checkout with local edits or commits that the release doesn't contain:
-then it says so and leaves updating to the developer.
+Atelier runs either from a git checkout (scripts/build_app.sh), where an update fast-forwards the checkout to the
+release tag, or from the folder the DMG's setup app installed (scripts/build_dmg.sh, marked by .installed-version),
+where an update replaces the code with the release's source tarball. Both then run `uv sync` and restart. A git
+checkout with local edits or commits that the release doesn't contain is never touched: it says so and leaves
+updating to the developer.
 
 A release is a GitHub release whose tag is `v<version>` (e.g. v0.2.0) and whose version is newer than
 pyproject.toml's. Checks run on launch and every 6 hours while `check_updates` is on; nothing is downloaded until
@@ -14,6 +16,8 @@ import json
 import os
 import shutil
 import subprocess
+import tarfile
+import tempfile
 import threading
 import time
 import urllib.error
@@ -22,12 +26,17 @@ from pathlib import Path
 
 from . import config
 
-ROOT = Path(__file__).resolve().parent.parent  # the git checkout the app runs from
+ROOT = Path(__file__).resolve().parent.parent  # the folder the app runs from
 CHECK_EVERY = 6 * 3600
+INSTALLED = ROOT / ".installed-version"  # written by the DMG's setup app: this copy updates from tarballs
+KEEP = {".venv", ".repo", ".installed-version"}  # survive a tarball update
 
 
 def _repo_from_origin() -> str:
-    """The GitHub owner/name of this checkout's origin, so a fork follows its own releases."""
+    """The GitHub owner/name this copy follows: .repo (DMG installs) or the checkout's origin, so a fork follows its
+    own releases."""
+    if (ROOT / ".repo").exists():
+        return (ROOT / ".repo").read_text().strip()
     try:
         url = subprocess.run(["git", "remote", "get-url", "origin"], cwd=ROOT, capture_output=True, text=True, timeout=10).stdout.strip()
         if "github.com" in url:
@@ -110,8 +119,10 @@ def status() -> dict:
 
 
 def _blocked() -> str | None:
-    """Why this checkout can't be updated in place, or None."""
+    """Why this copy can't be updated in place, or None."""
     if not (ROOT / ".git").exists():
+        if INSTALLED.exists():
+            return None
         return f"This copy of {config.APP_NAME} is not a git checkout. Download the new version from GitHub."
     if _git("status", "--porcelain", "--untracked-files=no").stdout.strip():
         return "This checkout has local changes. Commit or stash them, then update with git."
@@ -119,11 +130,30 @@ def _blocked() -> str | None:
 
 
 def _uv() -> str:
-    # Apps started from Finder get a minimal PATH: look where uv usually lives.
-    for p in (shutil.which("uv"), "/opt/homebrew/bin/uv", str(Path.home() / ".local/bin/uv"), "/usr/local/bin/uv"):
-        if p and Path(p).exists():
-            return p
-    raise RuntimeError("uv not found. Install it from https://docs.astral.sh/uv/ and try again.")
+    return config.uv()
+
+
+def _replace_code(src: Path) -> None:
+    """Swap this copy's code for the release in src, keeping KEEP (the venv, the repo name, the install marker)."""
+    for item in ROOT.iterdir():
+        if item.name not in KEEP:
+            shutil.rmtree(item) if item.is_dir() and not item.is_symlink() else item.unlink()
+    for item in src.iterdir():
+        shutil.move(str(item), ROOT / item.name)
+
+
+def _download_release(tag: str) -> None:
+    """Download the release's source tarball from GitHub and put it in place of the current code."""
+    url = f"https://github.com/{REPO}/archive/refs/tags/{tag}.tar.gz"
+    req = urllib.request.Request(url, headers={"User-Agent": f"{config.APP_NAME}-updater"})
+    with tempfile.TemporaryDirectory() as tmp:
+        archive = Path(tmp) / "release.tar.gz"
+        with urllib.request.urlopen(req, timeout=60) as r, open(archive, "wb") as f:
+            shutil.copyfileobj(r, f)
+        with tarfile.open(archive) as t:
+            t.extractall(Path(tmp) / "src", filter="data")
+        (top,) = (Path(tmp) / "src").iterdir()  # GitHub wraps the tree in <repo>-<version>/
+        _replace_code(top)
 
 
 def _installed_launcher() -> bool:
@@ -162,15 +192,21 @@ def apply() -> None:
     with _lock:
         _state["updating"] = True
     try:
-        for args in (("fetch", "--tags", "origin"), ("merge", "--ff-only", tag)):
-            r = _git(*args)
-            if r.returncode:
-                raise RuntimeError(f"git {' '.join(args)} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        if (ROOT / ".git").exists():
+            for args in (("fetch", "--tags", "origin"), ("merge", "--ff-only", tag)):
+                r = _git(*args)
+                if r.returncode:
+                    raise RuntimeError(f"git {' '.join(args)} failed: {(r.stderr or r.stdout).strip()[:300]}")
+        else:
+            _download_release(tag)
         r = subprocess.run([_uv(), "sync", "--frozen"], cwd=ROOT, capture_output=True, text=True, timeout=1800)
         if r.returncode:
             (config.LOGS / "update.log").write_text(r.stdout + r.stderr)
             raise RuntimeError(f"Updating Python packages failed. See {config.LOGS / 'update.log'}")
-        _rebuild()
+        if INSTALLED.exists():
+            INSTALLED.write_text(st["latest"]["version"])
+        else:
+            _rebuild()  # the DMG's setup app needs no rebuild: it runs whatever code is installed
     finally:
         with _lock:
             _state["updating"] = False

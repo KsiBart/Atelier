@@ -214,3 +214,14 @@ os.environ["HF_HUB_CACHE"] = str(HF_CACHE)
 
 def paths() -> dict:
     return {"models": str(MODELS), "data": str(HOME), "settings": str(SETTINGS_FILE), "logs": str(LOGS), "warning": STORAGE_WARNING}
+
+
+def uv() -> str:
+    """Path of uv. Apps started from Finder get a minimal PATH: look where uv usually lives, and next to a DMG install
+    (its setup app copies the bundled uv to <Application Support>/<APP_NAME>/uv)."""
+    import shutil
+    for p in (shutil.which("uv"), str(APP_DIR / "uv"), "/opt/homebrew/bin/uv", str(Path.home() / ".local/bin/uv"),
+              "/usr/local/bin/uv"):
+        if p and Path(p).exists():
+            return p
+    raise RuntimeError("uv not found. Install it from https://docs.astral.sh/uv/ and try again.")

@@ -4,7 +4,8 @@
 #
 #   scripts/release.sh <patch|minor|major>                        dry run: checks + tests, shows the new version
 #                                                                and the commits since the last release; changes nothing
-#   scripts/release.sh <patch|minor|major> --publish NOTES.md     bump, commit, tag, push, publish (public)
+#   scripts/release.sh <patch|minor|major> --publish NOTES.md     bump, commit, tag, push, publish (public), then
+#                                                                build dist/<Name>.dmg from the tag and attach it
 #
 # patch = fixes only, minor = new features, major = breaking change (old settings, data or API no longer work).
 set -e
@@ -46,3 +47,5 @@ git commit -qam "Release v$NEW"
 git tag "v$NEW"
 git push -q origin main "v$NEW"
 gh release create "v$NEW" -R "$REPO" --title "Atelier $NEW" --notes-file "$NOTES"
+scripts/build_dmg.sh "v$NEW"
+gh release upload "v$NEW" -R "$REPO" "dist/$(.venv/bin/python -c 'from atelier import config; print(config.APP_NAME)').dmg"

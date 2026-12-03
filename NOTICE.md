@@ -21,6 +21,10 @@ Qwen is licensed under the Qwen RESEARCH LICENSE AGREEMENT, Copyright (c) 2026 H
 
 Atelier uses these open-source libraries, each under its own licence: [mflux](https://github.com/filipstrand/mflux) (MIT), [MLX](https://github.com/ml-explore/mlx) (MIT), [diffusers](https://github.com/huggingface/diffusers) (Apache-2.0), [PyTorch](https://github.com/pytorch/pytorch) (BSD-3-Clause), [transformers](https://github.com/huggingface/transformers) (Apache-2.0), [huggingface_hub](https://github.com/huggingface/huggingface_hub) (Apache-2.0), [FastAPI](https://github.com/fastapi/fastapi) (MIT), [Uvicorn](https://github.com/encode/uvicorn) (BSD-3-Clause), [pywebview](https://github.com/r0x0r/pywebview) (BSD-3-Clause), [psutil](https://github.com/giampaolo/psutil) (BSD-3-Clause), [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU), [PyAV](https://github.com/PyAV-Org/PyAV) (BSD-3-Clause).
 
+## Bundled in the DMG
+
+Atelier.dmg includes [uv](https://github.com/astral-sh/uv) by Astral (MIT or Apache-2.0) to install Python and the engines on first launch.
+
 ## Trademarks
 
 Product and model names belong to their owners and are used only to describe compatibility. Atelier is not affiliated with or endorsed by any of them.
