@@ -31,12 +31,16 @@ class _Progress:
 
 class Engine:
     def __init__(self):
-        self._models: dict[str, QwenImage21] = {}
+        self._models: dict[tuple, QwenImage21] = {}
 
     def _model(self, model_id: str) -> QwenImage21:
-        if model_id not in self._models:
-            self._models[model_id] = QwenImage21(model_config=CONFIGS[model_id]())
-        return self._models[model_id]
+        precision = config.settings()["image_precision"]
+        key = (model_id, precision)
+        if key not in self._models:
+            self._models.clear()  # a precision change replaces the loaded copy instead of keeping two
+            quantize = None if precision == "bf16" else int(precision)
+            self._models[key] = QwenImage21(quantize=quantize, model_config=CONFIGS[model_id]())
+        return self._models[key]
 
     def run(self, job, model, progress):
         p = job.params

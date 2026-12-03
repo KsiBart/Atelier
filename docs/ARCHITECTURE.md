@@ -28,7 +28,7 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 | Path | What it does |
 |---|---|
 | `atelier/app.py` | Entry point. Starts the server on a free loopback port, opens the window. `--server` runs the server alone on :7860. |
-| `atelier/config.py` | Picks the home folder and the folders inside it. Sets `HF_HUB_CACHE` so every download lands there. User settings. |
+| `atelier/config.py` | User settings (keys, defaults, allowed values, validation) and the two folders: models and data. Sets `HF_HUB_CACHE` so every download lands in the models folder. |
 | `atelier/server.py` | The whole HTTP/websocket API (the list of routes is in its docstring). Validates uploads and requests. |
 | `atelier/jobs.py` | `Job` record and `Queue`: submit, cancel, delete, history in `jobs.jsonl`, events to the UI. |
 | `atelier/models.py` | `CATALOG` of models, install state, the downloader (keeps only the weight shards a repo's index uses). |
@@ -46,18 +46,44 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 
 ### Data (outside the repository)
 
-Everything heavy lives in the **home folder**: `$ATELIER_HOME`, else `/Volumes/AI/Atelier` when that drive is mounted, else `~/Library/Application Support/Atelier`.
+Three places, all shown and changeable in **Settings**:
+
+**Settings file**: always `~/Library/Application Support/Atelier/settings.json` on the internal disk, so it survives a folder change or an unplugged drive. Every key, its default and allowed values are in `DEFAULT_SETTINGS` / `CHOICES` in `config.py`.
+
+**Models folder** (Settings → Storage; default `<auto>/models`):
 
 | Path | Contents |
 |---|---|
-| `models/hf/` | Hugging Face cache: all model weights. |
-| `models/<id>.installed` | Marker written when a model finished downloading. |
+| `hf/` | Hugging Face cache: all model weights. |
+| `<id>.installed` | Marker written when a model finished downloading. |
 | `engines/facefusion/` | FaceFusion checkout, its `.venv` and its ONNX models (`.assets/`). |
+
+**Data folder** (Settings → Storage; default `<auto>`):
+
+| Path | Contents |
+|---|---|
 | `outputs/YYYY-MM-DD/` | Results, named `<job id>[-n].png|mp4`. |
 | `uploads/` | Files dropped into the app (renamed to random ids). |
 | `jobs.jsonl` | Finished-job history, one JSON object per line. |
-| `settings.json` | User settings. |
 | `logs/` | Tracebacks of failed jobs, FaceFusion run logs. |
+
+`<auto>` is `/Volumes/AI/Atelier` when a drive named AI is mounted, else `~/Library/Application Support/Atelier`. `$ATELIER_HOME` overrides everything (settings included) for tests and development. If a chosen folder is missing at launch (drive unplugged), Atelier starts on the internal disk and shows a warning in Settings. Folder and port changes apply after **Restart now**; Atelier does not move existing files.
+
+## Settings
+
+| Group | Keys | Used by |
+|---|---|---|
+| Storage | `models_dir`, `data_dir` | `config.py` at start |
+| Performance | `keep_models_loaded` | `engines.get()` |
+| | `image_precision` (bf16 / 8 / 4) | `engines/mlx_image.py` (MLX quantization) |
+| | `video_cpu_offload` | `engines/ltx_video.py` (diffusers model CPU offload) |
+| | `face_swap_execution`, `face_swap_model` | `engines/facefusion.py` CLI flags |
+| App | `theme`, `start_view`, `monitor_layout` | UI (`store.js`, `app.js`, `views/pages.js`) |
+| | `port` | `app.py` at start |
+
+UI preferences live in this file, not in browser storage: the window's port changes every launch, and browser storage is per port.
+
+Adding a setting: add the key to `DEFAULT_SETTINGS` (and `CHOICES` if it is a list), add it to `RESTART_KEYS` if it only applies at start, read it with `config.settings()[key]` where it is used, and add a control in `ui/js/views/settings.js`.
 
 ## How a job runs
 
@@ -71,7 +97,7 @@ Only one job runs at a time on purpose: the GPU and unified memory are shared, a
 
 ## Memory
 
-With `keep_models_loaded` on (the default), an engine keeps its weights after a job so the next one starts at once. Measured on an M5 Ultra: Qwen-Image 2.1 needs ~46 GB, LTX-2.5 ~70-90 GB in bf16. Turn the setting off on smaller Macs: then a different engine unloads the previous one first.
+With `keep_models_loaded` on (the default), an engine keeps its weights after a job so the next one starts at once. Measured on an M5 Ultra: Qwen-Image 2.1 holds ~30 GB in bf16 after a job (~46 GB peak). Turn the setting off on smaller Macs: then a different engine unloads the previous one first. Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, read from MLX / torch without importing them) and has **Unload models**.
 
 ## Adding an engine
 

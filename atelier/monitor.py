@@ -7,7 +7,7 @@ import subprocess
 
 import psutil
 
-from . import config
+from . import config, engines
 
 _proc = psutil.Process(os.getpid())
 _GPU_KEYS = {"Device Utilization %": "gpu_util", "In use system memory": "gpu_mem_used"}
@@ -53,5 +53,7 @@ def snapshot() -> dict:
         "disk_free": disk.free,
         "disk_total": disk.total,
         "home": str(config.HOME),
+        "models_dir": str(config.MODELS),
+        "engines": engines.loaded(),
         **_gpu(),
     }

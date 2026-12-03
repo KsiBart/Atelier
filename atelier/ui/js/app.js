@@ -5,13 +5,14 @@ import { gb, h, pct } from "./ui.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
 import { galleryView, modelsView, monitorView } from "./views/pages.js";
+import { settingsView } from "./views/settings.js";
 import { videoView } from "./views/video.js";
 
-const VIEWS = { image: imageView, video: videoView, faceswap: faceswapView, gallery: galleryView, models: modelsView, monitor: monitorView };
+const VIEWS = { image: imageView, video: videoView, faceswap: faceswapView, gallery: galleryView, models: modelsView, monitor: monitorView, settings: settingsView };
 const main = document.getElementById("view");
 
 function route() {
-  const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : "image";
+  const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : state.settings?.values.start_view || "image";
   main.firstChild?.cleanup?.();
   main.replaceChildren(VIEWS[name]());
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));

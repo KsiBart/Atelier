@@ -110,3 +110,24 @@ def test_plan_files_keeps_only_indexed_shards(monkeypatch, tmp_path):
     monkeypatch.setattr(models, "hf_hub_download", lambda repo, f: str(index))
     files = [f for f, _ in models.plan_files("r", ("full/*",))]
     assert files == ["t/m-1-of-2.safetensors", "t/m-2-of-2.safetensors", "t/m.safetensors.index.json", "vae/v.safetensors"]
+
+
+def test_settings_validate_and_flag_restart(tmp_path):
+    body = client.get("/api/settings").json()
+    assert body["values"]["theme"] == "system" and not body["restart_needed"]
+    assert client.put("/api/settings", json={"theme": "purple"}).status_code == 400
+    assert client.put("/api/settings", json={"port": 80}).status_code == 400
+    assert client.put("/api/settings", json={"models_dir": "relative/path"}).status_code == 400
+    r = client.put("/api/settings", json={"theme": "dark", "models_dir": str(tmp_path / "m"), "unknown": 1}).json()
+    assert r["values"]["theme"] == "dark" and r["restart_needed"] and "unknown" not in r["values"]
+    assert (tmp_path / "m").is_dir()
+    client.put("/api/settings", json={"models_dir": ""})
+    assert not client.get("/api/settings").json()["restart_needed"]
+
+
+def test_unload_refused_while_running():
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "slow": True}}).json()
+    wait(job["id"], states=("running",))
+    assert client.post("/api/engines/unload").status_code == 409
+    wait(job["id"])
+    assert client.post("/api/engines/unload").status_code == 200

@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")/.."
 CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-for v in image video faceswap gallery models monitor; do
+for v in image video faceswap gallery models monitor settings; do
   "$CHROME" --headless=new --hide-scrollbars --force-device-scale-factor=2 --window-size=1440,900 \
     --virtual-time-budget=4000 --screenshot=marketing/screen-$v.png "http://127.0.0.1:7860/#$v" >/dev/null 2>&1
 done

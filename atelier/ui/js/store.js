@@ -1,6 +1,6 @@
 // App state + the server connection. Views read `state` and re-render on `subscribe`.
 
-export const state = { models: [], jobs: new Map(), system: null, history: [] };
+export const state = { models: [], jobs: new Map(), system: null, history: [], settings: null };
 const listeners = new Set();
 
 export const subscribe = (fn) => (listeners.add(fn), () => listeners.delete(fn));
@@ -31,9 +31,28 @@ export const api = {
   remove: async (id) => { await call("DELETE", `/api/jobs/${id}`); state.jobs.delete(id); emit("jobs"); },
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
   upload: (file) => call("PUT", `/api/uploads/${encodeURIComponent(file.name)}`, file, true),
-  settings: () => call("GET", "/api/settings"),
-  saveSettings: (s) => call("PUT", "/api/settings", s),
+  settings: async () => { state.settings = await call("GET", "/api/settings"); applyTheme(); emit("settings"); },
+  saveSettings: async (values) => {
+    state.settings = await call("PUT", "/api/settings", values);
+    applyTheme();
+    emit("settings");
+  },
+  pickFolder: () => call("POST", "/api/pick-folder").then((r) => r.path),
+  open: (what) => call("POST", `/api/open/${what}`),
+  restart: () => call("POST", "/api/restart"),
+  unload: () => call("POST", "/api/engines/unload"),
+  hf: () => call("GET", "/api/hf"),
+  hfLogin: (token) => call("POST", "/api/hf/login", { token }),
+  hfLogout: () => call("POST", "/api/hf/logout"),
 };
+
+export const setting = (key) => state.settings?.values[key];
+
+function applyTheme() {
+  const theme = setting("theme");
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
+}
 
 export const jobsOf = (kind) =>
   [...state.jobs.values()].filter((j) => !kind || j.kind === kind).sort((a, b) => b.created - a.created);
@@ -70,6 +89,6 @@ setInterval(() => {
 }, 1500);
 
 export async function boot() {
-  await Promise.all([api.models(), api.jobs()]);
+  await Promise.all([api.models(), api.jobs(), api.settings()]);
   connect();
 }

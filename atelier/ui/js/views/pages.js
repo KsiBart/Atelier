@@ -59,6 +59,20 @@ const METRICS = [
 ];
 
 export function monitorView() {
+  const layout = state.settings?.values.monitor_layout || "graphs";
+  const view = layout === "dashboard" ? dashboard() : graphs();
+  const seg = h("div", { class: "seg" }, ["graphs", "dashboard"].map((l) =>
+    h("button", { class: l === layout ? "on" : "", onclick: () => api.saveSettings({ monitor_layout: l }).then(() => {
+      const fresh = monitorView();
+      root.cleanup();
+      root.replaceWith(fresh);
+    }) }, l === "graphs" ? "Graphs" : "Dashboard")));
+  const root = h("div", { class: "page" }, h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Monitor"), view.sub), seg), view.el);
+  root.cleanup = view.off;
+  return root;
+}
+
+function graphs() {
   const cards = METRICS.map(([name]) => {
     const value = h("div", { class: "value" });
     const canvas = h("canvas", { width: 600, height: 180 });
@@ -82,13 +96,84 @@ export function monitorView() {
   };
   const off = subscribe((w) => (w === "system" || w === "jobs") && render());
   render();
-  const root = h("div", { class: "page" },
-    h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Monitor"), disk)),
+  const el = h("div", {},
     h("div", { class: "monitor" }, cards.map((c) => c.el)),
     h("div", { class: "card", style: "margin-top:16px" }, h("h3", {}, "Jobs"),
       h("table", { class: "jobs-table" }, h("thead", {}, h("tr", {}, ["Kind", "Model", "State", "Time", "Prompt"].map((t) => h("th", {}, t)))), jobsBody)));
-  root.cleanup = off;
-  return root;
+  return { el, sub: disk, off };
+}
+
+// --- dashboard layout ---------------------------------------------------------------------------------
+
+const ENGINE_NAMES = { mlx_image: "Image engine (MLX)", ltx_video: "Video engine (Metal)", facefusion: "Face swap" };
+const MEM_COLORS = ["#a78bfa", "#ec4899", "#f5a65b55"];
+
+function gauge(label) {
+  const r = 56, c = 2 * Math.PI * r;
+  const fill = document.createElementNS("http://www.w3.org/2000/svg", "circle");
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  svg.setAttribute("viewBox", "0 0 132 132");
+  svg.innerHTML = `<defs><linearGradient id="gauge-grad"><stop offset="0" stop-color="#8b5cf6"/><stop offset=".55" stop-color="#ec4899"/><stop offset="1" stop-color="#f5a65b"/></linearGradient></defs><circle class="track" cx="66" cy="66" r="${r}"/>`;
+  Object.entries({ class: "fill", cx: 66, cy: 66, r, "stroke-dasharray": c, "stroke-dashoffset": c }).forEach(([k, v]) => fill.setAttribute(k, v));
+  svg.append(fill);
+  const num = h("div", { class: "num" });
+  const el = h("div", { class: "card gauge" }, svg, num, h("div", { class: "label" }, label));
+  return { el, set: (frac, html) => { fill.setAttribute("stroke-dashoffset", c * (1 - Math.max(0, Math.min(1, frac)))); num.innerHTML = html; } };
+}
+
+function dashboard() {
+  const gauges = METRICS.map(([name]) => gauge(name));
+  const membar = h("div", { class: "membar" });
+  const legend = h("div", { class: "legend" });
+  const enginesList = h("div");
+  const timeline = h("div", { class: "timeline" });
+  const sub = h("p");
+  const unload = h("button", { class: "btn", onclick: () => api.unload().then(() => toast("Models unloaded")).catch((e) => toast(e.message, true)) }, "Unload models");
+
+  const render = () => {
+    const s = state.system;
+    if (!s) return;
+    METRICS.forEach(([, frac, label], i) => gauges[i].set(frac(s), label(s).replace(/<small>\s*\/\s*/, "<small>of ")));
+    const ours = (s.engines || []).reduce((a, e) => a + (e.memory || 0), 0);
+    const gpu = Math.max(s.gpu_mem_used ?? 0, ours);
+    const parts = [["Atelier models", ours], ["Other GPU use (other apps)", gpu - ours], ["Other RAM use", Math.max(0, s.ram_used - gpu)]];
+    membar.replaceChildren(...parts.map(([, v], i) => h("span", { style: `width:${(v / s.ram_total) * 100}%;background:${MEM_COLORS[i]}` })));
+    legend.replaceChildren(...parts.map(([n, v], i) => h("span", {}, h("i", { style: `background:${MEM_COLORS[i]}` }), `${n} ${gb(v)}`)),
+      h("span", {}, h("i", { style: "background:var(--panel-2);border:1px solid var(--border)" }), `Free ${gb(s.ram_total - s.ram_used)}`));
+    enginesList.replaceChildren(...(s.engines?.length
+      ? s.engines.map((e) => h("div", { class: "engine-row" }, h("span", {}, ENGINE_NAMES[e.name] || e.name), h("span", {}, e.memory != null ? gb(e.memory) : "separate process")))
+      : [h("p", { style: "color:var(--muted);margin:8px 0" }, "No model in memory. The first job loads one.")]));
+    sub.textContent = `Models: ${s.models_dir} · Data: ${gb(s.disk_free)} free`;
+  };
+
+  const renderJobs = () => {
+    const jobs = jobsOf().filter((j) => j.started).slice(0, 10);
+    if (!jobs.length) return timeline.replaceChildren(h("p", { style: "color:var(--muted)" }, "No jobs yet."));
+    const now = Date.now() / 1000;
+    const start = Math.min(...jobs.map((j) => j.started));
+    const span = Math.max(60, now - start);
+    timeline.replaceChildren(...jobs.map((j) => {
+      const left = ((j.started - start) / span) * 100;
+      const width = (((j.finished || now) - j.started) / span) * 100;
+      return h("div", { class: "row" },
+        h("span", {}, j.kind === "faceswap" ? "Face swap" : j.kind[0].toUpperCase() + j.kind.slice(1)),
+        h("div", { class: "lane", title: j.params.prompt || "" }, h("b", { class: j.state === "error" ? "err" : "", style: `left:${left}%;width:${width}%` })),
+        h("span", { style: "text-align:right;color:var(--muted)" }, j.state === "running" ? pct(j.progress) : duration(j)));
+    }));
+  };
+
+  const off = subscribe((w) => {
+    if (w === "system") render();
+    if (w === "jobs" || w === "system") renderJobs();
+  });
+  render();
+  renderJobs();
+  const el = h("div", { class: "dash" },
+    gauges.map((g) => g.el),
+    h("div", { class: "card wide" }, h("h3", {}, "Unified memory"), membar, legend),
+    h("div", { class: "card half" }, h("h3", { style: "justify-content:space-between" }, "Loaded models", unload), enginesList),
+    h("div", { class: "card half" }, h("h3", {}, "Recent jobs"), timeline));
+  return { el, sub, off };
 }
 
 function spark(canvas, values) {

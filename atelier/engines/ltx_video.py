@@ -21,11 +21,19 @@ class Engine:
     def __init__(self):
         self._t2v = None
         self._i2v = None
+        self._offload = None
 
     def _pipes(self, repo: str):
-        if self._t2v is None:
-            self._t2v = LTX2Pipeline.from_pretrained(repo, torch_dtype=torch.bfloat16).to("mps")
-            self._i2v = LTX2ImageToVideoPipeline.from_pipe(self._t2v)  # same weights, no second copy
+        offload = config.settings()["video_cpu_offload"]
+        if self._t2v is None or offload != self._offload:
+            self.unload()
+            pipe = LTX2Pipeline.from_pretrained(repo, torch_dtype=torch.bfloat16)
+            if offload:  # sub-models visit the GPU only while they run: slower, far less memory
+                pipe.enable_model_cpu_offload(device="mps")
+            else:
+                pipe.to("mps")
+            self._t2v, self._offload = pipe, offload
+            self._i2v = LTX2ImageToVideoPipeline.from_pipe(pipe)  # same weights, no second copy
         return self._t2v, self._i2v
 
     def run(self, job, model, progress):
@@ -74,6 +82,9 @@ class Engine:
 
     def unload(self):
         self._t2v = self._i2v = None
+        import gc
+
+        gc.collect()
         torch.mps.empty_cache()
 
 

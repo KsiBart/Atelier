@@ -54,6 +54,7 @@ class Engine:
             "--target-path", str(target),
             "--output-path", str(out),
             "--processors", *processors,
+            "--face-swapper-model", config.settings()["face_swap_model"],
             "--execution-providers", config.settings()["face_swap_execution"], "cpu",
             "--output-video-quality", "90",
             "--log-level", "info",

@@ -12,7 +12,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import config  # noqa: F401  (sets HF_HUB_CACHE before any engine imports)
+from . import config  # sets HF_HUB_CACHE before any engine imports
 
 
 def _free_port() -> int:
@@ -48,15 +48,24 @@ def _brand_process():
 
 
 def main():
+    port = config.settings()["port"]
     if "--server" in sys.argv:
-        uvicorn.run("atelier.server:app", host="127.0.0.1", port=7860)
+        uvicorn.run("atelier.server:app", host="127.0.0.1", port=port or 7860)
         return
     import webview
 
+    from . import server
+
     _brand_process()
-    port = _free_port()
+    port = port or _free_port()
     _serve(port)
-    webview.create_window(
+
+    def pick_folder():
+        picked = window.create_file_dialog(webview.FileDialog.FOLDER)
+        return picked[0] if picked else None
+
+    server.pick_folder = pick_folder
+    window = webview.create_window(
         "Atelier",
         f"http://127.0.0.1:{port}/",
         width=1440,

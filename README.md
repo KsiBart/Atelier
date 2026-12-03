@@ -40,7 +40,13 @@ Apps like DiffusionBee made local image generation easy, but they stopped at old
 | **Face Swap** | Swap a face into a photo or a whole video, optional face enhancer |
 | **Gallery** | Every result with its prompt and settings, reuse settings, show in Finder |
 | **Models** | One-click install from Hugging Face, progress, licences, stored on the drive you choose |
-| **Monitor** | Live GPU / GPU memory / RAM / CPU graphs, queue and job history |
+| **Monitor** | Two layouts: live graphs, or a dashboard with gauges, a unified-memory breakdown, loaded models (with Unload) and a job timeline |
+| **Settings** | Models and data folders, keep models loaded, image precision (bf16 / 8-bit / 4-bit), video memory saver, face swap model and device, Hugging Face sign-in, theme, start screen, port |
+
+<p align="center">
+  <img src="marketing/screen-monitor.png" alt="Monitor dashboard" width="49%">
+  <img src="marketing/screen-settings.png" alt="Settings" width="49%">
+</p>
 
 ## Requirements
 
@@ -59,17 +65,16 @@ cd Atelier
 
 Open **Atelier** from Applications or Spotlight, go to **Models** and install what you want.
 
-LTX-2.5 is a gated model: accept its licence on [its Hugging Face page](https://huggingface.co/Lightricks/LTX-2.5-Diffusers), then run `uvx hf auth login` once.
+LTX-2.5 is a gated model: accept its licence on [its Hugging Face page](https://huggingface.co/Lightricks/LTX-2.5-Diffusers), then sign in under **Settings → Hugging Face** with a read token.
 
 ### Where your files go
 
-Atelier keeps models, outputs and history in one folder:
+Pick both folders in **Settings → Storage**:
 
-1. `$ATELIER_HOME` if you set it,
-2. otherwise `/Volumes/AI/Atelier` if a drive named **AI** is mounted,
-3. otherwise `~/Library/Application Support/Atelier`.
+* **Models folder**: weights and engines, tens to hundreds of GB. Put it on your fastest drive.
+* **Data folder**: results (`outputs/<date>/`), history and logs.
 
-Results are in `outputs/<date>/`. Nothing is uploaded anywhere.
+By default both go to `/Volumes/AI/Atelier` if a drive named **AI** is mounted, otherwise `~/Library/Application Support/Atelier`. Nothing is uploaded anywhere.
 
 ## Run from source
 

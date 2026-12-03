@@ -10,7 +10,12 @@ REST
   POST   /api/jobs/{id}/reveal       shows the output in Finder
   PUT    /api/uploads/{name}         raw file body -> {"name": stored name}
   GET    /api/system                 monitor snapshot
-  GET|PUT /api/settings
+  GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
+  POST   /api/pick-folder            native folder dialog (app window only) -> {"path"}
+  POST   /api/open/{models|data|logs} reveal a folder in Finder
+  POST   /api/restart                re-exec the app (applies folder / port changes)
+  POST   /api/engines/unload         free all loaded model weights
+  GET    /api/hf, POST /api/hf/login {token}, POST /api/hf/logout   Hugging Face account for gated models
 Websocket
   /api/events                        {"type": "job", "job": {...}} and {"type": "system", ...} every second
 Static
@@ -18,8 +23,12 @@ Static
 """
 
 import asyncio
+import os
 import re
 import subprocess
+import sys
+import threading
+import time
 import uuid
 from collections import deque
 from dataclasses import asdict
@@ -27,8 +36,9 @@ from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
+from huggingface_hub import login, logout, whoami
 
-from . import config, models, monitor
+from . import config, engines, models, monitor
 from .jobs import Queue
 
 UI = Path(__file__).parent / "ui"
@@ -36,6 +46,15 @@ MAX_UPLOAD = 4 * 2**30  # 4 GB: long source videos for face swap
 
 app = FastAPI(title="Atelier")
 queue = Queue()
+
+
+@app.middleware("http")
+async def _revalidate_ui(request: Request, call_next):
+    """UI files change with every update: make WebKit revalidate them (cheap 304s) instead of serving a stale app."""
+    response = await call_next(request)
+    if not request.url.path.startswith(("/outputs/", "/uploads/")):
+        response.headers["Cache-Control"] = "no-cache"
+    return response
 
 
 @app.get("/api/models")
@@ -117,14 +136,96 @@ def system():
     return monitor.snapshot()
 
 
+_STARTED_WITH = config.settings()  # restart-only settings take effect from these values until the app restarts
+pick_folder = None  # set by app.py in window mode: () -> str | None, the native folder dialog
+
+
+def _settings_payload():
+    values = config.settings()
+    return {
+        "values": values,
+        "choices": config.CHOICES,
+        "paths": config.paths(),
+        "restart_needed": any(values[k] != _STARTED_WITH[k] for k in config.RESTART_KEYS),
+        "can_pick_folder": pick_folder is not None,
+    }
+
+
 @app.get("/api/settings")
 def get_settings():
-    return config.settings()
+    return _settings_payload()
 
 
 @app.put("/api/settings")
 async def put_settings(request: Request):
-    return config.save_settings(await request.json())
+    try:
+        config.save_settings(await request.json())
+    except (ValueError, OSError) as e:
+        raise HTTPException(400, str(e))
+    return _settings_payload()
+
+
+@app.post("/api/pick-folder")
+async def pick(request: Request):
+    if pick_folder is None:
+        raise HTTPException(501, "folder picker only in the app window")
+    return {"path": await asyncio.to_thread(pick_folder)}
+
+
+@app.post("/api/open/{what}")
+def open_folder(what: str):
+    paths = config.paths()
+    if what not in ("models", "data", "logs"):
+        raise HTTPException(404)
+    subprocess.run(["open", paths[what]])
+    return {"ok": True}
+
+
+@app.post("/api/restart")
+def restart():
+    if any(j.state == "running" for j in queue.jobs.values()):
+        raise HTTPException(409, "a job is running; cancel it or wait")
+
+    def _exec():
+        time.sleep(0.3)  # let this response reach the UI
+        os.execv(sys.executable, [sys.executable, "-m", "atelier.app", *sys.argv[1:]])
+
+    threading.Thread(target=_exec, daemon=True).start()
+    return {"ok": True}
+
+
+@app.post("/api/engines/unload")
+def unload_engines():
+    if any(j.state == "running" for j in queue.jobs.values()):
+        raise HTTPException(409, "a job is running; cancel it or wait")
+    engines.unload_all()
+    return {"ok": True}
+
+
+@app.get("/api/hf")
+def hf_status():
+    try:
+        return {"user": whoami()["name"]}
+    except Exception:  # not signed in, or offline
+        return {"user": None}
+
+
+@app.post("/api/hf/login")
+async def hf_login(request: Request):
+    token = (await request.json()).get("token", "").strip()
+    if not token.startswith("hf_"):
+        raise HTTPException(400, "a Hugging Face token starts with hf_")
+    try:
+        await asyncio.to_thread(login, token=token, add_to_git_credential=False)
+    except Exception as e:
+        raise HTTPException(400, f"sign-in failed: {e}")
+    return hf_status()
+
+
+@app.post("/api/hf/logout")
+def hf_logout():
+    logout()
+    return {"user": None}
 
 
 history: deque = deque(maxlen=180)  # last 3 minutes of monitor snapshots, so graphs are full when the UI opens

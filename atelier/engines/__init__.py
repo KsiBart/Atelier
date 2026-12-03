@@ -42,6 +42,21 @@ def get(name: str) -> Engine:
     return _loaded[name]
 
 
+def loaded() -> list[dict]:
+    """Engines holding weights right now, with the GPU memory their framework reports. Never imports a framework."""
+    import sys
+
+    out = []
+    for name in _loaded:
+        mem = None
+        if name == "mlx_image" and "mlx.core" in sys.modules:
+            mem = sys.modules["mlx.core"].get_active_memory()
+        elif name == "ltx_video" and "torch" in sys.modules:
+            mem = sys.modules["torch"].mps.current_allocated_memory()
+        out.append({"name": name, "memory": mem})
+    return out
+
+
 def unload_all() -> None:
     for engine in _loaded.values():
         engine.unload()
