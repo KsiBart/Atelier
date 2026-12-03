@@ -43,6 +43,8 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 
 While an image run is going, `outputs` grows as each image finishes, so a client can show the first one before the run ends. Jobs wait in a queue; by default one runs at a time (Settings → Jobs at once).
 
+Upscale: `kind: "upscale"`, `model: "seedvr2-7b"`, params `image` (an upload, e.g. from `/use`) and `scale` (2 or 4).
+
 Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image`. The full route list is at the top of `atelier/server.py`.
 
 ## From other devices (iPhone app)

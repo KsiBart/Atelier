@@ -12,6 +12,7 @@ Atelier does not ship any model weights or third-party engines. They are downloa
 |---|---|---|---|
 | Qwen-Image 2.1, Qwen-Image 2.1 Turbo | Hangzhou Tongyi Laboratory (Qwen) | [Qwen Research License Agreement](https://huggingface.co/Qwen/Qwen-Image-2.1/blob/main/LICENSE) | No: research or evaluation only, unless you obtain a commercial licence from Qwen |
 | LTX-2.5 | Lightricks | [LTX-2.x Community License Agreement](https://github.com/Lightricks/LTX-2/blob/main/LICENSE-2_x) | Limited: see the licence's terms and thresholds |
+| SeedVR2 7B (upscaler) | ByteDance Seed | [Apache 2.0](https://huggingface.co/ByteDance-Seed/SeedVR2-7B) | Weights loaded from the [numz/SeedVR2_comfyUI](https://huggingface.co/numz/SeedVR2_comfyUI) safetensors copy (Apache 2.0) |
 | FaceFusion 3.9 and its models | Henry Ruhs and contributors | [OpenRAIL-AS](https://github.com/facefusion/facefusion/blob/master/LICENSE.md) | Subject to the use restrictions in the licence |
 
 Qwen is licensed under the Qwen RESEARCH LICENSE AGREEMENT, Copyright (c) 2026 Hangzhou Tongyi Laboratory Technology Co., Ltd. All Rights Reserved.

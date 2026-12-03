@@ -43,8 +43,10 @@ fake.Engine = FakeEngine
 sys.modules["fake_engine"] = fake
 engines.ENGINES["mlx_image"] = "fake_engine"
 engines.ENGINES["ltx_video"] = "fake_engine"
+engines.ENGINES["mlx_upscale"] = "fake_engine"
 (config.MODELS / "qwen-image-2.1.installed").write_text("test")
 (config.MODELS / "ltx-2.5.installed").write_text("test")
+(config.MODELS / "seedvr2-7b.installed").write_text("test")
 
 from atelier.server import app  # noqa: E402
 
@@ -499,3 +501,26 @@ def test_a_result_becomes_an_input_for_another_job():
     video = client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "make it move", "image": name}})
     assert video.status_code == 200  # accepted as a start image
     wait(video.json()["id"])
+
+
+def test_upscale_a_result():
+    src = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "small"}}).json()["id"])
+    name = client.post(f"/api/jobs/{src['id']}/use").json()["name"]
+    bad = {"kind": "upscale", "model": "seedvr2-7b", "params": {"image": name, "scale": 3}}
+    assert client.post("/api/jobs", json=bad).status_code == 400  # only x2 or x4
+    assert client.post("/api/jobs", json={"kind": "upscale", "model": "seedvr2-7b", "params": {}}).status_code == 400
+    assert client.post("/api/jobs", json={"kind": "image", "model": "seedvr2-7b", "params": {"prompt": "x"}}).status_code == 400  # not an image model
+    up = client.post("/api/jobs", json={"kind": "upscale", "model": "seedvr2-7b", "params": {"image": name, "scale": 2, "prompt": "small"}}).json()
+    assert wait(up["id"])["state"] == "done"
+
+
+def test_upscale_factor_keeps_the_output_within_4096():
+    from atelier.engines.mlx_upscale import factor
+
+    assert factor(1024, 1024, 2) == 2 and factor(1024, 1024, 4) == 4
+    assert factor(1360, 768, 4) == 4096 / 1360  # lowered so the long side is 4096
+    assert factor(4096, 2304, 2) == 1.0  # already at the long-side cap
+    GB = 2**30
+    assert factor(1024, 1024, 4, free_bytes=200 * GB) == 4  # plenty of memory: as asked
+    f = factor(1360, 768, 2, free_bytes=10 * GB)  # 10 GB fits ~2 MP: lowered to fit
+    assert 1.3 < f < 1.4 and (1360 * f) * (768 * f) <= 10 / 5.0 * 1e6

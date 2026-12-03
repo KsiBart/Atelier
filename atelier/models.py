@@ -23,7 +23,7 @@ from . import config
 class Model:
     id: str
     name: str
-    kind: str  # "image" | "video" | "faceswap"
+    kind: str  # "image" | "video" | "faceswap" | "upscale"
     engine: str  # key in engines.ENGINES
     description: str
     repo: str | None = None  # Hugging Face repo; None for engines that install themselves (FaceFusion)
@@ -67,6 +67,17 @@ CATALOG: list[Model] = [
         ignore=("transformer_full/*", "*distilled-lora*", "prompt_enhancer/*", "README.md", ".gitattributes"),
         defaults={"width": 1280, "height": 704, "frames": 121, "fps": 24},
         license_url="https://huggingface.co/Lightricks/LTX-2.5-Diffusers",
+    ),
+    Model(
+        id="seedvr2-7b",
+        name="SeedVR2 7B",
+        kind="upscale",
+        engine="mlx_upscale",
+        description="Upscaler for your results (×2, ×4): adds real detail instead of blurring. One step, native MLX.",
+        repo="numz/SeedVR2_comfyUI",  # ByteDance's SeedVR2 as safetensors, the files mflux loads (Apache 2.0)
+        size_gb=17,
+        ignore=("*fp8*", "*3b*", "*sharp*", "README.md", ".gitattributes"),
+        license_url="https://huggingface.co/ByteDance-Seed/SeedVR2-7B",
     ),
     Model(
         id="facefusion",

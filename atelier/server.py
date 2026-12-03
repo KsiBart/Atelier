@@ -163,6 +163,8 @@ async def create_job(request: Request):
             raise HTTPException(400, f"{key}: upload not found")
     if body.get("kind") in ("image", "video") and not str(params.get("prompt", "")).strip():
         raise HTTPException(400, "prompt is required")
+    if body.get("kind") == "upscale" and (not params.get("image") or params.get("scale", 2) not in (2, 4)):
+        raise HTTPException(400, "upscale needs an image and scale 2 or 4")
     model = _model(body.get("model", ""))
     if not models.is_installed(model):
         raise HTTPException(409, f"{model.name} is not installed yet")

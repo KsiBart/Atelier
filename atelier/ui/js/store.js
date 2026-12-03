@@ -72,8 +72,9 @@ function applyTheme() {
   else document.documentElement.dataset.theme = theme;
 }
 
+export const screenOf = (kind) => (kind === "upscale" ? "image" : kind); // an upscale lives with its image
 export const jobsOf = (kind) =>
-  [...state.jobs.values()].filter((j) => !kind || j.kind === kind).sort((a, b) => b.created - a.created);
+  [...state.jobs.values()].filter((j) => !kind || screenOf(j.kind) === kind).sort((a, b) => b.created - a.created);
 export const activeJob = () => [...state.jobs.values()].find((j) => j.state === "running");
 export const queued = () => [...state.jobs.values()].filter((j) => j.state === "queued");
 export const modelsOf = (kind) => state.models.filter((m) => m.kind === kind);

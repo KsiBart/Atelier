@@ -18,6 +18,7 @@ Atelier is one Python process with three layers. The UI never talks to a model d
  │  engines/mlx_image.py   mflux (MLX)       Qwen-Image 2.1    │
  │  engines/ltx_video.py   diffusers (MPS)   LTX-2.5           │
  │  engines/facefusion.py  FaceFusion subprocess (own venv)    │
+ │  engines/mlx_upscale.py mflux (MLX)       SeedVR2 7B        │
  └────────────────────────────────────────────────────────────┘
 ```
 
@@ -106,6 +107,8 @@ Adding a setting: add the key to `DEFAULT_SETTINGS` (and `CHOICES` if it is a li
 By default one job runs at a time: the GPU and unified memory are shared, and other jobs wait in the queue. **Settings → Jobs at once** (`parallel_jobs`, 1–3) lets up to three run together, never two on the same engine (a second image job waits for the first). Settings suggests the most this Mac holds: the largest number of engines whose measured peaks (video ~72 GB, image ~46 GB, face swap ~4 GB; `config.ENGINE_PEAK_GB`) fit in RAM minus the macOS reserve. The image engine appends each finished image to `job.outputs` while the run continues, so the UI can show it at once; a cancelled run keeps the images it finished.
 
 **Live preview.** After each denoising step (at most ~3 a second) the image engine turns the model's current guess of the finished image into a quarter-size JPEG without the VAE: the guess comes from two consecutive Euler steps (`latents − σ_next·v`), and a linear map takes the 64 latent channels at each 1/16-scale position to a 4×4 block of RGB pixels (`engines/qwen_preview.npz`, fitted by `scripts/fit_preview.py`; refit if the model or its VAE changes). It costs ~20 ms and lives in `engines.PREVIEWS` until the job ends; `GET /api/jobs/{id}/preview` serves it, and the canvas shows it as the last slide of a running image run.
+
+**Upscale.** `engines/mlx_upscale.py` runs SeedVR2 7B through mflux (one diffusion step, tiled decode) on an upload, usually a result copied with `POST /api/jobs/{id}/use`. Jobs have `kind: "upscale"`, params `image` and `scale` (2 or 4); the output's long side is capped at 4096 px (the factor is lowered, `scale_used` records it). The UI files upscale jobs under the Image screen (`screenOf` in `store.js`).
 
 **Example prompts.** `atelier/prompts.json` lists ready-made prompts per screen (`image`, `video`): each has a `label`, a `prompt`, an optional `negative_prompt` and `params` (any of the screen's settings: `width`, `height`, `count`, `steps`, `seconds`, `fast`, …). Your own file, `<settings folder>/prompts.json` (Settings → App → Example prompts → Show file), has the same shape; its entries come first and survive updates. `GET /api/prompts` merges both, skips invalid entries, and reports a broken file in `error` instead of failing. The Mac and the iPhone show them in the **Examples…** menu above the prompt (the iPhone app also ships a copy for offline mode, so a change here reaches it on its next release).
 

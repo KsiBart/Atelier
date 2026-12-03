@@ -1,6 +1,6 @@
 // Router + the always-visible mini monitor in the sidebar.
 
-import { boot, jobsOf, state, subscribe } from "./store.js";
+import { boot, jobsOf, screenOf, state, subscribe } from "./store.js";
 import { duration, h, pct, toast } from "./ui.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
@@ -39,11 +39,13 @@ function activity() {
 }
 
 function onFinished(job) {
-  if (job.kind === current || !(job.kind in KINDS)) return;
-  if (job.state === "error") unseen.set(job.kind, "error");
-  else if (job.state === "done" || job.outputs.length) unseen.set(job.kind, "done");
+  const screen = screenOf(job.kind);
+  if (screen === current || !(screen in KINDS)) return;
+  if (job.state === "error") unseen.set(screen, "error");
+  else if (job.state === "done" || job.outputs.length) unseen.set(screen, "done");
   else return;
-  toast(job.state === "error" ? `${KINDS[job.kind]} failed` : `${KINDS[job.kind]} ready`, job.state === "error");
+  const what = job.kind === "upscale" ? "Upscale" : KINDS[screen];
+  toast(job.state === "error" ? `${what} failed` : `${what} ready`, job.state === "error");
 }
 
 const short = (bytes) => `${(bytes / 2 ** 30).toFixed(bytes >= 100 * 2 ** 30 ? 0 : 1)}`;
@@ -71,12 +73,12 @@ function miniMonitor() {
     meter("VRAM", (s.gpu_mem_used ?? 0) / s.gpu_limit, `${short(s.gpu_mem_used ?? 0)}/${short(s.gpu_limit)}G`),
     meter("RAM", s.ram_used / s.ram_total, `${short(s.ram_used)}/${short(s.ram_total)}G`),
     meter("CPU", (s.cpu_percent ?? 0) / 100, `${Math.round(s.cpu_percent ?? 0)}%`),
-    ...running.map((j) => h("a", { class: "mm-job", href: `#${j.kind}`, title: j.params.prompt || "" },
-      h("div", { class: "top" }, h("b", {}, KINDS[j.kind] || j.kind), h("span", {}, pct(j.progress))),
+    ...running.map((j) => h("a", { class: "mm-job", href: `#${screenOf(j.kind)}`, title: j.params.prompt || "" },
+      h("div", { class: "top" }, h("b", {}, j.kind === "upscale" ? "Upscale" : KINDS[j.kind] || j.kind), h("span", {}, pct(j.progress))),
       h("div", { class: "bar" }, h("i", { style: `width:${pct(j.progress)}` })),
       h("small", {}, `${j.stage || "Starting"} · ${duration(j)}${left(j)}`))),
     waiting.length > 0 && h("div", { class: "mm-queue" }, h("b", {}, `${waiting.length} waiting`),
-      waiting.slice(0, 3).map((j, n) => h("a", { href: `#${j.kind}`, title: j.params.prompt || "" }, `${n + 1}. ${KINDS[j.kind] || j.kind}`)),
+      waiting.slice(0, 3).map((j, n) => h("a", { href: `#${screenOf(j.kind)}`, title: j.params.prompt || "" }, `${n + 1}. ${j.kind === "upscale" ? "Upscale" : KINDS[j.kind] || j.kind}`)),
       waiting.length > 3 && h("small", {}, `+${waiting.length - 3} more`)),
   ].filter(Boolean)); // replaceChildren would print false as text
 }

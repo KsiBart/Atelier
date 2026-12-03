@@ -1,7 +1,7 @@
 // The shared two-column layout: a controls column (built by each view) and a canvas showing the
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
-import { api, jobsOf, state, subscribe } from "../store.js";
+import { api, jobsOf, screenOf, state, subscribe } from "../store.js";
 import { deleteButton, downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
 
 const EMPTY = {
@@ -30,7 +30,19 @@ export async function useIn(kind, job, index = 0) {
 export function useButtons(job, index = 0, onGo) {
   const isVideo = /\.(mp4|mov|webm)$/i.test(job.outputs[index] || "");
   const go = (kind) => async (e) => { e.stopPropagation(); onGo?.(); try { await useIn(kind, job, index); } catch (err) { toast(err.message, true); } };
+  const upscale = (scale) => async (e) => {  // starts at once, stays on this screen; the result joins the Image strip
+    e.stopPropagation();
+    try {
+      const { name } = await api.useResult(job.id, index);
+      await api.submit("upscale", "seedvr2-7b", { image: name, scale, prompt: job.params.prompt || "", source: job.id });
+      toast(`Upscaling ×${scale}…`);
+    } catch (err) {
+      toast(/not installed/.test(err.message) ? "Install SeedVR2 7B in Models to upscale" : err.message, true);
+    }
+  };
   return h("div", { class: "use-row" }, ...[
+    !isVideo && h("button", { class: "use", title: "Upscale to twice the size, adding detail", onclick: upscale(2) }, "Upscale ×2"),
+    !isVideo && h("button", { class: "use", title: "Upscale to four times the size (long side at most 4096 px)", onclick: upscale(4) }, "×4"),
     !isVideo && h("button", { class: "use", title: "Start a video from this image", onclick: go("video") }, "Animate in Video"),
     !isVideo && h("button", { class: "use", title: "Use as the start image, with the prompt to extend", onclick: go("image") }, "Refine in Image"),
     h("button", { class: "use", title: "Use as the face swap target", onclick: go("faceswap") }, "Face Swap target"),
@@ -39,7 +51,7 @@ export function useButtons(job, index = 0, onGo) {
 
 export function openInStudio(job, index = 0) {
   toOpen = { job, index };
-  location.hash = job.kind;
+  location.hash = screenOf(job.kind);
 }
 
 // Copies a finished job's settings into a view's form. A missing value (no start image) clears the field;
@@ -50,7 +62,7 @@ export function restore(form, params, sizes = {}) {
 }
 
 export function studio(kind, controls, { onReuse, onInput } = {}) {
-  const opened = toOpen?.job.kind === kind ? toOpen : null;
+  const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
   toOpen = toUse = null;
   // What the canvas shows: a run and one of its images, flipped with ‹ › and ← →. While an image run renders, the
@@ -61,7 +73,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
   liveImg.onload = () => liveImg.classList.add("ready");
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
-  const hasLive = (job) => kind === "image" && job?.state === "running";
+  const hasLive = (job) => job?.kind === "image" && job.state === "running"; // the image engine makes step previews
   const slides = (job) => (job?.outputs.length || 0) + (hasLive(job) ? 1 : 0);
   const flip = (d) => {
     const job = state.jobs.get(selected.id), n = slides(job);
