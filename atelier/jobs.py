@@ -69,12 +69,20 @@ class Queue:
             else:
                 job.cancel_requested = True
 
-    def delete(self, job_id: str) -> None:
-        job = self.jobs.pop(job_id, None)
-        if job:
-            for rel in job.outputs:
-                (config.OUTPUTS / rel).unlink(missing_ok=True)
+    def delete(self, job_id: str, index: int | None = None) -> None:
+        """Delete a job and its files, or only its output `index` (the job stays while it has other outputs)."""
+        job = self.jobs.get(job_id)
+        if not job:
+            return
+        if index is not None and len(job.outputs) > 1:
+            (config.OUTPUTS / job.outputs.pop(index)).unlink(missing_ok=True)
             self._rewrite_history()
+            self._publish(job)
+            return
+        del self.jobs[job_id]
+        for rel in job.outputs:
+            (config.OUTPUTS / rel).unlink(missing_ok=True)
+        self._rewrite_history()
 
     def listen(self, fn) -> None:
         self._listeners.append(fn)

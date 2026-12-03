@@ -88,7 +88,7 @@ Pick both folders in **Settings → Storage**:
 * **Models folder**: weights and engines, tens to hundreds of GB. Put it on your fastest drive.
 * **Data folder**: results (`outputs/<date>/`), history and logs.
 
-By default both go to `/Volumes/AI/Atelier` if a drive named **AI** is mounted, otherwise `~/Library/Application Support/Atelier`. Nothing is uploaded anywhere.
+By default both go to `/Volumes/AI/Atelier` if a drive named **AI** is mounted, otherwise `~/Library/Application Support/Atelier`. Nothing is uploaded anywhere. A copy of Atelier built under another name keeps its own results and settings and shares the models.
 
 ## Run from source
 

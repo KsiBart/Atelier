@@ -107,8 +107,8 @@ a.btn { text-decoration: none; color: inherit; }
 
 /* canvas */
 .canvas { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
-.stage { flex: 1; display: grid; place-items: center; padding: 28px; min-height: 0; position: relative; }
-.stage .result { max-width: 100%; max-height: 100%; border-radius: 12px; box-shadow: 0 30px 80px -30px #000; background: var(--panel); }
+.stage { flex: 1; display: grid; place-items: center; padding: 28px; min-height: 0; position: relative; container-type: size; }
+.stage .result { max-width: 100cqw; max-height: 100cqh; /* % max-height does not resolve in this grid; container units do */ border-radius: 12px; box-shadow: 0 30px 80px -30px #000; background: var(--panel); }
 .stage .empty { text-align: center; color: var(--muted); max-width: 380px; }
 .stage .empty img { width: 84px; opacity: .9; margin-bottom: 14px; }
 .stage .empty h2 { color: var(--text); margin: 0 0 6px; font-size: 18px; }
@@ -126,6 +126,10 @@ a.btn { text-decoration: none; color: inherit; }
 .dl:hover { background: #000d; }
 .thumb:hover .dl, .stage:hover .dl, .dl:focus-visible { opacity: 1; }
 .stage > .dl { top: 22px; right: 22px; width: 38px; height: 38px; }
+.dl.del { right: 46px; }
+.stage > .dl.del { right: 66px; }
+.dl.armed { width: auto; padding: 0 10px; gap: 6px; display: flex; align-items: center; background: var(--err); opacity: 1; font-size: 12px; font-weight: 600; }
+.btn.danger.armed { background: var(--err); color: #fff; }
 .thumb .badge { position: absolute; left: 6px; bottom: 6px; background: #000b; color: #fff; font-size: 10.5px; padding: 2px 6px; border-radius: 6px; }
 .thumb.pending { display: grid; place-items: center; color: var(--muted); font-size: 12px; }
 .thumb.pending::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, #ffffff10 50%, transparent 70%); animation: shine 1.4s infinite; }

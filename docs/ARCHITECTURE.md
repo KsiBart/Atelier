@@ -72,7 +72,7 @@ Three places, all shown and changeable in **Settings**:
 | `jobs.jsonl` | Finished-job history, one JSON object per line. |
 | `logs/` | Tracebacks of failed jobs, FaceFusion run logs. |
 
-`<auto>` is `/Volumes/AI/Atelier` when a drive named AI is mounted, else `~/Library/Application Support/Atelier`. `$ATELIER_HOME` overrides everything (settings included) for tests and development. If a chosen folder is missing at launch (drive unplugged), Atelier starts on the internal disk and shows a warning in Settings. Folder and port changes apply after **Restart now**; Atelier does not move existing files.
+`<auto>` is `/Volumes/AI/Atelier` when a drive named AI is mounted, else `~/Library/Application Support/Atelier`. The folder name is `APP_NAME`, made from the package name in `pyproject.toml` (`atelier` → `Atelier`): a copy of the app under another package name keeps its own settings folder, data folder and `server.json`, while the automatic models folder stays `<…>/Atelier/models` for every copy. `$ATELIER_HOME` overrides everything (settings included) for tests and development. If a chosen folder is missing at launch (drive unplugged), Atelier starts on the internal disk and shows a warning in Settings. Folder and port changes apply after **Restart now**; Atelier does not move existing files.
 
 ## Settings
 

@@ -2,7 +2,7 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, jobsOf, state, subscribe } from "../store.js";
-import { downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
+import { deleteButton, downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
 
 const EMPTY = {
   image: ["Describe an image", "Write a prompt on the left and press Generate. Everything runs on this Mac."],
@@ -43,7 +43,7 @@ export function studio(kind, controls, { onReuse } = {}) {
       const m = media(sel.outputs[at], { controls: true, autoplay: true });
       m.classList.add("result");
       m.ondblclick = () => lightbox(sel, { onReuse, index: at });
-      stage.append(m, downloadButton(sel, { index: at }));
+      stage.append(m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }));
     } else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "assets/icon.svg" }), h("h2", {}, title), h("p", {}, text)));

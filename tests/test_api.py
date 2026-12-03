@@ -287,3 +287,33 @@ def test_save_copies_one_or_all_outputs_without_overwriting(monkeypatch, tmp_pat
     assert client.post(f"/api/jobs/{job['id']}/save?index=5").status_code == 404
     monkeypatch.setattr(server, "save_dialog", lambda name: None)  # cancelled
     assert client.post(f"/api/jobs/{job['id']}/save?index=0").json() == {"saved": []}
+
+
+def test_each_app_copy_keeps_its_own_data_but_shares_models(monkeypatch, tmp_path):
+    assert config.app_name("atelier") == "Atelier" and config.app_name("atelier-uncensored") == "Atelier-Uncensored"
+    monkeypatch.setattr(config.Path, "home", lambda: tmp_path)
+    if not config.Path("/Volumes/AI").is_dir():
+        assert config.auto_folder("Atelier-Uncensored") == tmp_path / "Library/Application Support/Atelier-Uncensored"
+    assert config.auto_folder("Atelier") != config.auto_folder("Atelier-Uncensored")
+
+
+def test_delete_one_image_of_a_run_then_the_run():
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "d"}}).json()["id"])
+    real = server_queue().jobs[job["id"]]
+    first, second = config.OUTPUTS / real.outputs[0], config.OUTPUTS / real.outputs[0].replace(".png", "-1.png")
+    second.write_bytes(b"png2")
+    real.outputs.append(str(second.relative_to(config.OUTPUTS)))
+
+    assert client.delete(f"/api/jobs/{job['id']}?index=7").status_code == 404
+    client.delete(f"/api/jobs/{job['id']}?index=0")
+    left = next(j for j in client.get("/api/jobs").json() if j["id"] == job["id"])
+    assert not first.exists() and second.exists() and left["outputs"] == [real.outputs[0]]
+    assert job["id"] in config.JOBS_FILE.read_text()  # history rewritten with the remaining image
+    client.delete(f"/api/jobs/{job['id']}?index=0")  # the last image: the run goes
+    assert not second.exists() and job["id"] not in [j["id"] for j in client.get("/api/jobs").json()]
+
+
+def server_queue():
+    from atelier import server
+
+    return server.queue

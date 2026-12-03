@@ -8,15 +8,34 @@ Settings themselves always live on the internal disk, in APP_DIR/settings.json, 
 or an unplugged drive. Folder resolution, first match wins:
   1. $ATELIER_HOME (both folders under it: <home>/models and <home>)  — for tests and dev
   2. the folders saved in settings
-  3. /Volumes/AI/Atelier when a drive named AI is mounted
-  4. ~/Library/Application Support/Atelier
+  3. /Volumes/AI/<APP_NAME> when a drive named AI is mounted
+  4. ~/Library/Application Support/<APP_NAME>
+
+APP_NAME comes from the package name in pyproject.toml ("atelier" -> "Atelier"), so a renamed copy of the app keeps
+its own settings, results and history. The automatic models folder is the same for every copy (<Atelier>/models):
+weights are large and identical.
 """
 
 import json
 import os
+import tomllib
 from pathlib import Path
 
-APP_DIR = Path(os.environ["ATELIER_HOME"]).expanduser() if os.environ.get("ATELIER_HOME") else Path.home() / "Library/Application Support/Atelier"
+
+def app_name(package: str) -> str:
+    return "-".join(w.capitalize() for w in package.split("-"))  # "atelier-uncensored" -> "Atelier-Uncensored"
+
+
+def auto_folder(name: str) -> Path:
+    """Where a folder named `name` goes when the user did not choose one."""
+    return Path("/Volumes/AI") / name if Path("/Volumes/AI").is_dir() else Path.home() / "Library/Application Support" / name
+
+
+try:
+    APP_NAME = app_name(tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["name"])
+except (OSError, KeyError, tomllib.TOMLDecodeError):
+    APP_NAME = "Atelier"
+APP_DIR = Path(os.environ["ATELIER_HOME"]).expanduser() if os.environ.get("ATELIER_HOME") else Path.home() / "Library/Application Support" / APP_NAME
 SETTINGS_FILE = APP_DIR / "settings.json"
 
 DEFAULT_SETTINGS = {
@@ -134,21 +153,14 @@ def save_settings(values: dict) -> dict:
     return settings()
 
 
-def _auto_home() -> Path:
-    if Path("/Volumes/AI").is_dir():
-        return Path("/Volumes/AI/Atelier")
-    return APP_DIR
-
-
 def _resolve() -> tuple[Path, Path]:
     if env := os.environ.get("ATELIER_HOME"):
         home = Path(env).expanduser()
         return home / "models", home
     s = settings()
-    home = _auto_home()
     return (
-        Path(s["models_dir"]) if s["models_dir"] else home / "models",
-        Path(s["data_dir"]) if s["data_dir"] else home,
+        Path(s["models_dir"]) if s["models_dir"] else auto_folder("Atelier") / "models",  # shared by every copy
+        Path(s["data_dir"]) if s["data_dir"] else auto_folder(APP_NAME),
     )
 
 

@@ -7,7 +7,7 @@ REST
   POST   /api/jobs                   {kind, model, params} -> job
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   POST   /api/jobs/{id}/cancel
-  DELETE /api/jobs/{id}              removes the job and its files
+  DELETE /api/jobs/{id}?index=I      removes the job and its files (or only output I)
   POST   /api/jobs/{id}/reveal       shows the output in Finder
   POST   /api/jobs/{id}/save?index=I save dialog (Downloads first), copies output I (or all of them) there -> {"saved": [paths]}
   PUT    /api/uploads/{name}         raw file body -> {"name": stored name}
@@ -127,8 +127,11 @@ def cancel_job(job_id: str):
 
 
 @app.delete("/api/jobs/{job_id}")
-def delete_job(job_id: str):
-    queue.delete(job_id)
+def delete_job(job_id: str, index: int | None = None):
+    job = queue.jobs.get(job_id)
+    if index is not None and not (job and 0 <= index < len(job.outputs)):
+        raise HTTPException(404)
+    queue.delete(job_id, index)
     return {"ok": True}
 
 

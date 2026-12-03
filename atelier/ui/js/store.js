@@ -28,7 +28,13 @@ export const api = {
   },
   submit: (kind, model, params) => call("POST", "/api/jobs", { kind, model, params }),
   cancel: (id) => call("POST", `/api/jobs/${id}/cancel`),
-  remove: async (id) => { await call("DELETE", `/api/jobs/${id}`); state.jobs.delete(id); emit("jobs"); },
+  remove: async (id, index) => {
+    await call("DELETE", `/api/jobs/${id}${index == null ? "" : `?index=${index}`}`);
+    const job = state.jobs.get(id);
+    if (index != null && job?.outputs.length > 1) job.outputs.splice(index, 1);
+    else state.jobs.delete(id);
+    emit("jobs");
+  },
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
   upload: (file) => call("PUT", `/api/uploads/${encodeURIComponent(file.name)}`, file, true),

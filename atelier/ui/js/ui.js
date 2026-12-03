@@ -45,6 +45,30 @@ export function downloadButton(job, { label = "", cls = "dl", index = 0 } = {}) 
   } });
 }
 
+const TRASH_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/></svg>';
+
+// Deletes one result from the app and the disk. First click arms it ("Delete?"), a second click within 3 s deletes.
+export function deleteButton(job, { index = 0, label = "", cls = "dl del", onDone } = {}) {
+  let armed;
+  const btn = h("button", { class: cls, title: "Delete from the app and the disk", html: TRASH_ICON + (label ? `<span>${label}</span>` : ""), onclick: async (e) => {
+    e.stopPropagation();
+    if (!armed) {
+      btn.classList.add("armed");
+      btn.innerHTML = TRASH_ICON + "<span>Delete?</span>";
+      armed = setTimeout(() => { armed = null; btn.classList.remove("armed"); btn.innerHTML = TRASH_ICON + (label ? `<span>${label}</span>` : ""); }, 3000);
+      return;
+    }
+    clearTimeout(armed);
+    try {
+      await api.remove(job.id, index);
+      onDone?.();
+    } catch (err) {
+      toast(err.message, true);
+    }
+  } });
+  return btn;
+}
+
 export function duration(job) {
   if (!job.started) return "";
   const s = ((job.finished || Date.now() / 1000) - job.started) | 0;
@@ -55,7 +79,8 @@ export function media(path, { controls = false, autoplay = false } = {}) {
   const src = mediaUrl(path);
   return isVideo(path)
     ? h("video", { src: autoplay ? src : `${src}#t=0.1`, controls, autoplay, loop: autoplay, muted: !controls, playsinline: true, preload: "metadata" }) // #t: WebKit draws no frame for a paused thumbnail otherwise
-    : h("img", { src, loading: "lazy", alt: "" });
+    // The big view gets its own URL: WebKit otherwise reuses a thumbnail's small decode and shows the image at thumbnail size.
+    : h("img", autoplay ? { src: `${src}?view`, alt: "" } : { src, loading: "lazy", alt: "" });
 }
 
 // Drop zone that uploads the chosen file and calls onChange(storedName | null).
@@ -120,7 +145,7 @@ export function lightbox(job, { onReuse, index = 0 } = {}) {
         downloadButton(job, { label: "Download", cls: "btn", index }),
         h("button", { class: "btn", onclick: () => api.reveal(job.id) }, "Show in Finder"),
         onReuse && h("button", { class: "btn", onclick: () => { close(); onReuse(job); } }, "Reuse settings")),
-      h("button", { class: "btn danger", onclick: async () => { await api.remove(job.id); close(); } }, "Delete")),
+      deleteButton(job, { index, label: "Delete", cls: "btn danger", onDone: close })),
     h("button", { class: "btn close", onclick: close }, "Close  ⎋"),
   );
   document.body.append(box);

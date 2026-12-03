@@ -1,7 +1,7 @@
 // Gallery, Models and Monitor screens.
 
 import { activeJob, api, jobsOf, queued, state, subscribe } from "../store.js";
-import { downloadButton, duration, gb, h, media, pct, toast } from "../ui.js";
+import { deleteButton, downloadButton, duration, gb, h, media, pct, toast } from "../ui.js";
 import { openInStudio } from "./studio.js";
 
 export function galleryView() {
@@ -14,7 +14,7 @@ export function galleryView() {
     const done = jobsOf(filter).filter((j) => j.state === "done" && j.outputs.length);
     grid.replaceChildren(...(done.length
       ? done.flatMap((j) => j.outputs.map((out, i) => h("div", { class: "thumb", title: j.params.prompt || "", onclick: () => openInStudio(j, i) },
-          media(out), j.kind !== "image" && h("span", { class: "badge" }, j.kind === "video" ? "Video" : "Face swap"), downloadButton(j, { index: i }))))
+          media(out), j.kind !== "image" && h("span", { class: "badge" }, j.kind === "video" ? "Video" : "Face swap"), downloadButton(j, { index: i }), deleteButton(j, { index: i }))))
       : [h("p", { style: "color:var(--muted)" }, "Nothing here yet.")]));
   };
   const off = subscribe((w) => w === "jobs" && render());
