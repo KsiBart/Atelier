@@ -81,8 +81,9 @@ final class KleinModel {
         config.waitsForConnectivity = true
         let session = URLSession(configuration: config)
         // shortcut: downloads only while the app is open, resuming file by file; a background URLSession would keep going when it is closed
+        UIApplication.shared.isIdleTimerDisabled = true // the screen must not lock: the download stops when the app is in the background
         task = Task {
-            defer { task = nil; session.invalidateAndCancel() }
+            defer { task = nil; session.invalidateAndCancel(); UIApplication.shared.isIdleTimerDisabled = false }
             do {
                 try FileManager.default.createDirectory(at: Self.partial, withIntermediateDirectories: true)
                 var done: Int64 = 0
@@ -92,7 +93,12 @@ final class KleinModel {
                     let url = URL(string: "https://huggingface.co/\(Self.repo)/resolve/\(Self.revision)/\(file.path)")!
                     let before = done
                     let progress = ProgressDelegate { [weak self] written in
-                        Task { @MainActor in self?.state = .downloading(Double(before + written) / Double(Self.size)) }
+                        let fraction = Double(before + written) / Double(Self.size)
+                        Task { @MainActor in
+                            // redraw at most every 0.2 %: the delegate fires hundreds of times a second
+                            if case .downloading(let shown) = self?.state, fraction - shown < 0.002 { return }
+                            self?.state = .downloading(fraction)
+                        }
                     }
                     let (tmp, response) = try await session.download(from: url, delegate: progress)
                     guard (response as? HTTPURLResponse)?.statusCode == 200,

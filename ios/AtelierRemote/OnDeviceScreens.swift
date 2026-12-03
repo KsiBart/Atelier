@@ -49,7 +49,7 @@ struct OnThisIPhoneSection: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Downloading \(KleinModel.name)…").foregroundStyle(Theme.text)
                     GradientBar(value: done)
-                    Text("\(Int(done * 100))% of \(size). Keep Atelier open until it finishes.").font(.caption).foregroundStyle(Theme.muted)
+                    Text("\(Int(done * 100))% of \(size). Keep Atelier open; the screen stays on until it finishes. If it stops, tap Download again: finished files are kept.").font(.caption).foregroundStyle(Theme.muted)
                 }
                 Button("Stop download", role: .destructive) { model.cancelDownload() }.foregroundStyle(Theme.err)
             case .absent, .failed:
