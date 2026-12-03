@@ -37,6 +37,7 @@ except (OSError, KeyError, tomllib.TOMLDecodeError):
     APP_NAME = "Atelier"
 APP_DIR = Path(os.environ["ATELIER_HOME"]).expanduser() if os.environ.get("ATELIER_HOME") else Path.home() / "Library/Application Support" / APP_NAME
 SETTINGS_FILE = APP_DIR / "settings.json"
+APP_DIR.mkdir(parents=True, exist_ok=True)  # app.py writes server.json here at start, before any setting is saved
 
 DEFAULT_SETTINGS = {
     # storage (restart)

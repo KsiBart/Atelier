@@ -36,7 +36,7 @@ export function studio(kind, controls, { onReuse } = {}) {
   const render = () => {
     const jobs = jobsOf(kind);
     const sel = state.jobs.get(selected.id) || jobs.find((j) => j.state === "done");
-    const at = sel?.id === selected.id ? Math.min(selected.i, Math.max(0, (sel.outputs?.length || 1) - 1)) : 0;
+    const at = sel && sel.id === selected.id ? Math.min(selected.i, Math.max(0, (sel.outputs?.length || 1) - 1)) : 0;  // `sel &&`: with no done jobs both ids are undefined and === would pass
     const running = jobs.find((j) => j.state === "running" || j.state === "queued");
     stage.replaceChildren();
     if (sel?.outputs?.length) {
