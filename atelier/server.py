@@ -16,6 +16,9 @@ REST
   POST   /api/restart                re-exec the app (applies folder / port changes)
   POST   /api/engines/unload         free all loaded model weights
   GET    /api/hf, POST /api/hf/login {token}, POST /api/hf/logout   Hugging Face account for gated models
+  GET    /api/updates                {app: release status, models: new weights + new publisher releases}
+  POST   /api/updates/check          check both now
+  POST   /api/updates/apply          update the app to the latest release, then restart
 Websocket
   /api/events                        {"type": "job", "job": {...}} and {"type": "system", ...} every second
 Static
@@ -38,7 +41,7 @@ from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconn
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
-from . import config, engines, models, monitor
+from . import config, engines, models, monitor, updates
 from .jobs import Queue
 
 UI = Path(__file__).parent / "ui"
@@ -183,16 +186,49 @@ def open_folder(what: str):
     return {"ok": True}
 
 
-@app.post("/api/restart")
-def restart():
-    if any(j.state == "running" for j in queue.jobs.values()):
-        raise HTTPException(409, "a job is running; cancel it or wait")
-
+def _restart_soon():
     def _exec():
-        time.sleep(0.3)  # let this response reach the UI
+        time.sleep(0.3)  # let the response reach the UI
         os.execv(sys.executable, [sys.executable, "-m", "atelier.app", *sys.argv[1:]])
 
     threading.Thread(target=_exec, daemon=True).start()
+
+
+def _refuse_while_running():
+    if any(j.state == "running" for j in queue.jobs.values()):
+        raise HTTPException(409, "a job is running; cancel it or wait")
+
+
+@app.post("/api/restart")
+def restart():
+    _refuse_while_running()
+    _restart_soon()
+    return {"ok": True}
+
+
+@app.get("/api/updates")
+def get_updates():
+    return {"app": updates.status(), "models": models.updates()}
+
+
+@app.post("/api/updates/check")
+async def check_updates():
+    app_status = await asyncio.to_thread(updates.check, True)
+    try:
+        model_news = await asyncio.to_thread(models.check_updates)
+    except Exception as e:
+        model_news = models.updates() | {"errors": [f"{type(e).__name__}: {e}"]}
+    return {"app": app_status, "models": model_news}
+
+
+@app.post("/api/updates/apply")
+async def apply_update():
+    _refuse_while_running()
+    try:
+        await asyncio.to_thread(updates.apply)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+    _restart_soon()
     return {"ok": True}
 
 
@@ -246,6 +282,8 @@ async def _sample_forever():
 @app.on_event("startup")
 async def _start_sampler():
     asyncio.create_task(_sample_forever())
+    updates.start_background_checks()
+    models.start_background_checks()
 
 
 @app.websocket("/api/events")

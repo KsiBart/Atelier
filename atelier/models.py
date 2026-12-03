@@ -6,12 +6,14 @@ Downloads go to config.HF_CACHE (the Atelier drive) and are tracked per model in
 
 import fnmatch
 import json
+import re
 import threading
 import time
+import urllib.request
 from dataclasses import asdict, dataclass, field
 from pathlib import PurePosixPath
 
-from huggingface_hub import HfApi, hf_hub_download
+from huggingface_hub import HfApi, hf_hub_download, scan_cache_dir
 from huggingface_hub.errors import GatedRepoError
 
 from . import config
@@ -84,6 +86,14 @@ def _marker(model: Model):
     return config.MODELS / f"{model.id}.installed"
 
 
+def installed_revision(model: Model) -> str | None:
+    """The Hugging Face commit the installed files came from (markers before 0.2 hold only a date: None)."""
+    try:
+        return json.loads(_marker(model).read_text()).get("revision")
+    except (OSError, ValueError, AttributeError):
+        return None
+
+
 def is_installed(model: Model) -> bool:
     if model.engine == "facefusion":
         from .engines.facefusion import is_installed as ff_installed
@@ -101,25 +111,32 @@ _lock = threading.Lock()
 def status(model: Model) -> dict:
     with _lock:
         p = dict(_progress.get(model.id, {}))
-    if is_installed(model):
+    if is_installed(model) and p.get("state") != "downloading":  # an update in progress keeps showing its progress
         p = {"state": "installed"}
-    return asdict(model) | {"status": p or {"state": "available"}}
+    return asdict(model) | {"status": p or {"state": "available"}, "update": _updates.get("models", {}).get(model.id)}
 
 
-def plan_files(repo: str, ignore: tuple[str, ...]) -> list[tuple[str, int]]:
-    """Files to fetch with their sizes. In folders with a sharded-weights index, keep only the shards the index uses:
-    some repos ship two shardings of the same weights and we must not download both."""
-    api = HfApi()
-    info = api.model_info(repo, files_metadata=True)
+def plan_files(repo: str, ignore: tuple[str, ...]) -> tuple[list[tuple[str, int]], str]:
+    """Files to fetch with their sizes, and the commit they belong to. In folders with a sharded-weights index, keep
+    only the shards the index uses: some repos ship two shardings of the same weights and we must not download both."""
+    info = HfApi().model_info(repo, files_metadata=True)
     files = {s.rfilename: s.size or 0 for s in info.siblings}
     keep = {f: s for f, s in files.items() if not any(fnmatch.fnmatch(f, p) for p in ignore)}
     for idx in [f for f in keep if f.endswith(".safetensors.index.json")]:
         folder = str(PurePosixPath(idx).parent)
-        used = set(json.load(open(hf_hub_download(repo, idx)))["weight_map"].values())
+        used = set(json.load(open(hf_hub_download(repo, idx, revision=info.sha)))["weight_map"].values())
         for f in list(keep):
             if f.endswith(".safetensors") and str(PurePosixPath(f).parent) == folder and PurePosixPath(f).name not in used:
                 del keep[f]
-    return sorted(keep.items())
+    return sorted(keep.items()), info.sha
+
+
+def _drop_old_revisions(repo: str, keep: str) -> None:
+    """After an update, free the disk space the previous weights used (files shared with the new commit stay)."""
+    cache = scan_cache_dir(config.HF_CACHE)
+    old = [r.commit_hash for repo_info in cache.repos if repo_info.repo_id == repo for r in repo_info.revisions if r.commit_hash != keep]
+    if old:
+        cache.delete_revisions(*old).execute()
 
 
 def _download(model: Model):
@@ -134,18 +151,20 @@ def _download(model: Model):
             set_(state="downloading", done=0, total=1)
             install(lambda frac: set_(done=frac, total=1))
         else:
-            files = plan_files(model.repo, model.ignore)
+            files, sha = plan_files(model.repo, model.ignore)
             total = sum(s for _, s in files)
             set_(state="downloading", done=0, total=total)
             done = 0
             for name, size in files:
-                hf_hub_download(model.repo, name)
+                hf_hub_download(model.repo, name, revision=sha)
                 done += size
                 set_(done=done)
-            _marker(model).write_text(time.strftime("%Y-%m-%d %H:%M:%S"))
+            _marker(model).write_text(json.dumps({"installed": time.strftime("%Y-%m-%d %H:%M:%S"), "revision": sha}))
+            _drop_old_revisions(model.repo, sha)
+            _updates.get("models", {}).pop(model.id, None)
         set_(state="installed")
     except GatedRepoError:
-        set_(state="gated", error=f"Request access on {model.license_url}, then sign in with `hf auth login`.")
+        set_(state="gated", error=f"Request access on {model.license_url}, then sign in under Settings → Hugging Face.")
     except Exception as e:  # shown in the Models screen; the user can retry
         set_(state="error", error=str(e))
 
@@ -156,3 +175,91 @@ def start_download(model: Model) -> None:
             return
         _progress[model.id] = {"state": "downloading", "done": 0, "total": 0}
     threading.Thread(target=_download, args=(model,), daemon=True, name=f"download-{model.id}").start()
+
+
+# --- update checks ---------------------------------------------------------------------------------------
+# Two kinds of news, checked on launch and every 12 h while `check_model_updates` is on:
+#  1. an installed model whose publisher pushed new weights (its repo's commit differs from the installed one);
+#  2. a new model from a publisher we follow, newer than the models in CATALOG. Atelier can't run a new
+#     architecture before its engine supports it, so these are listed as news, not offered for download.
+
+WATCH = [  # (publisher, search text, full-name pattern of a new base model, family label). LoRAs and helper repos don't match.
+    ("Qwen", "Qwen-Image", r"Qwen-Image-\d+(\.\d+)*(-Turbo)?", "Qwen-Image"),
+    ("Lightricks", "LTX", r"LTX-\d+(\.\d+)*(-Diffusers)?", "LTX"),
+]
+UPDATES_FILE = config.APP_DIR / "model-updates.json"
+CHECK_EVERY = 12 * 3600
+_updates: dict = {}
+
+
+def _load_updates() -> None:
+    try:
+        _updates.update(json.loads(UPDATES_FILE.read_text()))
+    except (OSError, ValueError):
+        pass
+
+
+def check_updates() -> dict:
+    api = HfApi()
+    found: dict = {"checked": time.time(), "models": {}, "new": [], "errors": []}
+    for model in CATALOG:
+        if not model.repo or not is_installed(model):
+            continue
+        try:
+            sha = api.model_info(model.repo).sha
+        except Exception as e:
+            found["errors"].append(f"{model.name}: {type(e).__name__}")
+            continue
+        have = installed_revision(model)
+        if have is None:  # installed before revisions were recorded: the current commit becomes the baseline
+            _marker(model).write_text(json.dumps({"installed": "unknown", "revision": sha}))
+        elif have != sha:
+            found["models"][model.id] = {"revision": sha[:8], "url": f"https://huggingface.co/{model.repo}/commits/main"}
+    known = {m.repo for m in CATALOG if m.repo}
+    for author, contains, pattern, family in WATCH:
+        try:
+            ours = [api.model_info(m.repo).created_at for m in CATALOG if m.repo and m.repo.split("/")[0] == author]
+            newest_ours = max(ours) if ours else None
+            for m in api.list_models(author=author, search=contains, sort="created_at", limit=20):
+                if m.id in known or not re.fullmatch(pattern, m.id.split("/")[1]) or (newest_ours and m.created_at and m.created_at <= newest_ours):
+                    continue
+                found["new"].append({"repo": m.id, "family": family, "created": m.created_at.isoformat() if m.created_at else None,
+                                     "url": f"https://huggingface.co/{m.id}"})
+        except Exception as e:
+            found["errors"].append(f"{author}: {type(e).__name__}")
+    try:  # FaceFusion ships as GitHub releases; Atelier pins a tested version (engines/facefusion.py VERSION)
+        from . import updates as app_updates
+        from .engines.facefusion import VERSION as ff_version
+
+        req = urllib.request.Request("https://api.github.com/repos/facefusion/facefusion/releases/latest",
+                                     headers={"User-Agent": "Atelier-updater"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            tag = json.load(r)["tag_name"]
+        if app_updates.newer(tag, ff_version):
+            found["new"].append({"repo": "facefusion/facefusion", "family": "FaceFusion", "version": tag,
+                                 "url": f"https://github.com/facefusion/facefusion/releases/tag/{tag}"})
+    except Exception as e:
+        found["errors"].append(f"FaceFusion: {type(e).__name__}")
+    _updates.clear()
+    _updates.update(found)
+    UPDATES_FILE.write_text(json.dumps(found, indent=2))
+    return found
+
+
+def updates() -> dict:
+    return dict(_updates)
+
+
+def start_background_checks() -> None:
+    _load_updates()
+
+    def loop():
+        while True:
+            if config.settings()["check_model_updates"] and time.time() - _updates.get("checked", 0) > CHECK_EVERY:
+                try:
+                    check_updates()
+                except Exception:  # offline: try again next round
+                    pass
+            time.sleep(600)
+
+    threading.Thread(target=loop, daemon=True, name="model-update-check").start()

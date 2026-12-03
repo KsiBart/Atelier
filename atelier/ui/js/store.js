@@ -1,6 +1,6 @@
 // App state + the server connection. Views read `state` and re-render on `subscribe`.
 
-export const state = { models: [], jobs: new Map(), system: null, history: [], settings: null };
+export const state = { models: [], jobs: new Map(), system: null, history: [], settings: null, updates: null };
 const listeners = new Set();
 
 export const subscribe = (fn) => (listeners.add(fn), () => listeners.delete(fn));
@@ -44,6 +44,13 @@ export const api = {
   hf: () => call("GET", "/api/hf"),
   hfLogin: (token) => call("POST", "/api/hf/login", { token }),
   hfLogout: () => call("POST", "/api/hf/logout"),
+  updates: async () => { state.updates = await call("GET", "/api/updates"); emit("updates"); },
+  checkUpdates: async () => {
+    state.updates = await call("POST", "/api/updates/check");
+    emit("updates");
+    await api.models();
+  },
+  applyUpdate: () => call("POST", "/api/updates/apply"),
 };
 
 export const setting = (key) => state.settings?.values[key];
@@ -89,6 +96,7 @@ setInterval(() => {
 }, 1500);
 
 export async function boot() {
-  await Promise.all([api.models(), api.jobs(), api.settings()]);
+  await Promise.all([api.models(), api.jobs(), api.settings(), api.updates()]);
+  setInterval(() => api.updates().catch(() => {}), 30 * 60 * 1000); // the server checks on its own; this picks up its results
   connect();
 }

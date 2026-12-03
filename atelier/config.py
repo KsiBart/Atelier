@@ -34,6 +34,9 @@ DEFAULT_SETTINGS = {
     "start_view": "image",
     "monitor_layout": "graphs",  # graphs | dashboard
     "port": 0,  # 0 = a free port each launch (restart)
+    # updates
+    "check_updates": True,  # look for a new Atelier release on GitHub at launch and every 6 h (no download until asked)
+    "check_model_updates": True,  # look for new weights of installed models and new releases from model publishers
 }
 
 CHOICES = {

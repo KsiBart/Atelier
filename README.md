@@ -30,6 +30,7 @@ Atelier is a simple app for the **current** generation of open image and video m
 * **Top models.** Qwen-Image 2.1 (sharp text, photoreal, long prompts), LTX-2.5 (realistic video with sound), FaceFusion 3.9 (face swap for photos and video).
 * **Your prompt goes straight to the model.** No cloud filter in between. Everything stays on your disk.
 * **A real monitor.** GPU load, GPU memory, RAM, CPU and the job queue, live, so you can see what your Mac is doing.
+* **Updates itself.** New Atelier releases install from Settings with one click; the Models screen tells you when a publisher updates weights or releases a new model.
 * **Made to be changed.** Small, documented codebase: one file per engine, models are data, the UI is plain HTML/JS without a build step.
 
 ## Features

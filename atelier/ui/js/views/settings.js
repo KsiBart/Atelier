@@ -86,6 +86,39 @@ function hfCard() {
   return h("div", { class: "card" }, h("h3", {}, "Hugging Face"), body);
 }
 
+function updatesCard() {
+  const a = state.updates?.app;
+  const when = a?.checked ? new Date(a.checked * 1000).toLocaleString() : "never";
+  const check = h("button", { class: "btn", onclick: async (e) => {
+    e.target.disabled = true; e.target.textContent = "Checking…";
+    await api.checkUpdates().catch((err) => toast(err.message, true));
+  } }, "Check now");
+  let status;
+  if (!a) status = row("App updates", "Not checked yet.", check);
+  else if (a.updating) status = row("Updating…", "Downloading the new version and its packages. Atelier restarts when done.");
+  else if (a.available) {
+    const go = h("button", { class: "btn primary", disabled: !!a.blocked, onclick: async () => {
+      go.disabled = true; go.textContent = "Updating…";
+      try {
+        await api.applyUpdate();
+        toast("Updated. Restarting…");
+        setTimeout(() => location.reload(), 6000);
+      } catch (err) { toast(err.message, true); go.disabled = false; go.textContent = `Update to ${a.latest.version}`; }
+    } }, `Update to ${a.latest.version}`);
+    status = h("div", {},
+      row(h("span", {}, `Atelier ${a.latest.version} is available `, h("span", { class: "tag ok" }, "New")),
+        a.blocked || `You have ${a.current}. Update downloads it from GitHub and restarts Atelier.`, go),
+      a.latest.notes && h("pre", { class: "notes" }, a.latest.notes),
+      h("a", { href: a.latest.url, target: "_blank" }, "Release page"));
+  } else {
+    status = row("Atelier is up to date", a.error || `Version ${a.current}. Last checked ${when}.`, check);
+  }
+  return h("div", { class: "card" }, h("h3", {}, "Updates"),
+    status,
+    row("Check for app updates", "On launch and every 6 hours. Nothing downloads until you press Update.", toggle("check_updates")),
+    row("Check for model news", "New weights for your models and new releases from their publishers, every 12 hours.", toggle("check_model_updates")));
+}
+
 export function settingsView() {
   const root = h("div", { class: "page" });
   const render = () => {
@@ -123,11 +156,13 @@ export function settingsView() {
           return el;
         })())),
 
+      updatesCard(),
+
       h("div", { class: "card" }, h("h3", {}, "About"),
-        row("Atelier 0.1", h("span", {}, "Settings file: ", p.settings), h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs"),
+        row(`Atelier ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings), h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs"),
           h("a", { class: "btn", href: "https://github.com/KsiBart/Atelier", target: "_blank" }, "GitHub")))));
   };
-  const off = subscribe((w) => w === "settings" && render());
+  const off = subscribe((w) => (w === "settings" || w === "updates") && render());
   render();
   root.cleanup = off;
   return root;

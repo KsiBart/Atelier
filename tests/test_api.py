@@ -106,9 +106,11 @@ def test_plan_files_keeps_only_indexed_shards(monkeypatch, tmp_path):
     siblings = [types.SimpleNamespace(rfilename=f, size=1) for f in [
         "t/m.safetensors.index.json", "t/m-1-of-2.safetensors", "t/m-2-of-2.safetensors",
         "t/m-1-of-4.safetensors", "full/x.safetensors", "vae/v.safetensors"]]
-    monkeypatch.setattr(models, "HfApi", lambda: types.SimpleNamespace(model_info=lambda *a, **k: types.SimpleNamespace(siblings=siblings)))
-    monkeypatch.setattr(models, "hf_hub_download", lambda repo, f: str(index))
-    files = [f for f, _ in models.plan_files("r", ("full/*",))]
+    monkeypatch.setattr(models, "HfApi", lambda: types.SimpleNamespace(model_info=lambda *a, **k: types.SimpleNamespace(siblings=siblings, sha="abc")))
+    monkeypatch.setattr(models, "hf_hub_download", lambda repo, f, revision=None: str(index))
+    planned, sha = models.plan_files("r", ("full/*",))
+    files = [f for f, _ in planned]
+    assert sha == "abc"
     assert files == ["t/m-1-of-2.safetensors", "t/m-2-of-2.safetensors", "t/m.safetensors.index.json", "vae/v.safetensors"]
 
 
@@ -145,3 +147,64 @@ def test_tier_defaults_follow_hardware_and_only_overrides_are_stored(monkeypatch
     assert "keep_models_loaded" not in __import__("json").loads(c.SETTINGS_FILE.read_text())  # automatic values are never frozen
     body = client.put("/api/settings", json={"image_precision": None}).json()
     assert body["values"]["image_precision"] == "8" and "image_precision" not in body["overridden"]
+
+
+def test_version_compare():
+    from atelier.updates import newer
+
+    assert newer("v0.2.0", "0.1.9") and newer("1.0.0", "0.10.0") and not newer("0.1.0", "0.1.0") and not newer("v0.1.0", "0.2.0")
+
+
+def test_model_update_detects_new_revision(monkeypatch):
+    m = models.BY_ID["qwen-image-2.1"]
+    (config.MODELS / "qwen-image-2.1.installed").write_text('{"revision": "old"}')
+    fake = types.SimpleNamespace(
+        model_info=lambda repo, **k: types.SimpleNamespace(sha="new", created_at=__import__("datetime").datetime(2026, 9, 1)),
+        list_models=lambda **k: [],
+    )
+    monkeypatch.setattr(models, "HfApi", lambda: fake)
+    monkeypatch.setattr(models.urllib.request, "urlopen", lambda *a, **k: (_ for _ in ()).throw(OSError("offline")))
+    found = models.check_updates()
+    assert found["models"][m.id]["revision"] == "new"
+    assert models.status(m)["update"]["revision"] == "new"
+    (config.MODELS / "qwen-image-2.1.installed").write_text("test")  # legacy marker: becomes the baseline, no update
+    assert m.id not in models.check_updates()["models"]
+    assert models.installed_revision(m) == "new"
+
+
+def test_publisher_watch_matches_only_base_models():
+    import re
+
+    pattern = {w[3]: w[2] for w in models.WATCH}
+    assert re.fullmatch(pattern["Qwen-Image"], "Qwen-Image-2.2") and re.fullmatch(pattern["Qwen-Image"], "Qwen-Image-3-Turbo")
+    assert not re.fullmatch(pattern["Qwen-Image"], "Qwen-Image-Edit-2511")
+    assert re.fullmatch(pattern["LTX"], "LTX-3-Diffusers") and not re.fullmatch(pattern["LTX"], "LTX-2.5-22b-IC-LoRA-Restore")
+
+
+def test_app_update_fast_forwards_to_release_and_refuses_local_edits(monkeypatch, tmp_path):
+    import subprocess as sp
+
+    from atelier import updates
+
+    git = lambda cwd, *a: sp.run(["git", "-c", "user.name=t", "-c", "user.email=t@t", *a], cwd=cwd, check=True, capture_output=True)
+    origin, clone = tmp_path / "origin", tmp_path / "clone"
+    origin.mkdir()
+    git(origin, "init", "-q", "-b", "main")
+    (origin / "app.txt").write_text("0.1.0")
+    git(origin, "add", "-A"); git(origin, "commit", "-qm", "v0.1.0")
+    git(tmp_path, "clone", "-q", str(origin), str(clone))
+    (origin / "app.txt").write_text("0.2.0")
+    git(origin, "commit", "-qam", "v0.2.0"); git(origin, "tag", "v0.2.0")
+
+    monkeypatch.setattr(updates, "ROOT", clone)
+    monkeypatch.setattr(updates, "current", lambda: "0.1.0")
+    monkeypatch.setattr(updates, "_fetch_latest", lambda: {"version": "0.2.0", "tag": "v0.2.0", "notes": "", "url": "", "published": None})
+    monkeypatch.setattr(updates, "_uv", lambda: "true")  # `true sync --frozen` succeeds without touching anything
+
+    (clone / "app.txt").write_text("my edit")
+    assert updates.check(force=True)["blocked"]  # local edits: never overwritten
+    git(clone, "checkout", "--", "app.txt")
+    st = updates.check(force=True)
+    assert st["available"] and not st["blocked"]
+    updates.apply()
+    assert (clone / "app.txt").read_text() == "0.2.0"

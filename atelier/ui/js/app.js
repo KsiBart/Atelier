@@ -31,6 +31,19 @@ function miniMonitor() {
   );
 }
 
+// A dot on Settings when a new Atelier release is out, on Models when a model has news.
+function badges() {
+  const u = state.updates;
+  const dot = (view, on, title) => {
+    const a = document.querySelector(`nav a[data-view="${view}"]`);
+    a.classList.toggle("has-news", !!on);
+    a.title = on ? title : "";
+  };
+  dot("settings", u?.app?.available, `Atelier ${u?.app?.latest?.version} is available`);
+  dot("models", u && (Object.keys(u.models?.models || {}).length || u.models?.new?.length), "Model updates available");
+}
+
 window.addEventListener("hashchange", route);
+subscribe((w) => w === "updates" && badges());
 subscribe((w) => (w === "system" || w === "jobs") && miniMonitor());
-boot().then(route);
+boot().then(() => { route(); badges(); });
