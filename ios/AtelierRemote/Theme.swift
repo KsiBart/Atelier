@@ -100,7 +100,8 @@ struct Chips<Value: Hashable>: View {
     }
 }
 
-/// The main action: the gradient button.
+/// The main action: the gradient button. Disabled, it is a plain panel with grey text: still readable in both
+/// themes (a faded gradient with white text all but disappears on the light background).
 struct GradientButton: View {
     let title: String
     let systemImage: String
@@ -109,14 +110,20 @@ struct GradientButton: View {
 
     var body: some View {
         Button(action: action) {
-            Label(title, systemImage: systemImage).font(.headline).foregroundStyle(.white)
+            Label(title, systemImage: systemImage).font(.headline).foregroundStyle(disabled ? Theme.muted : .white)
                 .frame(maxWidth: .infinity).padding(.vertical, 15)
-                .background(Theme.gradient, in: .rect(cornerRadius: 12))
-                .shadow(color: Color(UIColor(hex: 0xEC4899)).opacity(disabled ? 0 : 0.35), radius: 14, y: 6)
+                .background {
+                    if disabled {
+                        RoundedRectangle(cornerRadius: 12).fill(Theme.panel2).overlay(RoundedRectangle(cornerRadius: 12).stroke(Theme.border))
+                    } else {
+                        RoundedRectangle(cornerRadius: 12).fill(Theme.gradient)
+                            .shadow(color: Color(UIColor(hex: 0xEC4899)).opacity(0.35), radius: 14, y: 6)
+                    }
+                }
         }
         .buttonStyle(.plain)
-        .opacity(disabled ? 0.45 : 1)
         .disabled(disabled)
+        .animation(.easeOut(duration: 0.2), value: disabled)
     }
 }
 
