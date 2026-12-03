@@ -3,7 +3,8 @@ name = "atelier"
 version = "0.1.0"
 description = "Local, open-source studio for images, video and face swap on Apple Silicon."
 readme = "README.md"
-license = "MIT"
+license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE.md", "NOTICE.md"]
 requires-python = ">=3.13,<3.14"
 dependencies = [
     # server + window

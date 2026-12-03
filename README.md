@@ -12,7 +12,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/macOS-Apple%20Silicon-black?logo=apple" alt="Apple Silicon">
-  <img src="https://img.shields.io/badge/license-MIT-a78bfa" alt="MIT">
+  <img src="https://img.shields.io/badge/license-PolyForm%20Noncommercial-555" alt="PolyForm Noncommercial">
   <img src="https://img.shields.io/badge/python-3.13-3776AB?logo=python&logoColor=white" alt="Python 3.13">
   <img src="https://img.shields.io/badge/engine-MLX%20%2B%20Metal-ec4899" alt="MLX + Metal">
 </p>
@@ -23,8 +23,9 @@
 
 ## Why Atelier
 
-Apps like DiffusionBee made local image generation easy, but they stopped at older models. Node editors like ComfyUI run everything, but you have to wire graphs. Atelier is the easy app for the **current** generation of open models, built for Apple Silicon from the ground up:
+Atelier is a simple app for the **current** generation of open image and video models, built for Apple Silicon from the ground up:
 
+* **Tuned for your Mac.** Atelier reads your chip and memory and picks the best quality your Mac can run. Change anything in Settings; one click goes back to the recommendation.
 * **Native speed.** Images run on [MLX](https://github.com/ml-explore/mlx) through [mflux](https://github.com/filipstrand/mflux), Apple's own ML framework. Video runs on PyTorch Metal. No node graphs, no Python to touch.
 * **Top models.** Qwen-Image 2.1 (sharp text, photoreal, long prompts), LTX-2.5 (realistic video with sound), FaceFusion 3.9 (face swap for photos and video).
 * **Your prompt goes straight to the model.** No cloud filter in between. Everything stays on your disk.
@@ -116,4 +117,8 @@ Built on [mflux](https://github.com/filipstrand/mflux) and [MLX](https://github.
 
 ## License
 
-Atelier is [MIT](LICENSE). Models and FaceFusion have their own licences, linked in the app's Models screen.
+Atelier is **source-available for non-commercial use** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free for personal projects, research, education and non-profits; not for commercial use.
+
+This matches the models it runs. Qwen-Image 2.1 is under the Qwen Research License (research and evaluation only). LTX-2.5 and FaceFusion have their own terms. Atelier ships no weights: you download each model from its publisher and must follow its licence. The strictest licence involved decides what you may do with a result. See [NOTICE.md](NOTICE.md) for every licence and attribution.
+
+Atelier is an independent project, not affiliated with or endorsed by any model publisher.

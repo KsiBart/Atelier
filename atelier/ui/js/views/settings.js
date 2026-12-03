@@ -22,6 +22,16 @@ async function save(values) {
 const row = (name, hint, ...ctl) =>
   h("div", { class: "setting" }, h("div", {}, h("div", { class: "name" }, name), hint && h("div", { class: "hint" }, hint)), h("div", { class: "ctl" }, ctl));
 
+// "Auto" while a key follows the hardware tier; "Custom" with a way back once the user changed it.
+function autoTag(key) {
+  if (!(key in state.settings.tier.recommended)) return null;
+  return state.settings.overridden.includes(key)
+    ? h("button", { class: "tag warn", title: "Go back to the value picked for this Mac", onclick: () => save({ [key]: null }) }, "Custom · reset")
+    : h("span", { class: "tag ok", title: `Picked for ${state.settings.tier.name} tier` }, "Auto");
+}
+
+const tuned = (name, hint, key, ctl) => row(h("span", {}, name, " ", autoTag(key)), hint, ctl);
+
 function toggle(key) {
   const input = h("input", { type: "checkbox", checked: state.settings.values[key] });
   input.onchange = () => save({ [key]: input.checked });
@@ -92,9 +102,12 @@ export function settingsView() {
         folder("data_dir", "Data folder", "Your outputs, uploads, history and logs.", p.data)),
 
       h("div", { class: "card" }, h("h3", {}, "Performance"),
-        row("Keep models loaded", "Start the next job instantly. Off: switching between image, video and face swap frees the previous model.", toggle("keep_models_loaded")),
-        row("Image model precision", "Full is best quality. 8-bit and 4-bit use less memory (for 32-64 GB Macs).", segmented("image_precision")),
-        row("Video memory saver", "Moves idle parts of the video model off the GPU. Slower; for Macs under 128 GB.", toggle("video_cpu_offload")),
+        row("This Mac", `${s.tier.chip} · ${s.tier.ram_gb} GB unified memory · ${s.tier.name} tier. Settings marked Auto are tuned for the best quality this Mac can run.`,
+          s.overridden.some((k) => k in s.tier.recommended) &&
+            h("button", { class: "btn", onclick: () => save(Object.fromEntries(Object.keys(s.tier.recommended).map((k) => [k, null]))) }, "Use recommended")),
+        tuned("Keep models loaded", "Start the next job instantly. Off: switching between image, video and face swap frees the previous model.", "keep_models_loaded", toggle("keep_models_loaded")),
+        tuned("Image model precision", "Full is best quality. 8-bit and 4-bit use less memory.", "image_precision", segmented("image_precision")),
+        tuned("Video memory saver", "Moves idle parts of the video model off the GPU. Slower, needs far less memory.", "video_cpu_offload", toggle("video_cpu_offload")),
         row("Face swap runs on", null, segmented("face_swap_execution")),
         row("Face swap model", "HyperSwap gives the most natural results; inswapper is the classic. Downloads on first use.", select("face_swap_model"))),
 

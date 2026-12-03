@@ -147,6 +147,8 @@ def _settings_payload():
         "choices": config.CHOICES,
         "paths": config.paths(),
         "restart_needed": any(values[k] != _STARTED_WITH[k] for k in config.RESTART_KEYS),
+        "tier": config.TIER,
+        "overridden": config.overridden(),
         "can_pick_folder": pick_folder is not None,
     }
 

@@ -50,18 +50,61 @@ CHOICES = {
 RESTART_KEYS = {"models_dir", "data_dir", "port"}
 
 
-def settings() -> dict:
+# --- hardware tier: the defaults are the best quality this Mac can hold -------------------------------------
+# Unified memory decides what fits. Measured peaks: Qwen-Image 2.1 bf16 ~46 GB, LTX-2.5 bf16 ~90 GB.
+TIERS = [  # (name, min GB of unified memory, recommended settings)
+    ("Ultra", 192, {"image_precision": "bf16", "keep_models_loaded": True, "video_cpu_offload": False}),
+    ("Pro", 96, {"image_precision": "bf16", "keep_models_loaded": False, "video_cpu_offload": False}),
+    ("Plus", 48, {"image_precision": "8", "keep_models_loaded": False, "video_cpu_offload": True}),
+    ("Base", 0, {"image_precision": "4", "keep_models_loaded": False, "video_cpu_offload": True}),
+]
+
+
+def _sysctl(name: str) -> str:
+    import subprocess
+
     try:
-        return DEFAULT_SETTINGS | json.loads(SETTINGS_FILE.read_text())
+        return subprocess.run(["sysctl", "-n", name], capture_output=True, text=True, timeout=2).stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def _detect_tier() -> dict:
+    ram_gb = round(int(_sysctl("hw.memsize") or 0) / 2**30)
+    name, _, recommended = next(t for t in TIERS if ram_gb >= t[1])
+    return {"name": name, "chip": _sysctl("machdep.cpu.brand_string") or "Unknown chip", "ram_gb": ram_gb, "recommended": recommended}
+
+
+TIER = _detect_tier()
+
+
+def _stored() -> dict:
+    """Only the values the user chose. Everything else follows DEFAULT_SETTINGS and the tier."""
+    try:
+        return {k: v for k, v in json.loads(SETTINGS_FILE.read_text()).items() if k in DEFAULT_SETTINGS}
     except (OSError, ValueError):
-        return dict(DEFAULT_SETTINGS)
+        return {}
+
+
+def settings() -> dict:
+    return DEFAULT_SETTINGS | TIER["recommended"] | _stored()
+
+
+def overridden() -> list[str]:
+    """Keys the user set by hand, which differ from what Atelier would pick."""
+    auto = DEFAULT_SETTINGS | TIER["recommended"]
+    return [k for k, v in _stored().items() if v != auto[k]]
 
 
 def save_settings(values: dict) -> dict:
-    """Validate and store. Raises ValueError with a message the UI can show."""
-    clean = {}
+    """Validate and store the user's choices. A value of None returns a key to automatic.
+    Raises ValueError with a message the UI can show."""
+    clean, reset = {}, set()
     for key, value in values.items():
         if key not in DEFAULT_SETTINGS:
+            continue
+        if value is None:
+            reset.add(key)
             continue
         default = DEFAULT_SETTINGS[key]
         if key in CHOICES and value not in CHOICES[key]:
@@ -81,10 +124,11 @@ def save_settings(values: dict) -> dict:
                 raise ValueError(f"{key}: folder is not writable")
             value = str(path)
         clean[key] = value
-    merged = settings() | clean
+    auto = DEFAULT_SETTINGS | TIER["recommended"]
+    stored = {k: v for k, v in (_stored() | clean).items() if k not in reset and v != auto[k]}  # automatic values are not stored
     APP_DIR.mkdir(parents=True, exist_ok=True)
-    SETTINGS_FILE.write_text(json.dumps(merged, indent=2))
-    return merged
+    SETTINGS_FILE.write_text(json.dumps(stored, indent=2))
+    return settings()
 
 
 def _auto_home() -> Path:

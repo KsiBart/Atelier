@@ -131,3 +131,17 @@ def test_unload_refused_while_running():
     assert client.post("/api/engines/unload").status_code == 409
     wait(job["id"])
     assert client.post("/api/engines/unload").status_code == 200
+
+
+def test_tier_defaults_follow_hardware_and_only_overrides_are_stored(monkeypatch):
+    from atelier import config as c
+
+    monkeypatch.setitem(c.TIER, "recommended", {"image_precision": "8", "keep_models_loaded": False, "video_cpu_offload": True})
+    client.put("/api/settings", json={"image_precision": None, "keep_models_loaded": None, "video_cpu_offload": None})
+    body = client.get("/api/settings").json()
+    assert body["values"]["image_precision"] == "8" and "image_precision" not in body["overridden"]
+    body = client.put("/api/settings", json={"image_precision": "bf16"}).json()
+    assert body["values"]["image_precision"] == "bf16" and "image_precision" in body["overridden"]
+    assert "keep_models_loaded" not in __import__("json").loads(c.SETTINGS_FILE.read_text())  # automatic values are never frozen
+    body = client.put("/api/settings", json={"image_precision": None}).json()
+    assert body["values"]["image_precision"] == "8" and "image_precision" not in body["overridden"]

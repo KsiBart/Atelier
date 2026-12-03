@@ -39,7 +39,7 @@ Code style: Python formatted with `ruff format` (line length 120); JavaScript is
 
 ## Licences
 
-Atelier's code is MIT. Models and FaceFusion keep their own licences, linked from the Models screen. Do not commit model weights.
+Atelier's code is under the PolyForm Noncommercial License 1.0.0 (LICENSE.md); by contributing you agree your contribution is licensed the same way. Models and FaceFusion keep their own licences (NOTICE.md). Do not commit model weights.
 
 ## Conduct
 
