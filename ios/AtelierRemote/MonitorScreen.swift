@@ -80,9 +80,9 @@ private struct Meter: View {
                 .scaleEffect(1.5)
                 .frame(height: 80)
             Text(title).font(.headline)
-            if let total { Text("of \(total)").font(.caption).foregroundStyle(.secondary) }
+            Text(total.map { "of \($0)" } ?? " ").font(.caption).foregroundStyle(.secondary) // same height in every card
         }
-        .frame(maxWidth: .infinity)
+        .frame(maxWidth: .infinity, alignment: .top)
         .padding(.vertical, 12)
         .background(.quaternary.opacity(0.5), in: .rect(cornerRadius: 14))
     }

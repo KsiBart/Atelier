@@ -350,5 +350,6 @@ def test_free_port_skips_a_taken_one():
 
     with socket.socket() as taken:
         taken.bind(("127.0.0.1", 0))
+        taken.listen()
         port = taken.getsockname()[1]
         assert network.free_port(port) == port + 1

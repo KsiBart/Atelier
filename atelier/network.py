@@ -24,7 +24,11 @@ def host() -> str:
 def free_port(preferred: int = 7860) -> int:
     """The first free port from `preferred`: stable across launches, and a second copy of Atelier gets the next one."""
     for port in range(preferred, preferred + 100):
+        with socket.socket() as probe:
+            if probe.connect_ex(("127.0.0.1", port)) == 0:  # another Atelier (or anything) is listening
+                continue
         with socket.socket() as s:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)  # as uvicorn binds: a port just freed by a restart is free
             try:
                 s.bind((host(), port))
                 return port
