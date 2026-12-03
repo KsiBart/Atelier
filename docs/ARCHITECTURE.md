@@ -43,7 +43,7 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 | `atelier/ui/js/views/*.js` | One file per screen. `studio.js` is the shared create layout. |
 | `atelier/ui/assets/` | App icon (SVG). |
 | `Install Atelier.command` | Double-click installer: `uv sync`, build, copy to /Applications, open. |
-| `scripts/` | Build the macOS `.app`, render icons and marketing images. `build_icons.sh --from-png` skips the Chrome render. |
+| `scripts/` | Build the macOS `.app` (`build_app.sh`), publish a release (`release.sh`), render icons and marketing images. `build_icons.sh --from-png` skips the Chrome render. |
 | `marketing/` | Icon renders, banner, screenshots for the README and releases. |
 | `tests/` | API and queue tests that run without any model. |
 
@@ -139,6 +139,4 @@ Results are cached in `~/Library/Application Support/Atelier/model-updates.json`
 
 ## Releasing
 
-1. Bump `version` in `pyproject.toml` (and `VERSION` in `engines/facefusion.py` if FaceFusion moved), run `uv lock`, commit.
-2. Tag and publish: `git tag v0.2.0 && git push --tags && gh release create v0.2.0 --notes "…"`. The notes are shown in the app.
-3. Every Atelier that checks for updates offers it within 6 hours.
+`scripts/release.sh <patch|minor|major>` is a dry run: it checks main is clean and pushed, runs the tests and lists the commits since the last tag. With `--publish NOTES.md` it bumps `version` in `pyproject.toml`, runs `uv lock`, commits, tags `vX.Y.Z`, pushes and creates the GitHub release with those notes (shown to users in Settings → Updates). patch = fixes, minor = new features, major = breaking change. Every Atelier that checks for updates offers it within 6 hours. Agents: the `atelier-release` skill (Claude Code and Strata) asks the bump, drafts the notes and publishes only on the owner's yes. If FaceFusion moved, bump `VERSION` in `engines/facefusion.py` first.
