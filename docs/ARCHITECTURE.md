@@ -98,7 +98,9 @@ Only one job runs at a time on purpose: the GPU and unified memory are shared, a
 
 ## Memory
 
-With `keep_models_loaded` on (the default), an engine keeps its weights after a job so the next one starts at once. Measured on an M5 Ultra: Qwen-Image 2.1 holds ~30 GB in bf16 after a job (~46 GB peak). Turn the setting off on smaller Macs: then a different engine unloads the previous one first. Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, read from MLX / torch without importing them) and has **Unload models**.
+With `keep_models_loaded` on (the default), an engine keeps its weights after a job so the next one starts at once. Measured on an M5 Ultra: Qwen-Image 2.1 holds ~30 GB in bf16 after a job (~46 GB peak). Turn the setting off on smaller Macs: then a different engine unloads the previous one first. Video (LTX-2.5, PyTorch on Metal) has its own guard, from the lessons in the ComfyUI `mps_fixes` work: before every load and job it caps PyTorch's GPU memory at what the Mac can give right now (free + file cache − 16 GB, at most 75 % of the GPU's recommended memory), so an overrun ends the job with "Not enough memory" instead of exhausting the Mac; the video decoder works in tiles; activations are released after each job. Two traps found on 2026-12-03 and fixed: diffusers 0.43 needs `dtype=` (not `torch_dtype=`) and `from_pipe(..., dtype=torch.bfloat16)`; without them the weights silently become float32 (66 → 182 GB). Measured after the fixes on an M5 Ultra: 74 GB loaded, 81 GB peak; 2 s at 768×512 full quality in 150 s.
+
+Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, read from MLX / torch without importing them) and has **Unload models**.
 
 ## Adding an engine
 

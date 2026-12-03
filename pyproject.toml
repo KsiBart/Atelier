@@ -18,6 +18,8 @@ dependencies = [
     "mflux==0.24.0",
     # video engine (PyTorch + Metal)
     "torch>=2.9",
+    "torchvision",  # LTX-2.5's Gemma processor needs it
+    "peft",  # loads the LTX distilled LoRA (fast video mode)
     "diffusers==0.43.0",
     "transformers>=4.57",
     "accelerate>=1.10",
