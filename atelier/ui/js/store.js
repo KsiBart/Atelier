@@ -37,6 +37,7 @@ export const api = {
     emit("jobs");
   },
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
+  useResult: (id, index = 0) => call("POST", `/api/jobs/${id}/use?index=${index}`),
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
   prompts: () => (promptsCache ??= call("GET", "/api/prompts").catch((e) => { promptsCache = null; throw e; })),
   useSample: (file) => call("POST", `/api/samples/${encodeURIComponent(file)}`),

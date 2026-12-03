@@ -26,5 +26,8 @@ export function faceswapView() {
     generate("faceswap", form, { source: form.source, target: form.target, enhance: form.enhance }, go);
   };
   build();
-  return studio("faceswap", controls, { onReuse: (job) => { restore(form, job.params); build(); } });
+  return studio("faceswap", controls, {
+    onReuse: (job) => { restore(form, job.params); build(); },
+    onInput: (p) => { form.target = p.target; build(); },
+  });
 }

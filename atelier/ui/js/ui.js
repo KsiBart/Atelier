@@ -1,6 +1,7 @@
 // Small DOM helpers shared by all views. No framework: `h(tag, props, ...children)` builds elements.
 
 import { api, state } from "./store.js";
+import { useButtons } from "./views/studio.js";
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -170,6 +171,7 @@ export function lightbox(job, { onReuse, index = 0 } = {}) {
       h("div", { class: "grid2" },
         downloadButton(job, { label: "Download", cls: "btn", index }),
         h("button", { class: "btn", onclick: () => api.reveal(job.id) }, "Show in Finder"),
+        useButtons(job, index, () => close()),
         onReuse && h("button", { class: "btn", onclick: () => { close(); onReuse(job); } }, "Reuse settings")),
       deleteButton(job, { index, label: "Delete", cls: "btn danger", onDone: close })),
     h("button", { class: "btn close", onclick: close }, "Close  ⎋"),

@@ -1,0 +1,25 @@
+# Backlog
+
+Feature requests and ideas, newest first within each section. The owner adds requests here (or asks an agent to);
+agents keep the status current. Statuses: **Requested** · **Planned** · **In progress** · **Done** (with commit).
+Design ideas from the review live on the Claude Design canvas *Atelier — Mac and iPhone app design* (page Review &
+ideas); a design idea that gets picked moves here.
+
+## Image tools
+
+| # | Request | Status | How (proposed) | Needs |
+|---|---|---|---|---|
+| 5 | **Use a result in another mode**: an image becomes a video's start image, a start image to refine in Image, or a Face Swap target | **Done** | `POST /api/jobs/{id}/use` copies the result into uploads; *Animate in Video · Refine in Image · Face Swap target* on the canvas (hover) and in the preview | nothing new |
+| 4 | **Re-generate with more info** ("same, but at night", "add a hat") | Requested | Today: *Refine in Image* + extend the prompt (image-to-image). Proper edits that keep everything else: an **Edit** mode on Qwen-Image 2.1 Edit (mflux `qwen21/variants/edit`), with the result as input and an instruction prompt | model download (~same size as Qwen-Image 2.1), licence check, memory check (both Qwen models loaded at once?) |
+| 3 | **Upscale** an image (and later video) | Requested | SeedVR2 (mflux `seedvr2/variants/upscale`): *Upscale ×2 / ×4* on a result, output as a new result in the same stack | model download, licence check (SeedVR2), memory and time per 2K/4K image |
+| 2 | **Extend** (outpaint) a picture to a wider or taller shape | Requested | FLUX Fill (mflux `flux/variants/fill`) or Qwen Edit with a padded canvas and a mask; UI: pick a target shape, the result fills the new area | model choice: FLUX.1 Fill [dev] is **non-commercial** (fits Atelier's licence, but check), Qwen Edit avoids a second model family |
+| 1 | **Remove background** from a result (transparent PNG) | Requested | A small segmentation model (BiRefNet, MIT; or BRIA RMBG-2.0, CC BY-NC 4.0) run on MPS / Core ML; *Remove background* on a result, PNG with alpha, shown on a checkerboard | new engine file (not in mflux), model download (~0.5 GB), licence pick |
+
+**Suggested order:** 3 Upscale (one model, one button, big visible win) → 1 Remove background (small model) →
+4 Edit (unlocks 2 Extend with the same model) → 2 Extend.
+
+## Open (from earlier work)
+
+- **iPhone offline mode**: built (FLUX.2 klein 4B on the phone, loaded in stages), not yet confirmed on the real iPhone. Needs the owner to run one generation on the device.
+- **Design iterations**: pick review notes or ideas on the design canvas; redesigns go next to today's screens.
+- **Promo material**: hero banner, iPhone frames, social cards, a short capture of the live preview (see the canvas's promo note).

@@ -41,5 +41,12 @@ export function videoView() {
     generate("video", form, { prompt, negative_prompt, width, height, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast }, go);
   };
   build();
-  return studio("video", controls, { onReuse: (job) => { restore(form, { ...job.params, model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES); build(); } });
+  return studio("video", controls, {
+    onReuse: (job) => { restore(form, { ...job.params, model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES); build(); },
+    onInput: (p) => {  // a start image from another screen: the shape closest to its aspect ratio
+      const ratio = Object.keys(SIZES).reduce((a, b) => (Math.abs(SIZES[a][0] / SIZES[a][1] - p.aspect) <= Math.abs(SIZES[b][0] / SIZES[b][1] - p.aspect) ? a : b));
+      Object.assign(form, { image: p.image, ratio, width: SIZES[ratio][0], height: SIZES[ratio][1] });
+      build();
+    },
+  });
 }

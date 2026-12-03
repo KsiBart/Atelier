@@ -45,5 +45,8 @@ export function imageView() {
     generate("image", form, { prompt, negative_prompt, width, height, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null }, go);
   };
   build();
-  return studio("image", controls, { onReuse: (job) => { restore(form, { ...job.params, model: job.model }, SIZES); build(); } });
+  return studio("image", controls, {
+    onReuse: (job) => { restore(form, { ...job.params, model: job.model }, SIZES); build(); },
+    onInput: (p) => { restore(form, p, SIZES); build(); },
+  });
 }

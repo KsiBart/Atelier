@@ -488,3 +488,14 @@ def test_an_engine_always_runs_on_the_same_thread():
     finally:
         FakeEngine.run = real
     assert len(seen) == 4 and len(set(seen)) == 1  # MLX streams belong to one thread: never hop
+
+
+def test_a_result_becomes_an_input_for_another_job():
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "u"}}).json()["id"])
+    name = client.post(f"/api/jobs/{job['id']}/use?index=0").json()["name"]
+    assert (config.UPLOADS / name).read_bytes() == (config.OUTPUTS / job["outputs"][0]).read_bytes()
+    assert name.endswith(".png") and name != Path(job["outputs"][0]).name  # a fresh upload, not the output itself
+    assert client.post(f"/api/jobs/{job['id']}/use?index=3").status_code == 404
+    video = client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "make it move", "image": name}})
+    assert video.status_code == 200  # accepted as a start image
+    wait(video.json()["id"])

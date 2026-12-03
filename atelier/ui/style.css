@@ -165,6 +165,14 @@ a.btn { text-decoration: none; color: inherit; }
 .thumb:hover .dl, .stage:hover .dl, .dl:focus-visible { opacity: 1; }
 .stage > .dl { top: 22px; right: 22px; width: 38px; height: 38px; }
 .dl.del { right: 46px; }
+/* "use this result" row: on hover over the canvas, always in the preview */
+.use-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.stage > .use-row { position: absolute; left: 22px; bottom: 22px; opacity: 0; transition: opacity .15s; z-index: 2; }
+.stage:hover > .use-row, .stage > .use-row:focus-within { opacity: 1; }
+.use { border: 0; border-radius: 99px; padding: 7px 12px; background: #000b; color: #fff; font: inherit; font-size: 12.5px; font-weight: 560; cursor: pointer; backdrop-filter: blur(6px); }
+.use:hover { background: #000e; }
+.lightbox .use-row { grid-column: 1 / -1; }
+.lightbox .use { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); }
 .stage > .dl.del { right: 66px; }
 .dl.armed { width: auto; padding: 0 10px; gap: 6px; display: flex; align-items: center; background: var(--err); opacity: 1; font-size: 12px; font-weight: 600; }
 .btn.danger.armed { background: var(--err); color: #fff; }

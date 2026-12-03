@@ -7,6 +7,7 @@ REST
   POST   /api/jobs                   {kind, model, params} -> job
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
+  POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
   POST   /api/jobs/{id}/cancel
   DELETE /api/jobs/{id}?index=I      removes the job and its files (or only output I)
   POST   /api/jobs/{id}/reveal       shows the output in Finder
@@ -73,7 +74,7 @@ def _lan_allowed(method: str, path: str) -> bool:
     if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs", "/api/prompts") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/", "/assets/samples/"))):
         return True
     return (
-        (method == "POST" and (path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith("/cancel"))))
+        (method == "POST" and (path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith(("/cancel", "/use")))))
         or (method == "DELETE" and path.startswith("/api/jobs/"))
         or (method == "PUT" and path.startswith("/api/uploads/"))
         or (method == "POST" and path.startswith("/api/samples/"))
@@ -186,6 +187,18 @@ def job_preview(job_id: str):
     if not (data := engines.PREVIEWS.get(job_id)):
         raise HTTPException(404, "no preview yet")
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/jobs/{job_id}/use")
+def use_result(job_id: str, index: int = 0):
+    """A result becomes an ordinary upload (video start image, image to refine, face swap target): jobs only read uploads."""
+    job = queue.jobs.get(job_id)
+    if not job or not 0 <= index < len(job.outputs):
+        raise HTTPException(404)
+    src = config.OUTPUTS / job.outputs[index]
+    stored = f"{uuid.uuid4().hex[:12]}{src.suffix.lower()}"
+    shutil.copy(src, config.UPLOADS / stored)
+    return {"name": stored}
 
 
 @app.post("/api/jobs/{job_id}/cancel")

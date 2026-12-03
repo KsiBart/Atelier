@@ -13,6 +13,30 @@ const EMPTY = {
 let toOpen = null; // a result the Gallery asked to open here
 
 // Opens a result in its own screen: shown on the canvas, its prompt and settings filled in on the left.
+let toUse = null; // a result another screen sent here as an input
+
+// Start a new job from a result: it becomes Video's start image, Image's start image (refine), or Face Swap's target.
+export async function useIn(kind, job, index = 0) {
+  const { name } = await api.useResult(job.id, index);
+  const p = job.params;
+  toUse = { kind, input: kind === "faceswap" ? { target: name }
+    : kind === "video" ? { image: name, aspect: (p.width || 1) / (p.height || 1), prompt: "" }
+    : { image: name, strength: 0.55, prompt: p.prompt || "", width: p.width, height: p.height } };
+  if (location.hash === `#${kind}`) window.dispatchEvent(new HashChangeEvent("hashchange"));
+  else location.hash = kind;
+}
+
+// The row of "use this result" buttons; a video result can only be a face swap target.
+export function useButtons(job, index = 0, onGo) {
+  const isVideo = /\.(mp4|mov|webm)$/i.test(job.outputs[index] || "");
+  const go = (kind) => async (e) => { e.stopPropagation(); onGo?.(); try { await useIn(kind, job, index); } catch (err) { toast(err.message, true); } };
+  return h("div", { class: "use-row" }, ...[
+    !isVideo && h("button", { class: "use", title: "Start a video from this image", onclick: go("video") }, "Animate in Video"),
+    !isVideo && h("button", { class: "use", title: "Use as the start image, with the prompt to extend", onclick: go("image") }, "Refine in Image"),
+    h("button", { class: "use", title: "Use as the face swap target", onclick: go("faceswap") }, "Face Swap target"),
+  ].filter(Boolean));
+}
+
 export function openInStudio(job, index = 0) {
   toOpen = { job, index };
   location.hash = job.kind;
@@ -25,9 +49,10 @@ export function restore(form, params, sizes = {}) {
   if ("ratio" in form) form.ratio = Object.keys(sizes).find((r) => sizes[r][0] === form.width && sizes[r][1] === form.height) || "";
 }
 
-export function studio(kind, controls, { onReuse } = {}) {
+export function studio(kind, controls, { onReuse, onInput } = {}) {
   const opened = toOpen?.job.kind === kind ? toOpen : null;
-  toOpen = null;
+  const input = toUse?.kind === kind ? toUse.input : null;
+  toOpen = toUse = null;
   // What the canvas shows: a run and one of its images, flipped with ‹ › and ← →. While an image run renders, the
   // last slide is its live preview (`live`): the picture sharpening step by step, followed until you flip away.
   let selected = { id: opened?.job.id || jobsOf(kind).find((j) => j.outputs.length)?.id, i: opened?.index || 0, live: false };
@@ -72,7 +97,7 @@ export function studio(kind, controls, { onReuse } = {}) {
       const m = media(sel.outputs[at], { controls: true, autoplay: true });
       m.classList.add("result");
       m.ondblclick = () => lightbox(sel, { onReuse, index: at });
-      stage.append(m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }));
+      stage.append(m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }), useButtons(sel, at));
     } else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "assets/icon.svg" }), h("h2", {}, title), h("p", {}, text)));
@@ -121,6 +146,7 @@ export function studio(kind, controls, { onReuse } = {}) {
   });
   render();
   if (opened) onReuse?.(opened);
+  if (input) { onInput?.(input); toast("Result added as input"); }
   const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, strip));
   root.cleanup = () => { off(); document.removeEventListener("keydown", keys); };
   return root;

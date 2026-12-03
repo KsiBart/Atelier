@@ -36,6 +36,7 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 | `POST /api/jobs/{id}/cancel` | cancel (an image run keeps the images it finished: `state` is `cancelled`, `outputs` not empty) |
 | `GET /api/jobs/{id}/preview` | live step preview of a running image job (JPEG, a quarter of the final size, refreshed a few times a second; 404 before the first step and after the end) |
 | `GET /api/prompts` | example prompts: `{image: [...], video: [...]}`, each `{label, prompt, negative_prompt, params}`; yours first, then the built-in ones |
+| `POST /api/jobs/{id}/use?index=I` | copy result I into uploads, to start another job from it (`{name}`, used like an upload) |
 | `POST /api/samples/{file}` | use an example input (`/assets/samples/index.json` lists them): returns `{name}` like an upload |
 | `PUT /api/uploads/{name}` (raw body) | upload an input file, returns `{name}` to use as `params.image` / `source` / `target` |
 | `GET /api/models` | catalog and install state |
