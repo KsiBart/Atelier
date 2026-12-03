@@ -217,6 +217,8 @@ button.tag { cursor: pointer; font: inherit; font-size: 11.5px; }
 .lightbox dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 13px; }
 .lightbox dt { color: var(--muted); }
 .lightbox .close { position: absolute; top: 16px; left: 16px; }
+.lightbox .nav-arrow.next { right: calc(340px + 22px); } /* stay on the picture, clear of the details panel */
+.lightbox .counter { left: calc((100% - 340px) / 2); }
 
 /* settings */
 .settings { max-width: 860px; display: flex; flex-direction: column; gap: 18px; }
