@@ -1,14 +1,14 @@
 // Image and Video: the same settings as the Mac app, sent as a job to the connected Atelier.
+// Jobs queue on the Mac (one at a time by default), so Generate always works; finished images show as they arrive.
 
 import PhotosUI
 import SwiftUI
 
-/// Runs one job and shows its progress, then its results.
+/// Follows the job this screen started last and shows its progress, its images as they arrive, then the run.
 @MainActor @Observable
 final class Run {
     var job: Job?
     var error: String?
-    var busy: Bool { job?.isActive ?? false }
 
     func start(_ api: Atelier, kind: String, model: String, params: [String: JSONValue], before: (() async throws -> [String: JSONValue])? = nil) {
         error = nil
@@ -27,8 +27,59 @@ final class Run {
     }
 }
 
-struct RunView: View {
+/// "1 running · 2 waiting" for this kind of job, from the Mac's queue.
+struct QueueLine: View {
     @Environment(Atelier.self) private var api
+    let kind: String
+    var body: some View {
+        let running = api.jobs.filter { $0.kind == kind && $0.state == "running" }.count
+        let waiting = api.jobs.filter { $0.kind == kind && $0.state == "queued" }.count
+        if running + waiting > 0 {
+            Label([running > 0 ? "\(running) running" : nil, waiting > 0 ? "\(waiting) waiting" : nil].compactMap { $0 }.joined(separator: " · "),
+                  systemImage: "list.bullet.rectangle")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
+    }
+}
+
+/// Progress of one job: stage, percent, time left, Cancel, and every result finished so far.
+struct JobProgress: View {
+    @Environment(Atelier.self) private var api
+    let job: Job
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(job.state == "queued" ? "Waiting in queue" : (job.stage.isEmpty ? "Starting" : job.stage)).lineLimit(1)
+                Spacer()
+                if let left = job.timeLeft { Text(left).foregroundStyle(.secondary) }
+                Text(job.progress, format: .percent.precision(.fractionLength(0))).monospacedDigit().foregroundStyle(.secondary)
+            }
+            ProgressView(value: job.progress)
+            if !job.outputs.isEmpty { LiveResults(job: job) }
+            Button("Cancel", role: .destructive) { Task { try? await api.cancel(job.id) } }
+                .help(job.outputs.isEmpty ? "Stop the job" : "Stop now and keep the finished images")
+        }
+    }
+}
+
+/// The images of a run that are already done, while the rest render.
+struct LiveResults: View {
+    let job: Job
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(job.outputs.indices, id: \.self) { i in
+                    NavigationLink(value: GalleryItem(job: job, index: i)) {
+                        Thumbnail(item: GalleryItem(job: job, index: i)).frame(width: 120, height: 120)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+    }
+}
+
+struct RunView: View {
     let run: Run
 
     var body: some View {
@@ -37,34 +88,12 @@ struct RunView: View {
         }
         if let job = run.job {
             if job.isActive {
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack {
-                        Text(job.state == "queued" ? "Waiting in queue" : (job.stage.isEmpty ? "Starting" : job.stage))
-                        Spacer()
-                        Text(job.progress, format: .percent.precision(.fractionLength(0))).monospacedDigit().foregroundStyle(.secondary)
-                    }
-                    ProgressView(value: job.progress)
-                    Button("Cancel", role: .destructive) { Task { try? await api.cancel(job.id) } }
-                }
-            } else if job.state == "done" {
-                ResultGrid(job: job)
+                JobProgress(job: job)
+            } else if job.hasResults {
+                if job.state == "cancelled" { Text("Cancelled: kept \(job.outputs.count) finished").font(.footnote).foregroundStyle(.secondary) }
+                RunTile(job: job).frame(maxWidth: 220)
             } else if job.state == "cancelled" {
                 Text("Cancelled").foregroundStyle(.secondary)
-            }
-        }
-    }
-}
-
-/// A finished job's outputs, each opening its detail view.
-struct ResultGrid: View {
-    let job: Job
-    var body: some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 140), spacing: 8)], spacing: 8) {
-            ForEach(job.outputs.indices, id: \.self) { i in
-                NavigationLink(value: GalleryItem(job: job, index: i)) {
-                    Thumbnail(item: GalleryItem(job: job, index: i)).aspectRatio(1, contentMode: .fit)
-                }
-                .buttonStyle(.plain)
             }
         }
     }
@@ -110,10 +139,11 @@ struct ImageScreen: View {
             }
             Section {
                 Button(action: generate) {
-                    Label("Generate", systemImage: "sparkles").frame(maxWidth: .infinity)
+                    Label(api.jobs.contains(where: \.isActive) ? "Add to queue" : "Generate", systemImage: "sparkles").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(app.image.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || run.busy || api.server == nil)
+                .disabled(app.image.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || api.server == nil)
+                QueueLine(kind: "image")
                 RunView(run: run)
             }
         }
@@ -140,6 +170,8 @@ struct VideoScreen: View {
     @State private var run = Run()
     @State private var pick: PhotosPickerItem?
     @State private var startImage: UIImage?
+    @State private var samples: [Sample] = []
+    @State private var sample: Sample?
 
     var body: some View {
         @Bindable var app = app
@@ -151,6 +183,22 @@ struct VideoScreen: View {
             Section("Start image (optional)") {
                 PhotosPicker(selection: $pick, matching: .images) {
                     Label(startImage == nil ? "Animate a photo" : "Change photo", systemImage: "photo.on.rectangle")
+                }
+                if !samples.isEmpty {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(samples) { s in
+                                Button { sample = sample == s ? nil : s; if sample != nil { startImage = nil; pick = nil } } label: {
+                                    AsyncImage(url: api.sampleURL(s)) { $0.resizable().scaledToFill() } placeholder: { Color.secondary.opacity(0.15) }
+                                        .frame(width: 72, height: 72).clipShape(.rect(cornerRadius: 8))
+                                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(sample == s ? Color.accentColor : .clear, lineWidth: 3))
+                                }
+                                .buttonStyle(.plain)
+                                .accessibilityLabel(s.label)
+                            }
+                        }
+                    }
+                    if let sample { Text("Example: \(sample.label)").font(.footnote).foregroundStyle(.secondary) }
                 }
                 if let startImage {
                     Image(uiImage: startImage).resizable().scaledToFit().frame(maxHeight: 160).clipShape(.rect(cornerRadius: 10))
@@ -177,18 +225,23 @@ struct VideoScreen: View {
             }
             Section {
                 Button(action: generate) {
-                    Label("Generate video", systemImage: "film").frame(maxWidth: .infinity)
+                    Label(api.jobs.contains(where: \.isActive) ? "Add to queue" : "Generate video", systemImage: "film").frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(app.video.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || run.busy || api.server == nil)
+                .disabled(app.video.prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || api.server == nil)
+                QueueLine(kind: "video")
                 RunView(run: run)
             }
         }
         .navigationTitle("Video")
         .navigationDestination(for: GalleryItem.self) { DetailView(item: $0) }
         .scrollDismissesKeyboard(.interactively)
+        .task(id: api.server?.url) { samples = await api.samples(for: "start") }
         .onChange(of: pick) { _, item in
-            Task { startImage = (try? await item?.loadTransferable(type: Data.self)).flatMap { UIImage(data: $0) } }
+            Task {
+                startImage = (try? await item?.loadTransferable(type: Data.self)).flatMap { UIImage(data: $0) }
+                if startImage != nil { sample = nil }
+            }
         }
     }
 
@@ -196,11 +249,16 @@ struct VideoScreen: View {
         let f = app.video
         let size = VideoForm.shapes.first { $0.0 == f.shape } ?? VideoForm.shapes[0]
         let photo = startImage?.jpegData(compressionQuality: 0.92)
+        let example = sample
         run.start(api, kind: "video", model: f.model, params: [
             "prompt": .string(f.prompt), "negative_prompt": .string(f.negative),
             "width": .number(Double(size.1)), "height": .number(Double(size.2)),
             "fps": .number(24), "frames": .number(Double(f.seconds * 24 + 1)), "fast": .bool(f.fast),
             "seed": Int(f.seed).map { .number(Double($0)) } ?? .null,
-        ], before: photo.map { data in { ["image": .string(try await api.upload(data, name: "start.jpg"))] } })
+        ], before: {
+            if let example { return ["image": .string(try await api.useSample(example))] }
+            if let photo { return ["image": .string(try await api.upload(photo, name: "start.jpg"))] }
+            return [:]
+        })
     }
 }

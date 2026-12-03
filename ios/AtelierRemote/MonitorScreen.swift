@@ -5,7 +5,6 @@ import SwiftUI
 struct MonitorScreen: View {
     @Environment(Atelier.self) private var api
     @State private var stats: SystemStats?
-    @State private var running: Job?
     @State private var error: String?
 
     var body: some View {
@@ -20,16 +19,30 @@ struct MonitorScreen: View {
                 }
                 .padding()
 
-                GroupBox("Job") {
-                    if let job = running {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(job.prompt).lineLimit(2)
-                            ProgressView(value: job.progress) { Text(job.state == "queued" ? "Waiting in queue" : job.stage) }
+                let running = api.jobs.filter { $0.state == "running" }
+                let waiting = api.jobs.filter { $0.state == "queued" }.sorted { $0.created < $1.created }
+                GroupBox(running.isEmpty && waiting.isEmpty ? "Jobs" : "Jobs · \(running.count) running · \(waiting.count) waiting") {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if running.isEmpty && waiting.isEmpty {
+                            Text("Idle").foregroundStyle(.secondary)
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                    } else {
-                        Text("Idle").foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        ForEach(running) { job in
+                            VStack(alignment: .leading, spacing: 4) {
+                                Label(job.prompt.isEmpty ? job.kind.capitalized : job.prompt, systemImage: job.kind == "video" ? "film" : "photo").lineLimit(1)
+                                JobProgress(job: job)
+                            }
+                        }
+                        ForEach(Array(waiting.enumerated()), id: \.element.id) { n, job in
+                            HStack {
+                                Text("\(n + 1).").monospacedDigit().foregroundStyle(.secondary)
+                                Label(job.prompt.isEmpty ? job.kind.capitalized : job.prompt, systemImage: job.kind == "video" ? "film" : "photo").lineLimit(1)
+                                Spacer()
+                                Button("Remove", systemImage: "xmark.circle") { Task { try? await api.cancel(job.id) } }
+                                    .labelStyle(.iconOnly).foregroundStyle(.secondary)
+                            }
+                        }
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal)
 
@@ -47,17 +60,10 @@ struct MonitorScreen: View {
             }
         }
         .navigationTitle("Monitor")
+        .navigationDestination(for: GalleryItem.self) { DetailView(item: $0) }
         .task {
-            var tick = 0
-            while !Task.isCancelled {
-                do {
-                    stats = try await api.system()
-                    if tick % 2 == 0 { running = (try await api.get("/api/jobs") as [Job]).first { $0.isActive } }
-                    error = nil
-                } catch {
-                    self.error = error.localizedDescription
-                }
-                tick += 1
+            while !Task.isCancelled { // jobs come from the app-wide refresh (RootView); the machine every second
+                do { stats = try await api.system(); error = nil } catch { self.error = error.localizedDescription }
                 try? await Task.sleep(for: .seconds(1))
             }
         }

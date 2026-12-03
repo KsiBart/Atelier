@@ -66,7 +66,7 @@ LOOPBACK = {"127.0.0.1", "::1", "testclient"}
 
 def _lan_allowed(method: str, path: str) -> bool:
     """What another device may do: generate, watch, list, open, delete results. Never settings, updates or the Mac."""
-    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/"))):
+    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/", "/assets/samples/"))):
         return True
     return (
         (method == "POST" and (path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith("/cancel"))))

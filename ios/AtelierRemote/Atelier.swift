@@ -48,6 +48,15 @@ struct Job: Codable, Identifiable, Hashable {
     var finished: Double?
 
     var isActive: Bool { state == "queued" || state == "running" }
+    /// Finished or cancelled with at least one image: a cancelled run keeps what it finished.
+    var hasResults: Bool { (state == "done" || state == "cancelled") && !outputs.isEmpty }
+
+    /// "~40s left" from the pace so far, like the Mac app; nil until there is enough progress to judge.
+    var timeLeft: String? {
+        guard state == "running", let started, progress >= 0.05 else { return nil }
+        let rest = (Date().timeIntervalSince1970 - started) * (1 - progress) / progress
+        return rest < 60 ? "~\(max(1, Int(rest)))s left" : "~\(Int((rest / 60).rounded()))m left"
+    }
     var prompt: String { params["prompt"]?.string ?? "" }
     var seconds: Int? { started.flatMap { s in finished.map { Int($0 - s) } } }
 }
@@ -60,6 +69,14 @@ struct ModelInfo: Codable, Identifiable, Hashable {
     let defaults: [String: JSONValue]
     let status: Status
     var installed: Bool { status.state == "installed" }
+}
+
+/// An example input the Mac app ships (assets/samples/index.json).
+struct Sample: Codable, Hashable, Identifiable {
+    var id: String { file }
+    let file: String
+    let label: String
+    let use: [String]
 }
 
 struct ServerInfo: Codable {
@@ -121,6 +138,8 @@ final class Atelier {
         try await refresh()
     }
 
+    func refreshJobs() async throws { jobs = try await get("/api/jobs") }
+
     func refresh() async throws {
         info = try await get("/api/info")
         models = try await get("/api/models")
@@ -152,6 +171,31 @@ final class Atelier {
     func delete(_ job: Job, index: Int) async throws {
         _ = try await request("DELETE", "/api/jobs/\(job.id)?index=\(index)")
         jobs = try await get("/api/jobs")
+    }
+
+    /// Delete a whole run (every image of it) from the Mac's disk.
+    func deleteRun(_ job: Job) async throws {
+        _ = try await request("DELETE", "/api/jobs/\(job.id)")
+        jobs = try await get("/api/jobs")
+    }
+
+    /// Example inputs for `use` ("start" for Video). Older Macs have none: an empty list, never an error.
+    func samples(for use: String) async -> [Sample] {
+        let all: [Sample] = (try? await get("/assets/samples/index.json")) ?? []
+        return all.filter { $0.use.contains(use) }
+    }
+
+    func sampleURL(_ sample: Sample) -> URL? {
+        guard let server else { return nil }
+        let key = key.isEmpty ? "" : "?key=\(key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")"
+        return URL(string: "\(server.url)/assets/samples/\(sample.file.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sample.file)\(key)")
+    }
+
+    /// Use an example like an upload: the Mac copies it into uploads and returns its name.
+    func useSample(_ sample: Sample) async throws -> String {
+        struct Stored: Decodable { let name: String }
+        let stored: Stored = try await decode(request("POST", "/api/samples/\(sample.file.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? sample.file)"))
+        return stored.name
     }
 
     func upload(_ data: Data, name: String) async throws -> String {

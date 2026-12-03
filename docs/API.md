@@ -46,7 +46,7 @@ Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guida
 
 Off by default. With **Settings → Network → Share on local network** on (and a restart), Atelier also listens on the Wi-Fi and announces itself with Bonjour as `_atelier._tcp` (TXT `name=<app name>`, `key=yes|no`), so the iPhone app lists every running Atelier by name and port. Without discovery, use `http://<mac>.local:<port>` as shown in Settings.
 
-Other devices reach `GET /api/info` (`{name, version, key_required}`, always open), `GET /api/models`, `GET /api/system`, the job routes (`GET/POST /api/jobs`, `GET/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`), `PUT /api/uploads/{name}`, `GET /outputs/...`, `GET /uploads/...` and the `/api/events` websocket. Everything else answers 403. With an access key set, send `Authorization: Bearer <key>` (or `?key=<key>` for media URLs); a wrong or missing key answers 401.
+Other devices reach `GET /api/info` (`{name, version, key_required}`, always open), `GET /api/models`, `GET /api/system`, the job routes (`GET/POST /api/jobs`, `GET/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`), `PUT /api/uploads/{name}`, the example inputs (`GET /assets/samples/...`, `POST /api/samples/{file}`), `GET /outputs/...`, `GET /uploads/...` and the `/api/events` websocket. Everything else answers 403. With an access key set, send `Authorization: Bearer <key>` (or `?key=<key>` for media URLs); a wrong or missing key answers 401.
 
 ## Security
 

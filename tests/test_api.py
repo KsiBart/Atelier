@@ -339,6 +339,8 @@ def test_other_devices_only_when_shared_only_allowed_routes_and_with_the_key():
         client.put("/api/settings", json={"share_on_network": True})
         assert phone.get("/api/jobs").status_code == 200
         assert phone.get("/api/settings").status_code == 403  # never settings, updates or the Mac itself
+        assert phone.get("/assets/samples/index.json").status_code != 403  # example inputs: listed for the phone too
+        assert phone.get("/index.html").status_code == 403  # but not the Mac app's own UI
         assert phone.post("/api/updates/apply").status_code == 403
         job = phone.post("/api/jobs", json=body).json()
         assert wait(job["id"])["state"] == "done"
