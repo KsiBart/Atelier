@@ -33,7 +33,7 @@ LAST=$(git describe --tags --abbrev=0 2> /dev/null || true)
 uv run pytest -q > /dev/null || fail "tests fail: fix them before releasing"
 echo "$REPO: $CUR -> $NEW ($BUMP). Tests pass."
 echo "Commits since ${LAST:-the start}:"
-git log --no-merges --format='- %s' ${LAST:+$LAST..}HEAD
+git --no-pager log --no-merges --format='- %s' ${LAST:+$LAST..}HEAD
 
 if [[ $MODE != --publish ]]; then
   echo; echo "Dry run: nothing changed."; exit 0
