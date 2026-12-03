@@ -13,22 +13,40 @@
 		C03B8B52924284CF07A78FB8 /* MonitorScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */; };
 		C34C066DB423D14F6B72330D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = EC0BF717B21AD80A8BD2F796 /* Assets.xcassets */; };
 		C8DF52D71441F0EC8C6973CE /* GenerateScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */; };
+		CE389C41776D0A5FD8B7A608 /* OnDeviceScreens.swift in Sources */ = {isa = PBXBuildFile; fileRef = 54C8CBBF24EE6BFB0B690AB7 /* OnDeviceScreens.swift */; };
 		D33A354026AAB1428A97FE85 /* AtelierRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */; };
+		E02FF38F773089ADB8DD1A99 /* OnDevice.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37CD74D14CF21F1F4A72AFBD /* OnDevice.swift */; };
 		FC13E8271208AB4A9925AD26 /* Atelier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 458AD06225AC3749D1224620 /* Atelier.swift */; };
+		FEBFE9C76851D86D8E8FA14F /* FluxKlein in Frameworks */ = {isa = PBXBuildFile; productRef = 557800C5FF5BEE26302903AD /* FluxKlein */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
 		01D925EE8A10F653B3B34AEB /* GalleryScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GalleryScreen.swift; sourceTree = "<group>"; };
+		29B80269DC5F91F0363B866B /* mlx-swift-image */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "mlx-swift-image"; path = "Vendor/mlx-swift-image"; sourceTree = SOURCE_ROOT; };
 		2BD43DC19E87E65C80BD59CF /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
+		37CD74D14CF21F1F4A72AFBD /* OnDevice.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDevice.swift; sourceTree = "<group>"; };
 		458AD06225AC3749D1224620 /* Atelier.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Atelier.swift; sourceTree = "<group>"; };
 		4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MonitorScreen.swift; sourceTree = "<group>"; };
+		54C8CBBF24EE6BFB0B690AB7 /* OnDeviceScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnDeviceScreens.swift; sourceTree = "<group>"; };
 		630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtelierRemoteApp.swift; sourceTree = "<group>"; };
 		848074E7ECC1DC54630DC8CD /* Theme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Theme.swift; sourceTree = "<group>"; };
 		8F30E4DBA22082D144D98A41 /* AtelierRemote.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = AtelierRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A1AD7DA78D10216ED962794D /* AtelierRemote.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = AtelierRemote.entitlements; sourceTree = "<group>"; };
 		C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GenerateScreens.swift; sourceTree = "<group>"; };
 		EC0BF717B21AD80A8BD2F796 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		EDA31854D0F4B4C39F839DE7 /* ServersScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ServersScreen.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		87648B5C844827EF3A42C1E4 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				FEBFE9C76851D86D8E8FA14F /* FluxKlein in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
 		00615D1E60C0B52E28F05D2E /* AtelierRemote */ = {
@@ -36,11 +54,14 @@
 			children = (
 				EC0BF717B21AD80A8BD2F796 /* Assets.xcassets */,
 				458AD06225AC3749D1224620 /* Atelier.swift */,
+				A1AD7DA78D10216ED962794D /* AtelierRemote.entitlements */,
 				630922A7248AEEEE7BE614E8 /* AtelierRemoteApp.swift */,
 				01D925EE8A10F653B3B34AEB /* GalleryScreen.swift */,
 				C5E0615B850EC73EF1B3815A /* GenerateScreens.swift */,
 				2BD43DC19E87E65C80BD59CF /* Info.plist */,
 				4BC5B98CECBCC1889BB7A4FB /* MonitorScreen.swift */,
+				37CD74D14CF21F1F4A72AFBD /* OnDevice.swift */,
+				54C8CBBF24EE6BFB0B690AB7 /* OnDeviceScreens.swift */,
 				EDA31854D0F4B4C39F839DE7 /* ServersScreen.swift */,
 				848074E7ECC1DC54630DC8CD /* Theme.swift */,
 			);
@@ -51,6 +72,7 @@
 			isa = PBXGroup;
 			children = (
 				00615D1E60C0B52E28F05D2E /* AtelierRemote */,
+				DA5C4CE8333334D8366FCBE1 /* Packages */,
 				C80DA155F9AC83727729F6B0 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -63,6 +85,14 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
+		DA5C4CE8333334D8366FCBE1 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				29B80269DC5F91F0363B866B /* mlx-swift-image */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -72,6 +102,7 @@
 			buildPhases = (
 				2A25138D2D2DC0DFB478E87C /* Sources */,
 				DB0D522E285D7557A5C5AEB3 /* Resources */,
+				87648B5C844827EF3A42C1E4 /* Frameworks */,
 			);
 			buildRules = (
 			);
@@ -79,6 +110,7 @@
 			);
 			name = AtelierRemote;
 			packageProductDependencies = (
+				557800C5FF5BEE26302903AD /* FluxKlein */,
 			);
 			productName = AtelierRemote;
 			productReference = 8F30E4DBA22082D144D98A41 /* AtelierRemote.app */;
@@ -107,6 +139,9 @@
 			);
 			mainGroup = 2EDF5A95C0DD1BBD31BF6BE4;
 			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				0BE7F84C9D747C8C4B3ECC70 /* XCLocalSwiftPackageReference "Vendor/mlx-swift-image" */,
+			);
 			preferredProjectObjectVersion = 77;
 			productRefGroup = C80DA155F9AC83727729F6B0 /* Products */;
 			projectDirPath = "";
@@ -138,6 +173,8 @@
 				9ED357F2FA8BC3E272B7B681 /* GalleryScreen.swift in Sources */,
 				C8DF52D71441F0EC8C6973CE /* GenerateScreens.swift in Sources */,
 				C03B8B52924284CF07A78FB8 /* MonitorScreen.swift in Sources */,
+				E02FF38F773089ADB8DD1A99 /* OnDevice.swift in Sources */,
+				CE389C41776D0A5FD8B7A608 /* OnDeviceScreens.swift in Sources */,
 				2C30E141D1938C6E36B38574 /* ServersScreen.swift in Sources */,
 				264044B0E2C16F7E87A53B72 /* Theme.swift in Sources */,
 			);
@@ -150,6 +187,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = AtelierRemote/AtelierRemote.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -234,6 +272,7 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = AtelierRemote/AtelierRemote.entitlements;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
 				CODE_SIGN_STYLE = Automatic;
 				CURRENT_PROJECT_VERSION = 1;
@@ -329,6 +368,20 @@
 			defaultConfigurationName = Debug;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		0BE7F84C9D747C8C4B3ECC70 /* XCLocalSwiftPackageReference "Vendor/mlx-swift-image" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = "Vendor/mlx-swift-image";
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		557800C5FF5BEE26302903AD /* FluxKlein */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = FluxKlein;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 6A05C4DDB5AB2D344665D582 /* Project object */;
 }

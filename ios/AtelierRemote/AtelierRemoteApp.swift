@@ -34,6 +34,10 @@ final class AppState {
     var screen: Screen = .image { didSet { finished[screen] = nil; failed.remove(screen) } }
     var image = ImageForm()
     var video = VideoForm()
+    /// Generate on this iPhone instead of a Mac (offline mode). Remembered between launches.
+    var onDevice = UserDefaults.standard.bool(forKey: "onDevice") { didSet { UserDefaults.standard.set(onDevice, forKey: "onDevice") } }
+    var local = LocalForm()
+    let localRun = LocalRun()
     /// Jobs that ended while the user was on another tab: a badge on their tab until it is opened.
     private(set) var finished: [Screen: Int] = [:]
     private(set) var failed: Set<Screen> = []
@@ -87,10 +91,17 @@ final class AppState {
 struct AtelierRemoteApp: App {
     @State private var api = Atelier()
     @State private var app = AppState()
+    @State private var model = KleinModel()
+    @State private var gallery = LocalGallery()
+
+    init() { print("Atelier memory: \(DeviceMemory.summary)") }
 
     var body: some Scene {
         WindowGroup {
-            RootView().environment(api).environment(app)
+            RootView().environment(api).environment(app).environment(model).environment(gallery)
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
+                    Task { await KleinEngine.shared.unload() } // the model is loaded again on the next run
+                }
         }
     }
 }
@@ -104,18 +115,30 @@ struct RootView: View {
         let busy = Set(api.jobs.filter(\.isActive).compactMap { AppState.screen(for: $0.kind) })
         TabView(selection: $app.screen) {
             // a tab's icon turns into an hourglass while it has jobs running or waiting
-            Tab("Image", systemImage: busy.contains(.image) ? "hourglass" : "photo", value: Screen.image) { NavigationStack { ImageScreen() } }
+            Tab("Image", systemImage: busy.contains(.image) || app.localRun.running ? "hourglass" : "photo", value: Screen.image) {
+                NavigationStack { if app.onDevice { LocalImageScreen() } else { ImageScreen() } }
+            }
                 .badge(app.badge(.image))
-            Tab("Video", systemImage: busy.contains(.video) ? "hourglass" : "film", value: Screen.video) { NavigationStack { VideoScreen() } }
+            Tab("Video", systemImage: busy.contains(.video) ? "hourglass" : "film", value: Screen.video) {
+                NavigationStack {
+                    if app.onDevice { NeedsMacNotice(title: "Video", text: "Video needs the Mac: this iPhone makes images only. Choose your Mac under Servers to make videos.") }
+                    else { VideoScreen() }
+                }
+            }
                 .badge(app.badge(.video))
             Tab("Gallery", systemImage: "square.grid.2x2", value: Screen.gallery) { NavigationStack { GalleryScreen() } }
-            Tab("Monitor", systemImage: "gauge.with.dots.needle.33percent", value: Screen.monitor) { NavigationStack { MonitorScreen() } }
+            Tab("Monitor", systemImage: "gauge.with.dots.needle.33percent", value: Screen.monitor) {
+                NavigationStack {
+                    if app.onDevice { NeedsMacNotice(title: "Monitor", text: "This iPhone is generating on its own. Monitor shows a Mac's GPU, memory and queue: choose a Mac under Servers.") }
+                    else { MonitorScreen() }
+                }
+            }
             Tab("Servers", systemImage: "desktopcomputer", value: Screen.servers) { NavigationStack { ServersScreen() } }
         }
         .tabViewStyle(.sidebarAdaptable)
         .tint(Theme.accent)
         .task {
-            if api.server == nil { app.screen = .servers } else { try? await api.refresh() }
+            if api.server == nil && !app.onDevice { app.screen = .servers } else { try? await api.refresh() }
             // keep the job list current for the tabs' activity: often while something runs, rarely otherwise
             while !Task.isCancelled {
                 if api.server != nil {

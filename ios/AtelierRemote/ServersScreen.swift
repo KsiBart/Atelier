@@ -71,6 +71,7 @@ final class Discovery {
 
 struct ServersScreen: View {
     @Environment(Atelier.self) private var api
+    @Environment(AppState.self) private var app
     @State private var discovery = Discovery()
     @State private var manual = ""
     @State private var message: String?
@@ -80,6 +81,7 @@ struct ServersScreen: View {
     var body: some View {
         @Bindable var api = api
         List {
+            OnThisIPhoneSection()
             Section {
                 if discovery.found.isEmpty {
                     Label("Looking for Atelier on this Wi-Fi…", systemImage: "antenna.radiowaves.left.and.right")
@@ -98,7 +100,7 @@ struct ServersScreen: View {
                             }
                             Spacer()
                             if found.keyRequired { Image(systemName: "key.fill").foregroundStyle(.secondary).accessibilityLabel("Needs an access key") }
-                            if api.server?.url == found.url { Image(systemName: "checkmark").foregroundStyle(.tint) }
+                            if !app.onDevice && api.server?.url == found.url { Image(systemName: "checkmark").foregroundStyle(.tint) }
                         }
                     }
                     .disabled(found.url == nil || busy)
@@ -159,6 +161,7 @@ struct ServersScreen: View {
             defer { busy = false }
             do {
                 try await api.connect(server)
+                app.onDevice = false
                 message = "Connected to \(api.info?.name ?? server.name)."
             } catch {
                 message = error.localizedDescription

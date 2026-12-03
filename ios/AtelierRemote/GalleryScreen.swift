@@ -65,6 +65,7 @@ struct RunTile: View {
                             .accessibilityLabel("\(job.outputs.count) images")
                     }
                 }
+                .overlay(alignment: .bottomTrailing) { EngineBadge(onPhone: false) }
                 .overlay { if saving { ProgressView().padding(10).background(.thinMaterial, in: .circle) } }
         }
         .buttonStyle(.plain)
@@ -99,11 +100,27 @@ enum PhotoSaver {
     }
 }
 
+extension PhotoSaver {
+    /// Save an image already on this phone.
+    @MainActor
+    static func saveFile(_ file: URL) async -> String {
+        let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
+        guard status == .authorized || status == .limited else { return "Allow Atelier to add photos in Settings → Privacy → Photos." }
+        let ok = (try? await PHPhotoLibrary.shared().performChanges {
+            PHAssetCreationRequest.forAsset().addResource(with: .photo, fileURL: file, options: nil)
+        }) != nil
+        return ok ? "Saved to Photos." : "Could not save to Photos."
+    }
+}
+
 struct GalleryScreen: View {
     @Environment(Atelier.self) private var api
+    @Environment(AppState.self) private var app
+    @Environment(LocalGallery.self) private var local
     @State private var filter = "all"
     @State private var error: String?
 
+    private var localResults: [LocalResult] { filter == "video" ? [] : local.results }
     private var runs: [Job] { api.jobs.filter { $0.hasResults && (filter == "all" || $0.kind == filter) } }
 
     var body: some View {
@@ -112,10 +129,11 @@ struct GalleryScreen: View {
                 PageHeader(title: "Gallery")
                 Chips(options: [("All", "all"), ("Images", "image"), ("Videos", "video")], selection: $filter)
                 if let error { Text(error).font(.subheadline).foregroundStyle(Theme.err) }
-                if runs.isEmpty && error == nil {
-                    Text("Nothing here yet. Results from this Atelier show up here.").foregroundStyle(Theme.muted).padding(.top, 40)
+                if runs.isEmpty && localResults.isEmpty && error == nil {
+                    Text("Nothing here yet. Results from this Atelier and from this iPhone show up here.").foregroundStyle(Theme.muted).padding(.top, 40)
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                    ForEach(localResults) { r in NavigationLink(value: r) { LocalTile(result: r) }.buttonStyle(.plain) }
                     ForEach(runs) { RunTile(job: $0) }
                 }
             }
@@ -124,12 +142,14 @@ struct GalleryScreen: View {
         .atelierPage()
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(for: GalleryItem.self) { DetailView(item: $0) }
+        .navigationDestination(for: LocalResult.self) { LocalDetailView(result: $0) }
         .refreshable { await load() }
         .task { await load() }
     }
 
     private func load() async {
-        do { try await api.refresh(); error = nil } catch { self.error = error.localizedDescription }
+        guard api.server != nil else { return } // only this iPhone's results
+        do { try await api.refresh(); error = nil } catch { self.error = app.onDevice ? nil : error.localizedDescription }
     }
 }
 
@@ -186,6 +206,7 @@ struct DetailView: View {
                 Section("Prompt") { Text(job.prompt).textSelection(.enabled).listRowBackground(Theme.panel) }
             }
             Section("Settings") {
+                LabeledContent("Made on", value: "Mac")
                 LabeledContent("Model", value: api.models.first { $0.id == job.model }?.name ?? job.model)
                 if let w = p["width"]?.int, let h = p["height"]?.int { LabeledContent("Size", value: "\(w) × \(h)") }
                 if let seed = p["seed"]?.int { LabeledContent("Seed", value: String(seed)) }
