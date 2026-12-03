@@ -19,6 +19,17 @@ enum DeviceMemory {
     static var summary: String { available > 0 ? "RAM \(gb(total)), available to Atelier \(gb(available))" : "RAM \(gb(total))" } // 0 in the Simulator
 }
 
+/// One line per on-device run in Documents/klein.log (also printed), to read back after a test on the phone.
+enum KleinLog {
+    static func write(_ line: String) {
+        print(line)
+        let file = URL.documentsDirectory.appending(path: "klein.log")
+        let entry = Data("\(Date().formatted(.iso8601)) \(line)\n".utf8)
+        if let handle = try? FileHandle(forWritingTo: file) { handle.seekToEndOfFile(); handle.write(entry); try? handle.close() }
+        else { try? entry.write(to: file) }
+    }
+}
+
 // MARK: - The model on disk
 
 /// FLUX.2 [klein] 4B, 4-bit, in the layout FluxKlein reads. Downloaded on request, stored outside iCloud backup, deletable.
@@ -180,7 +191,11 @@ actor KleinEngine {
     func generate(prompt: String, width: Int, height: Int, seed: UInt64, steps: Int,
                   onStep: @escaping @Sendable (Int) throws -> Void) throws -> Data {
         MLX.Memory.cacheLimit = 0 // keeps the peak at the live arrays (the phone has no memory to spare for a buffer cache)
-        if generator == nil { generator = try KleinGenerator(modelDirectory: KleinModel.directory) }
+        if generator == nil {
+            KleinLog.write("Atelier klein: loading model; \(DeviceMemory.summary)")
+            generator = try KleinGenerator(modelDirectory: KleinModel.directory)
+            KleinLog.write("Atelier klein: model loaded; \(DeviceMemory.summary)")
+        }
         let output = try generator!.generate(KleinGenerationRequest(prompt: prompt, width: width, height: height, seed: seed, steps: steps)) { step, _ in
             try onStep(step)
         }
@@ -222,12 +237,12 @@ final class LocalRun {
                                              created: Date().timeIntervalSince1970, seconds: Int(Date().timeIntervalSince(started)))
                     try gallery.add(result, png: png)
                     made.append(result)
-                    print("Atelier klein: \(width)×\(height), \(steps) steps in \(result.seconds) s; \(DeviceMemory.summary)")
+                    KleinLog.write("Atelier klein: \(width)×\(height), \(steps) steps in \(result.seconds) s; \(DeviceMemory.summary)")
                 } catch is Stopped {
                     return
                 } catch {
                     self.error = "Could not generate on this iPhone: \(error)"
-                    print("Atelier klein error: \(error)")
+                    KleinLog.write("Atelier klein error: \(error)")
                     return
                 }
             }
