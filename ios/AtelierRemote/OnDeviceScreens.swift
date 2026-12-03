@@ -4,8 +4,8 @@
 import SwiftUI
 
 struct LocalForm {
-    /// About 0.4–0.6 MP: what fits in the phone's memory next to the 4.6 GB model.
-    static let shapes: [(String, Int, Int)] = [("1:1", 768, 768), ("4:3", 896, 672), ("3:4", 672, 896), ("16:9", 1024, 576), ("9:16", 576, 1024), ("Small", 512, 512)]
+    /// About 0.25 MP: iOS gives Atelier about 6 GB on a 12 GB iPhone, and the model's weights take 4.6 GB of it.
+    static let shapes: [(String, Int, Int)] = [("1:1", 512, 512), ("4:3", 592, 448), ("3:4", 448, 592), ("16:9", 688, 384), ("9:16", 384, 688)]
     var shape = "1:1"
     var count = 1
     var steps = 4
@@ -55,7 +55,7 @@ struct OnThisIPhoneSection: View {
             case .absent, .failed:
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Generate images without the Mac").foregroundStyle(Theme.text)
-                    Text("Downloads \(KleinModel.name) (\(size)) to this iPhone. Images only, up to about 1024 px; video still needs the Mac.")
+                    Text("Downloads \(KleinModel.name) (\(size)) to this iPhone. Images only, about 512 px; video still needs the Mac.")
                         .font(.caption).foregroundStyle(Theme.muted)
                 }
                 Toggle("Wi-Fi only", isOn: $model.wifiOnly).tint(Theme.accent)

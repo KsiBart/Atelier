@@ -222,10 +222,12 @@ final class LocalRun {
                                              created: Date().timeIntervalSince1970, seconds: Int(Date().timeIntervalSince(started)))
                     try gallery.add(result, png: png)
                     made.append(result)
+                    print("Atelier klein: \(width)×\(height), \(steps) steps in \(result.seconds) s; \(DeviceMemory.summary)")
                 } catch is Stopped {
                     return
                 } catch {
                     self.error = "Could not generate on this iPhone: \(error)"
+                    print("Atelier klein error: \(error)")
                     return
                 }
             }
