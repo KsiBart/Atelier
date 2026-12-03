@@ -31,6 +31,7 @@ Atelier is a simple app for the **current** generation of open image and video m
 * **Your prompt goes straight to the model.** No cloud filter in between. Everything stays on your disk.
 * **A real monitor.** GPU load, GPU memory, RAM, CPU and the job queue, live, so you can see what your Mac is doing.
 * **Updates itself.** New Atelier releases install from Settings with one click; the Models screen tells you when a publisher updates weights or releases a new model.
+* **Agents welcome.** An MCP server and a small REST API let Claude Code, Codex or your own scripts generate images and video, with every job showing up live in the app ([docs/API.md](docs/API.md)).
 * **Made to be changed.** Small, documented codebase: one file per engine, models are data, the UI is plain HTML/JS without a build step.
 
 ## Features
@@ -40,9 +41,10 @@ Atelier is a simple app for the **current** generation of open image and video m
 | **Image** | Text to image, image to image, 1–8 images per run, aspect presets up to 2K, seed, steps, guidance, negative prompt |
 | **Video** | Text to video and image to video, with generated sound, 2–10 s, 16:9 / 9:16 / 1:1. Quality (two-stage) or Fast: 5 s of 1280×704 in about a minute on an M5 Ultra |
 | **Face Swap** | Swap a face into a photo or a whole video, optional face enhancer |
-| **Gallery** | Every result with its prompt and settings, reuse settings, show in Finder |
+| **Gallery** | Every result with its prompt and settings; click one to open it with its prompt and settings filled in, ready to tweak and run again |
 | **Models** | One-click install from Hugging Face, progress, licences, stored on the drive you choose |
 | **Monitor** | Two layouts: live graphs, or a dashboard with gauges, a unified-memory breakdown, loaded models (with Unload) and a job timeline |
+| **Agents & API** | MCP tools `generate_image`, `generate_video`, `list_models`; REST API with wait-for-result ([docs/API.md](docs/API.md)) |
 | **Settings** | Models and data folders, keep models loaded, image precision (bf16 / 8-bit / 4-bit), video memory saver, face swap model and device, Hugging Face sign-in, theme, start screen, port |
 
 ## Screenshots

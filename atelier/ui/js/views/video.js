@@ -1,5 +1,5 @@
 import { dropZone, h, slider } from "../ui.js";
-import { generate, modelPicker, studio } from "./studio.js";
+import { generate, modelPicker, restore, studio } from "./studio.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
 const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, fast: false };
@@ -41,5 +41,5 @@ export function videoView() {
     generate("video", form, { prompt, negative_prompt, width, height, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast }, go);
   };
   build();
-  return studio("video", controls, { onReuse: (job) => { Object.assign(form, job.params, { seconds: Math.round((job.params.frames - 1) / job.params.fps) }); build(); } });
+  return studio("video", controls, { onReuse: (job) => { restore(form, { ...job.params, model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES); build(); } });
 }

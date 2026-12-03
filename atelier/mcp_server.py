@@ -1,0 +1,133 @@
+"""MCP server: lets any agent (Claude Code, Codex, Cursor, …) generate images and video with the running Atelier.
+
+Run by the agent over stdio:  uv --directory <repo> run atelier-mcp
+It is a thin client of the local REST API (see server.py): jobs go into the same queue as the app's, show up live
+in the app and its Gallery, and run one at a time. Atelier must be open (or `--server` running); the address is read
+from <settings folder>/server.json, which the app writes at every start.
+"""
+
+import asyncio
+import json
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+from mcp.server import MCPServer
+from mcp.server.mcpserver import Context
+
+from . import config
+
+mcp = MCPServer("Atelier", instructions=(
+    "Local image and video generation on this Mac. Each call waits for the result and returns absolute file paths. "
+    "Jobs run one at a time; a video can take a few minutes."
+))
+
+
+def _base() -> str:
+    try:
+        return json.loads((config.APP_DIR / "server.json").read_text())["url"]
+    except (OSError, ValueError, KeyError):
+        raise RuntimeError("Atelier is not running: open the app (or `uv run python -m atelier.app --server`).")
+
+
+def _call(method: str, path: str, body=None, raw: bytes | None = None, timeout: float = 30):
+    data = raw if raw is not None else (json.dumps(body).encode() if body is not None else None)
+    req = urllib.request.Request(_base() + path, data=data, method=method,
+                                 headers={"Content-Type": "application/octet-stream" if raw else "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(json.loads(e.read() or b"{}").get("detail") or f"HTTP {e.code}") from None
+    except urllib.error.URLError:
+        raise RuntimeError("Atelier is not running: open the app (or `uv run python -m atelier.app --server`).") from None
+
+
+async def _upload(path: str) -> str:
+    file = Path(path).expanduser()
+    if not file.is_file():
+        raise ValueError(f"not a file: {path}")
+    return (await asyncio.to_thread(_call, "PUT", f"/api/uploads/{file.name}", raw=file.read_bytes(), timeout=600))["name"]
+
+
+async def _run(kind: str, model: str, params: dict, ctx: Context) -> dict:
+    job = await asyncio.to_thread(_call, "POST", "/api/jobs", {"kind": kind, "model": model, "params": params})
+    try:
+        while job["state"] in ("queued", "running"):
+            job = await asyncio.to_thread(_call, "GET", f"/api/jobs/{job['id']}?wait=2")
+            await ctx.report_progress(job["progress"], 1.0, job["stage"] or job["state"])
+    except asyncio.CancelledError:  # the agent gave up: don't leave the GPU busy for nobody
+        await asyncio.to_thread(_call, "POST", f"/api/jobs/{job['id']}/cancel")
+        raise
+    if job["state"] != "done":
+        raise RuntimeError(job["error"] or f"job {job['state']}")
+    return {"job_id": job["id"], "files": job["files"], "seed": job["params"].get("seed"),
+            "seconds": round(job["finished"] - job["started"], 1)}
+
+
+@mcp.tool()
+async def generate_image(
+    prompt: str,
+    ctx: Context,
+    width: int = 1024,
+    height: int = 1024,
+    count: int = 1,
+    negative_prompt: str = "",
+    seed: int | None = None,
+    steps: int | None = None,
+    model: str = "qwen-image-2.1",
+    image_path: str | None = None,
+    strength: float | None = None,
+) -> dict:
+    """Generate 1-8 images from a text prompt and return their PNG paths.
+
+    width/height: up to ~2048, snapped to the model's grid (e.g. 1360x768 for 16:9).
+    model: "qwen-image-2.1" (best) or "qwen-image-2.1-turbo" (fast, 8 steps); see list_models.
+    image_path + strength (0-1): image to image, starting from that local file.
+    """
+    params = {"prompt": prompt, "width": width, "height": height, "count": count,
+              "negative_prompt": negative_prompt, "seed": seed}
+    if steps:
+        params["steps"] = steps
+    if image_path:
+        params |= {"image": await _upload(image_path), "strength": strength if strength is not None else 0.6}
+    return await _run("image", model, params, ctx)
+
+
+@mcp.tool()
+async def generate_video(
+    prompt: str,
+    ctx: Context,
+    seconds: int = 5,
+    width: int = 1280,
+    height: int = 704,
+    fast: bool = False,
+    negative_prompt: str = "",
+    seed: int | None = None,
+    image_path: str | None = None,
+) -> dict:
+    """Generate a 2-10 s video with sound (MP4) from a prompt, optionally starting from a local image.
+
+    width/height: 1280x704 (16:9), 704x1280 (9:16) or 960x960 (1:1). fast=True: one pass, quicker, lower quality.
+    """
+    fps = 24
+    params = {"prompt": prompt, "width": width, "height": height, "fps": fps, "frames": max(2, min(10, seconds)) * fps + 1,
+              "fast": fast, "negative_prompt": negative_prompt, "seed": seed}
+    if image_path:
+        params["image"] = await _upload(image_path)
+    return await _run("video", "ltx-2.5", params, ctx)
+
+
+@mcp.tool()
+async def list_models() -> list[dict]:
+    """Models Atelier knows, with kind (image/video/faceswap) and whether each is installed."""
+    found = await asyncio.to_thread(_call, "GET", "/api/models")
+    return [{"id": m["id"], "name": m["name"], "kind": m["kind"], "state": m["status"]["state"]} for m in found]
+
+
+def main():
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()

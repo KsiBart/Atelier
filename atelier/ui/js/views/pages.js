@@ -1,7 +1,8 @@
 // Gallery, Models and Monitor screens.
 
 import { activeJob, api, jobsOf, queued, state, subscribe } from "../store.js";
-import { duration, gb, h, lightbox, media, pct, toast } from "../ui.js";
+import { duration, gb, h, media, pct, toast } from "../ui.js";
+import { openInStudio } from "./studio.js";
 
 export function galleryView() {
   let filter = "";
@@ -12,7 +13,7 @@ export function galleryView() {
   const render = () => {
     const done = jobsOf(filter).filter((j) => j.state === "done" && j.outputs.length);
     grid.replaceChildren(...(done.length
-      ? done.map((j) => h("div", { class: "thumb", title: j.params.prompt || "", onclick: () => lightbox(j) },
+      ? done.map((j) => h("div", { class: "thumb", title: j.params.prompt || "", onclick: () => openInStudio(j) },
           media(j.outputs[0]), j.kind !== "image" && h("span", { class: "badge" }, j.kind === "video" ? "Video" : "Face swap")))
       : [h("p", { style: "color:var(--muted)" }, "Nothing here yet.")]));
   };

@@ -3,6 +3,8 @@
 `atelier` opens the app. `atelier --server` runs only the server on port 7860 (for UI work in a browser).
 """
 
+import json
+import os
 import socket
 import sys
 import threading
@@ -47,9 +49,15 @@ def _brand_process():
         pass
 
 
+def _announce(port: int):
+    """Tell agents where the API is (the window's port changes every launch): atelier-mcp reads this file."""
+    (config.APP_DIR / "server.json").write_text(json.dumps({"url": f"http://127.0.0.1:{port}", "pid": os.getpid()}))
+
+
 def main():
     port = config.settings()["port"]
     if "--server" in sys.argv:
+        _announce(port or 7860)
         uvicorn.run("atelier.server:app", host="127.0.0.1", port=port or 7860)
         return
     import webview
@@ -59,6 +67,7 @@ def main():
     _brand_process()
     port = port or _free_port()
     _serve(port)
+    _announce(port)
 
     def pick_folder():
         picked = window.create_file_dialog(webview.FileDialog.FOLDER)

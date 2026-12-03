@@ -8,7 +8,7 @@ Where Atelier stands, what is open, and what was learned the hard way. Read this
 uv sync                                   # Python 3.13 env in .venv (torch, mflux, diffusers, …)
 uv run atelier                            # the app in a native window
 uv run python -m atelier.app --server     # server only: UI at http://127.0.0.1:7860 (UI work in a browser)
-uv run pytest                             # 20 tests, no models needed, ~3 s
+uv run pytest                             # 23 tests, no models needed, ~3 s
 ./scripts/build_app.sh --install          # dist/Atelier.app → /Applications (a launcher that runs this checkout)
 ./scripts/build_icons.sh                  # atelier/ui/assets/icon.svg → marketing/icon-1024.png + build/Atelier.icns
 ./scripts/build_marketing.sh              # needs the --server running and Google Chrome: screenshots + banners
@@ -28,6 +28,7 @@ Data lives outside the repo: Settings → Storage, default `/Volumes/AI/Atelier`
 | Face swap, FaceFusion 3.9.2 (own venv, content filter on) | subprocess | photo ≈ 20 s |
 | Monitor (graphs + dashboard), Gallery, Models, Settings, tier auto-tuning | | |
 | App updates from GitHub releases; model update / new-release checks | | |
+| MCP server + REST API for agents (docs/API.md) | | |
 | Homepage in `site/` | static | not deployed |
 
 ## Open items

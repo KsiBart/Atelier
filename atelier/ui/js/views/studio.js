@@ -10,8 +10,25 @@ const EMPTY = {
   faceswap: ["Swap a face", "Add a source face and a target image or video. FaceFusion does the rest."],
 };
 
+let toOpen = null; // a result the Gallery asked to open here
+
+// Opens a result in its own screen: shown on the canvas, its prompt and settings filled in on the left.
+export function openInStudio(job) {
+  toOpen = job;
+  location.hash = job.kind;
+}
+
+// Copies a finished job's settings into a view's form. A missing value (no start image) clears the field;
+// a missing number keeps the form's own value. sizes: the view's shape presets, to light the right chip.
+export function restore(form, params, sizes = {}) {
+  for (const [k, v] of Object.entries(params)) if (k in form && (v != null || typeof form[k] !== "number")) form[k] = v ?? (k === "seed" ? "" : v);
+  if ("ratio" in form) form.ratio = Object.keys(sizes).find((r) => sizes[r][0] === form.width && sizes[r][1] === form.height) || "";
+}
+
 export function studio(kind, controls, { onReuse } = {}) {
-  let selected = jobsOf(kind).find((j) => j.state === "done")?.id;
+  const opened = toOpen?.kind === kind ? toOpen : null;
+  toOpen = null;
+  let selected = opened?.id || jobsOf(kind).find((j) => j.state === "done")?.id;
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
 
@@ -33,7 +50,7 @@ export function studio(kind, controls, { onReuse } = {}) {
     strip.replaceChildren(
       ...jobs.slice(0, 40).map((j) =>
         j.state === "done" && j.outputs[0]
-          ? h("div", { class: `thumb${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "", onclick: () => ((selected = j.id), render()), ondblclick: () => lightbox(j, { onReuse }) }, media(j.outputs[0]))
+          ? h("div", { class: `thumb${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "", onclick: () => { selected = j.id; onReuse?.(j); render(); }, ondblclick: () => lightbox(j, { onReuse }) }, media(j.outputs[0]))
           : j.state === "running" || j.state === "queued"
             ? h("div", { class: "thumb pending" }, j.state === "queued" ? "Queued" : pct(j.progress))
             : null,
@@ -50,6 +67,7 @@ export function studio(kind, controls, { onReuse } = {}) {
     if (what === "jobs" || what?.finished) render();
   });
   render();
+  if (opened) onReuse?.(opened);
   const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, strip));
   root.cleanup = off;
   return root;

@@ -33,6 +33,7 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 | `atelier/jobs.py` | `Job` record and `Queue`: submit, cancel, delete, history in `jobs.jsonl`, events to the UI. |
 | `atelier/models.py` | `CATALOG` of models, install state, the downloader (keeps only the weight shards a repo's index uses). |
 | `atelier/monitor.py` | Snapshot of machine stats, read once a second by the websocket. |
+| `atelier/mcp_server.py` | MCP server for agents (`atelier-mcp`): image and video tools over the REST API. See [API.md](API.md). |
 | `atelier/updates.py` | App updates from GitHub releases: check, and fast-forward + `uv sync` + restart. |
 | `atelier/engines/__init__.py` | Engine registry, lazy loading, `output_path()`. |
 | `atelier/engines/*.py` | One file per engine. |
@@ -48,6 +49,8 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 ### Data (outside the repository)
 
 Three places, all shown and changeable in **Settings**:
+
+**`server.json`** (next to the settings file): the running server's address, for agents and scripts.
 
 **Settings file**: always `~/Library/Application Support/Atelier/settings.json` on the internal disk, so it survives a folder change or an unplugged drive. Every key, its default and allowed values are in `DEFAULT_SETTINGS` / `CHOICES` in `config.py`.
 
@@ -115,6 +118,7 @@ Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, r
 
 * The server binds to `127.0.0.1` only. Nothing is reachable from the network.
 * Upload names are replaced by random ids; job params can only point at files inside `uploads/`.
+* Requests carrying another site's `Origin` header are refused (a web page cannot drive the API); agents and scripts send none.
 * No telemetry. The only network traffic is model downloads you start from the Models screen.
 * FaceFusion runs unmodified, including its content filter.
 

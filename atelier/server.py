@@ -5,6 +5,7 @@ REST
   POST   /api/models/{id}/install    start a download / install
   GET    /api/jobs                   all jobs, newest first
   POST   /api/jobs                   {kind, model, params} -> job
+  GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   POST   /api/jobs/{id}/cancel
   DELETE /api/jobs/{id}              removes the job and its files
   POST   /api/jobs/{id}/reveal       shows the output in Finder
@@ -19,6 +20,8 @@ REST
   GET    /api/updates                {app: release status, models: new weights + new publisher releases}
   POST   /api/updates/check          check both now
   POST   /api/updates/apply          update the app to the latest release, then restart
+For agents: the running server's address is in <settings folder>/server.json; `atelier-mcp` wraps this API as MCP tools.
+Requests from a web page of another origin are refused, so a website cannot drive the local API.
 Websocket
   /api/events                        {"type": "job", "job": {...}} and {"type": "system", ...} every second
 Static
@@ -38,6 +41,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
@@ -49,6 +53,15 @@ MAX_UPLOAD = 4 * 2**30  # 4 GB: long source videos for face swap
 
 app = FastAPI(title="Atelier")
 queue = Queue()
+
+
+@app.middleware("http")
+async def _same_origin_only(request: Request, call_next):
+    """Browsers send Origin; agents and scripts don't. Refuse other sites' pages so they cannot start jobs here."""
+    origin = request.headers.get("origin")
+    if origin and origin != f"http://{request.headers.get('host')}":
+        return JSONResponse({"detail": "cross-origin requests are not allowed"}, status_code=403)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -93,6 +106,16 @@ async def create_job(request: Request):
         return asdict(queue.submit(body.get("kind"), model.id, params))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+@app.get("/api/jobs/{job_id}")
+async def get_job(job_id: str, wait: float = 0):
+    end = time.time() + min(max(wait, 0), 600)
+    while (job := queue.jobs.get(job_id)) and job.state in ("queued", "running") and time.time() < end:
+        await asyncio.sleep(0.25)
+    if not job:
+        raise HTTPException(404, "no such job")
+    return asdict(job) | {"files": [str(config.OUTPUTS / rel) for rel in job.outputs]}
 
 
 @app.post("/api/jobs/{job_id}/cancel")

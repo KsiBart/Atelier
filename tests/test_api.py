@@ -224,3 +224,45 @@ def test_memory_budget_keeps_the_macos_reserve(monkeypatch):
     monkeypatch.undo()
     free, cache = memory.free_and_file_cache()
     assert free > 0 and cache >= 0
+
+
+def test_get_job_waits_and_returns_absolute_files():
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "z"}}).json()
+    done = client.get(f"/api/jobs/{job['id']}?wait=5").json()
+    assert done["state"] == "done" and Path(done["files"][0]).read_bytes() == b"png"
+    assert client.get("/api/jobs/nope").status_code == 404
+
+
+def test_other_websites_cannot_call_the_api():
+    body = {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x"}}
+    assert client.post("/api/jobs", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
+    assert client.post("/api/jobs", json=body, headers={"Origin": "http://testserver"}).status_code == 200  # the app itself
+
+
+def test_mcp_tool_generates_through_the_running_server():
+    import asyncio
+    import threading
+
+    import uvicorn
+    from mcp import Client
+
+    from atelier import mcp_server
+
+    server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True).start()
+    while not server.started:
+        time.sleep(0.02)
+    port = server.servers[0].sockets[0].getsockname()[1]
+    (config.APP_DIR / "server.json").write_text(f'{{"url": "http://127.0.0.1:{port}"}}')
+    face = config.UPLOADS.parent / "start.png"
+    face.write_bytes(b"png")
+
+    async def go():
+        async with Client(mcp_server.mcp) as c:
+            return await c.call_tool("generate_image", {"prompt": "a lighthouse", "image_path": str(face)})
+
+    try:
+        result = __import__("json").loads(asyncio.run(go()).content[0].text)
+        assert Path(result["files"][0]).read_bytes() == b"png" and result["job_id"]
+    finally:
+        server.should_exit = True

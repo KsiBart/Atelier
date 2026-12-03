@@ -24,10 +24,12 @@ dependencies = [
     "accelerate>=1.10",
     "sentencepiece",
     "av>=14",  # video encoding for LTX
+    "mcp>=1.20",
 ]
 
 [project.scripts]
 atelier = "atelier.app:main"
+atelier-mcp = "atelier.mcp_server:main"
 
 [dependency-groups]
 dev = ["pytest>=8", "httpx>=0.28"]

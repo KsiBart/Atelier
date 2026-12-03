@@ -1,6 +1,6 @@
 import { state } from "../store.js";
 import { dropZone, h, slider } from "../ui.js";
-import { generate, modelPicker, studio } from "./studio.js";
+import { generate, modelPicker, restore, studio } from "./studio.js";
 
 const SIZES = { "1:1": [1024, 1024], "4:3": [1184, 880], "3:4": [880, 1184], "16:9": [1360, 768], "9:16": [768, 1360], "2K": [2048, 2048] };
 
@@ -45,5 +45,5 @@ export function imageView() {
     generate("image", form, { prompt, negative_prompt, width, height, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null }, go);
   };
   build();
-  return studio("image", controls, { onReuse: (job) => { Object.assign(form, job.params); build(); } });
+  return studio("image", controls, { onReuse: (job) => { restore(form, { ...job.params, model: job.model }, SIZES); build(); } });
 }
