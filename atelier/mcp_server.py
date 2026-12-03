@@ -17,7 +17,7 @@ from mcp.server.mcpserver import Context
 
 from . import config
 
-mcp = MCPServer("Atelier", instructions=(
+mcp = MCPServer(config.DISPLAY_NAME, instructions=(
     "Local image and video generation on this Mac. Each call waits for the result and returns absolute file paths. "
     "Jobs run one at a time; a video can take a few minutes."
 ))
@@ -27,7 +27,7 @@ def _base() -> str:
     try:
         return json.loads((config.APP_DIR / "server.json").read_text())["url"]
     except (OSError, ValueError, KeyError):
-        raise RuntimeError("Atelier is not running: open the app (or `uv run python -m atelier.app --server`).")
+        raise RuntimeError(f"{config.DISPLAY_NAME} is not running: open the app (or `uv run python -m atelier.app --server`).")
 
 
 def _call(method: str, path: str, body=None, raw: bytes | None = None, timeout: float = 30):
@@ -40,7 +40,7 @@ def _call(method: str, path: str, body=None, raw: bytes | None = None, timeout: 
     except urllib.error.HTTPError as e:
         raise RuntimeError(json.loads(e.read() or b"{}").get("detail") or f"HTTP {e.code}") from None
     except urllib.error.URLError:
-        raise RuntimeError("Atelier is not running: open the app (or `uv run python -m atelier.app --server`).") from None
+        raise RuntimeError(f"{config.DISPLAY_NAME} is not running: open the app (or `uv run python -m atelier.app --server`).") from None
 
 
 async def _upload(path: str) -> str:

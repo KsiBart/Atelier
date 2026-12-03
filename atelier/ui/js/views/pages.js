@@ -1,6 +1,6 @@
 // Gallery, Models and Monitor screens.
 
-import { activeJob, api, jobsOf, queued, state, subscribe } from "../store.js";
+import { activeJob, api, brandName, jobsOf, queued, state, subscribe } from "../store.js";
 import { deleteButton, downloadButton, duration, gb, h, media, pct, toast } from "../ui.js";
 import { openInStudio } from "./studio.js";
 
@@ -56,7 +56,7 @@ export function modelsView() {
     const items = state.updates?.models?.new || [];
     news.replaceChildren(items.length ? h("div", { class: "card", style: "margin-top:18px" },
       h("h3", {}, "New from publishers"),
-      h("p", {}, "These came out after this version of Atelier. They need engine support before they can run here; an app update will add them."),
+      h("p", {}, `These came out after this version of ${brandName()}. They need engine support before they can run here; an app update will add them.`),
       ...items.map((n) => h("div", { class: "engine-row" }, h("a", { href: n.url, target: "_blank" }, n.repo), h("span", {}, n.version || (n.created || "").slice(0, 10))))) : "");
   };
   const off = subscribe((w) => { if (w === "models") render(); if (w === "updates") renderNews(); });
@@ -106,7 +106,7 @@ function graphs() {
         cards[i].value.innerHTML = label(s);
         spark(cards[i].canvas, state.history.map(frac));
       });
-      disk.textContent = `Atelier drive: ${gb(s.disk_free)} free of ${gb(s.disk_total)} · app memory ${gb(s.app_rss)}`;
+      disk.textContent = `${brandName()} drive: ${gb(s.disk_free)} free of ${gb(s.disk_total)} · app memory ${gb(s.app_rss)}`;
     }
     const rows = [activeJob(), ...queued(), ...jobsOf().filter((j) => j.finished).slice(0, 12)].filter(Boolean);
     jobsBody.replaceChildren(...rows.map((j) => h("tr", {},
@@ -156,7 +156,7 @@ function dashboard() {
     METRICS.forEach(([, frac, label], i) => gauges[i].set(frac(s), label(s).replace(/<small>\s*\/\s*/, "<small>of ").replace(/^(\d{3,})\.\d/, "$1")));
     const ours = (s.engines || []).reduce((a, e) => a + (e.memory || 0), 0);
     const gpu = Math.max(s.gpu_mem_used ?? 0, ours);
-    const parts = [["Atelier models", ours], ["Other GPU use (other apps)", gpu - ours], ["Other RAM use", Math.max(0, s.ram_used - gpu)]];
+    const parts = [[`${brandName()} models`, ours], ["Other GPU use (other apps)", gpu - ours], ["Other RAM use", Math.max(0, s.ram_used - gpu)]];
     membar.replaceChildren(...parts.map(([, v], i) => h("span", { style: `width:${(v / s.ram_total) * 100}%;background:${MEM_COLORS[i]}` })));
     legend.replaceChildren(...parts.map(([n, v], i) => h("span", {}, h("i", { style: `background:${MEM_COLORS[i]}` }), `${n} ${gb(v)}`)),
       h("span", {}, h("i", { style: "background:var(--panel-2);border:1px solid var(--border)" }), `Free ${gb(s.ram_total - s.ram_used)}`));

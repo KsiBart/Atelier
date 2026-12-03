@@ -1,4 +1,4 @@
-// The Atelier.app inside the DMG. On first launch (or when this app is newer than the installed code) it shows a
+// The app inside the DMG (named after the brand; folders use the codename AppID from Info.plist). On first launch (or when this app is newer than the installed code) it shows a
 // setup window while scripts/dmg/setup.sh unpacks the bundled source into ~/Library/Application Support/<name>/app
 // and lets uv download Python and the engines. After that it starts Atelier straight away on every launch.
 // Built by scripts/build_dmg.sh: swiftc -O Setup.swift -o Atelier
@@ -6,15 +6,16 @@ import AppKit
 
 let fm = FileManager.default
 let info = Bundle.main.infoDictionary ?? [:]
-let name = info["CFBundleName"] as? String ?? "Atelier"
+let name = info["CFBundleName"] as? String ?? "Atelier"  // shown name (brand)
+let appID = info["AppID"] as? String ?? name  // codename: names the folder, never changes with the brand
 let appVersion = info["CFBundleShortVersionString"] as? String ?? "0.0.0"
 let res = Bundle.main.resourceURL!
 // ATELIER_SETUP_HOME: tests install into a throwaway folder instead of the real home
 let home = ProcessInfo.processInfo.environment["ATELIER_SETUP_HOME"].map { URL(fileURLWithPath: $0) } ?? fm.homeDirectoryForCurrentUser
-let support = home.appendingPathComponent("Library/Application Support/\(name)")
+let support = home.appendingPathComponent("Library/Application Support/\(appID)")
 let appDir = support.appendingPathComponent("app")
 let python = appDir.appendingPathComponent(".venv/bin/python")
-let logURL = home.appendingPathComponent("Library/Logs/\(name)-setup.log")
+let logURL = home.appendingPathComponent("Library/Logs/\(appID)-setup.log")
 
 func parts(_ v: String) -> [Int] { v.split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 } }
 func newer(_ a: String, than b: String) -> Bool {
@@ -119,7 +120,7 @@ final class Setup: NSObject, NSApplicationDelegate {
 
         let p = Process()
         p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = [res.appendingPathComponent("setup.sh").path, res.path, support.path, appVersion]
+        p.arguments = [res.appendingPathComponent("setup.sh").path, res.path, support.path, appVersion, name]
         let pipe = Pipe()
         p.standardOutput = pipe; p.standardError = pipe
         var buffer = Data()

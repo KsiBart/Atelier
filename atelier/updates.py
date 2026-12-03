@@ -43,7 +43,7 @@ def _repo_from_origin() -> str:
             return url.split("github.com", 1)[1].lstrip(":/").removesuffix(".git")
     except (OSError, subprocess.SubprocessError):
         pass
-    return "KsiBart/Atelier"
+    return config.BRAND["repo"]
 
 
 REPO = _repo_from_origin()
@@ -123,7 +123,7 @@ def _blocked() -> str | None:
     if not (ROOT / ".git").exists():
         if INSTALLED.exists():
             return None
-        return f"This copy of {config.APP_NAME} is not a git checkout. Download the new version from GitHub."
+        return f"This copy of {config.DISPLAY_NAME} is not a git checkout. Download the new version from GitHub."
     if _git("status", "--porcelain", "--untracked-files=no").stdout.strip():
         return "This checkout has local changes. Commit or stash them, then update with git."
     return None

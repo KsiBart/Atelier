@@ -112,7 +112,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
       stage.append(m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }), useButtons(sel, at));
     } else {
       const [title, text] = EMPTY[kind];
-      stage.append(h("div", { class: "empty" }, h("img", { src: "assets/icon.svg" }), h("h2", {}, title), h("p", {}, text)));
+      stage.append(h("div", { class: "empty" }, h("img", { src: "brand/logo.svg" }), h("h2", {}, title), h("p", {}, text)));
     }
     if (sel && (n > 1 || live))
       stage.append(...[

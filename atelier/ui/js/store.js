@@ -1,7 +1,9 @@
 // App state + the server connection. Views read `state` and re-render on `subscribe`.
 
 let promptsCache; // example prompts, loaded once per window
-export const state = { models: [], jobs: new Map(), system: null, history: [], settings: null, updates: null };
+export const state = { models: [], jobs: new Map(), system: null, history: [], settings: null, updates: null, brand: {} };
+// The product's shown name, from brand/brand.json (one file for the whole app; see its _about).
+export const brandName = () => state.brand.name ?? "";
 const listeners = new Set();
 
 export const subscribe = (fn) => (listeners.add(fn), () => listeners.delete(fn));
@@ -108,6 +110,9 @@ setInterval(() => {
 }, 1500);
 
 export async function boot() {
+  state.brand = await fetch("brand/brand.json").then(r => r.json());
+  document.title = state.brand.name;
+  document.getElementById("brandName").textContent = state.brand.name;
   await Promise.all([api.models(), api.jobs(), api.settings(), api.updates()]);
   setInterval(() => api.updates().catch(() => {}), 30 * 60 * 1000); // the server checks on its own; this picks up its results
   connect();

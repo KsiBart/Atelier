@@ -1,5 +1,5 @@
 #!/bin/zsh
-# Release Atelier: bump the version, tag, publish a GitHub release. Every installed Atelier offers it in
+# Release the app (name from atelier/ui/brand/brand.json): bump the version, tag, publish a GitHub release. Every installed copy offers it in
 # Settings → Updates within 6 hours. Run from a clean, pushed main.
 #
 #   scripts/release.sh <patch|minor|major>                        dry run: checks + tests, shows the new version
@@ -46,6 +46,7 @@ uv lock -q && uv sync -q  # this copy reports the new version too, so it never o
 git commit -qam "Release v$NEW"
 git tag "v$NEW"
 git push -q origin main "v$NEW"
-gh release create "v$NEW" -R "$REPO" --title "Atelier $NEW" --notes-file "$NOTES"
+NAME=$(.venv/bin/python -c "from atelier import config; print(config.DISPLAY_NAME)")
+gh release create "v$NEW" -R "$REPO" --title "$NAME $NEW" --notes-file "$NOTES"
 scripts/build_dmg.sh "v$NEW"
-gh release upload "v$NEW" -R "$REPO" "dist/$(.venv/bin/python -c 'from atelier import config; print(config.APP_NAME)').dmg"
+gh release upload "v$NEW" -R "$REPO" "dist/${NAME// /-}.dmg"

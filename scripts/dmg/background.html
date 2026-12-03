@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- The DMG window background, 660 × 420. Rendered to background.png, background@2x.png and background.tiff (committed) by scripts/dmg/render.cjs; re-render after a design change.
+<!-- The DMG window background, 660 × 420. A template: scripts/apply_brand.sh fills in {{NAME}} and the brand logo and renders background.png, @2x and background.tiff (committed).
      Finder draws the two icons on top at (170, 200) and (490, 200), 128 px, with their labels below. -->
 <html><head><meta charset="utf-8"><style>
 html,body{margin:0;width:660px;height:420px;overflow:hidden;background:#0b0b0e;font-family:-apple-system,BlinkMacSystemFont,"SF Pro Display",sans-serif;-webkit-font-smoothing:antialiased}
@@ -12,7 +12,7 @@ html,body{margin:0;width:660px;height:420px;overflow:hidden;background:#0b0b0e;f
 svg{position:absolute;inset:0}
 </style></head><body>
 <div class="glow"></div><div class="grid"></div>
-<div class="brand"><img src="icon.svg" alt="">Atelier</div>
+<div class="brand"><img src="dmg-logo.svg" alt="">{{NAME}}</div>
 <div class="plate" style="left:170px"></div><div class="plate" style="left:490px"></div>
 <svg width="660" height="420" viewBox="0 0 660 420">
   <defs>
@@ -23,5 +23,5 @@ svg{position:absolute;inset:0}
   <path d="M402 188 L 414 200 L 402 212" fill="none" stroke="#f5a65b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
   <text x="338" y="232" text-anchor="middle" fill="#8d8d9b" font-size="11" font-family="-apple-system,sans-serif">30 / 30</text>
 </svg>
-<div class="hint">Drag Atelier into Applications. Then open it from Spotlight.</div>
+<div class="hint">Drag {{NAME}} into Applications. Then open it from Spotlight.</div>
 </body></html>

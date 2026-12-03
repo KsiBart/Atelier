@@ -1,0 +1,8 @@
+{
+  "_about": "The product's brand: change the name or the logo here and everywhere follows. logo.svg is the master; run scripts/apply_brand.sh to regenerate logo.png, the app icon and the DMG background. The codename stays in folders, the Python package, bundle ids and repos, so a rename never moves user data.",
+  "name": "DeNoir Studio",
+  "short_name": "DeNoir",
+  "codename": "Atelier",
+  "repo": "KsiBart/Atelier",
+  "website": "https://atelier-site-eta.vercel.app"
+}

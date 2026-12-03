@@ -63,7 +63,7 @@ from .jobs import Queue
 UI = Path(__file__).parent / "ui"
 MAX_UPLOAD = 4 * 2**30  # 4 GB: long source videos for face swap
 
-app = FastAPI(title=config.APP_NAME)
+app = FastAPI(title=config.DISPLAY_NAME)
 queue = Queue()
 listen_port = None  # set by app.py
 LOOPBACK = {"127.0.0.1", "::1", "testclient"}
@@ -71,7 +71,7 @@ LOOPBACK = {"127.0.0.1", "::1", "testclient"}
 
 def _lan_allowed(method: str, path: str) -> bool:
     """What another device may do: generate, watch, list, open, delete results. Never settings, updates or the Mac."""
-    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs", "/api/prompts") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/", "/assets/samples/"))):
+    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs", "/api/prompts") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/", "/assets/samples/", "/brand/"))):
         return True
     return (
         (method == "POST" and (path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith(("/cancel", "/use")))))
@@ -116,7 +116,7 @@ app.add_middleware(LanGuard)
 
 @app.get("/api/info")
 def info():
-    return {"name": config.APP_NAME, "version": updates.current(), "key_required": bool(config.settings()["access_key"])}
+    return {"name": config.DISPLAY_NAME, "brand": config.BRAND, "version": updates.current(), "key_required": bool(config.settings()["access_key"])}
 
 
 @app.middleware("http")
@@ -235,7 +235,7 @@ async def save_job(job_id: str, index: int | None = None):
     if save_dialog is None:
         raise HTTPException(501, "the save dialog is only in the app window")
     files = [config.OUTPUTS / rel for rel in (job.outputs if index is None else [job.outputs[index]])]
-    picked = await asyncio.to_thread(save_dialog, f"{config.APP_NAME}-{files[0].name}" if len(files) == 1 else None)
+    picked = await asyncio.to_thread(save_dialog, f"{config.BRAND['short_name']}-{files[0].name}" if len(files) == 1 else None)
     if not picked:
         return {"saved": []}
     if len(files) == 1:  # the save panel already asked before replacing a file
@@ -243,9 +243,9 @@ async def save_job(job_id: str, index: int | None = None):
     else:  # several results: into the chosen folder, never over an existing file
         targets = []
         for f in files:
-            t, n = Path(picked) / f"{config.APP_NAME}-{f.name}", 1
+            t, n = Path(picked) / f"{config.BRAND['short_name']}-{f.name}", 1
             while t.exists() or t in targets:
-                t, n = Path(picked) / f"{config.APP_NAME}-{f.stem}-{n}{f.suffix}", n + 1
+                t, n = Path(picked) / f"{config.BRAND['short_name']}-{f.stem}-{n}{f.suffix}", n + 1
             targets.append(t)
     for f, t in zip(files, targets):
         shutil.copy2(f, t)

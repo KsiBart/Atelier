@@ -30,13 +30,13 @@ def _serve(port: int) -> uvicorn.Server:
 
 
 def _brand_process():
-    """Show the app's own name (config.APP_NAME) and icon in the Dock and menu bar instead of 'Python'."""
+    """Show the app's own name (config.DISPLAY_NAME) and icon in the Dock and menu bar instead of 'Python'."""
     try:
         from AppKit import NSApplication, NSImage
         from Foundation import NSBundle
 
-        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = config.APP_NAME
-        icon = Path(__file__).parent / "ui/assets/icon.png"
+        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = config.DISPLAY_NAME
+        icon = Path(__file__).parent / "ui/brand/logo.png"
         if icon.exists():
             NSApplication.sharedApplication().setApplicationIconImage_(NSImage.alloc().initByReferencingFile_(str(icon)))
     except ImportError:
@@ -84,7 +84,7 @@ def main():
 
     server.save_dialog = save_dialog
     window = webview.create_window(
-        config.APP_NAME,
+        config.DISPLAY_NAME,
         f"http://127.0.0.1:{port}/",
         width=1440,
         height=920,

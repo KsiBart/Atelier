@@ -1,6 +1,6 @@
 // Router + the always-visible mini monitor in the sidebar.
 
-import { boot, jobsOf, screenOf, state, subscribe } from "./store.js";
+import { boot, brandName, jobsOf, screenOf, state, subscribe } from "./store.js";
 import { duration, h, pct, toast } from "./ui.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
@@ -83,7 +83,7 @@ function miniMonitor() {
   ].filter(Boolean)); // replaceChildren would print false as text
 }
 
-// A dot on Settings when a new Atelier release is out, on Models when a model has news.
+// A dot on Settings when a new release is out, on Models when a model has news.
 function badges() {
   const u = state.updates;
   const dot = (view, on, title) => {
@@ -91,7 +91,7 @@ function badges() {
     a.classList.toggle("has-news", !!on);
     a.title = on ? title : "";
   };
-  dot("settings", u?.app?.available, `Atelier ${u?.app?.latest?.version} is available`);
+  dot("settings", u?.app?.available, `${brandName()} ${u?.app?.latest?.version} is available`);
   dot("models", u && (Object.keys(u.models?.models || {}).length || u.models?.new?.length), "Model updates available");
 }
 

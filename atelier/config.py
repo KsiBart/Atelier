@@ -36,6 +36,10 @@ try:
     APP_NAME = app_name(APP_PKG)  # "atelier-uncensored" -> "Atelier-Uncensored"
 except (OSError, KeyError, tomllib.TOMLDecodeError):
     APP_PKG, APP_NAME = "atelier", "Atelier"
+# The brand (shown name, logo, repo) lives in one file, ui/brand/brand.json. APP_NAME above is the codename: it names
+# folders and stays put when the brand changes, so a rename never moves anyone's data.
+BRAND = json.loads((Path(__file__).parent / "ui/brand/brand.json").read_text())
+DISPLAY_NAME = BRAND["name"]
 APP_DIR = Path(os.environ["ATELIER_HOME"]).expanduser() if os.environ.get("ATELIER_HOME") else Path.home() / "Library/Application Support" / APP_NAME
 SETTINGS_FILE = APP_DIR / "settings.json"
 APP_DIR.mkdir(parents=True, exist_ok=True)  # app.py writes server.json here at start, before any setting is saved

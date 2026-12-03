@@ -1,5 +1,5 @@
-# dmgbuild settings for Atelier.dmg. Used by scripts/build_dmg.sh:
-#   uvx dmgbuild -s scripts/dmg/settings.py -D app=build/dmg-app/Atelier.app -D bg=scripts/dmg/background.tiff "Atelier" dist/Atelier.dmg
+# dmgbuild settings for the DMG. Used by scripts/build_dmg.sh:
+#   uvx dmgbuild -s scripts/dmg/settings.py -D app="build/dmg-app/<Name>.app" -D bg=scripts/dmg/background.tiff "<Name>" "dist/<Name>.dmg"
 # dmgbuild writes the Finder layout (.DS_Store) itself, so no Finder scripting or automation permission is needed.
 import os.path
 

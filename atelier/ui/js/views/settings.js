@@ -1,6 +1,6 @@
 // Settings screen. Each control saves on change; folder and port changes ask for a restart.
 
-import { api, state, subscribe } from "../store.js";
+import { api, brandName, state, subscribe } from "../store.js";
 import { h, toast } from "../ui.js";
 
 const LABELS = {
@@ -95,7 +95,7 @@ function updatesCard() {
   } }, "Check now");
   let status;
   if (!a) status = row("App updates", "Not checked yet.", check);
-  else if (a.updating) status = row("Updating…", "Downloading the new version and its packages. Atelier restarts when done.");
+  else if (a.updating) status = row("Updating…", `Downloading the new version and its packages. ${brandName()} restarts when done.`);
   else if (a.available) {
     const go = h("button", { class: "btn primary", disabled: !!a.blocked, onclick: async () => {
       go.disabled = true; go.textContent = "Updating…";
@@ -106,12 +106,12 @@ function updatesCard() {
       } catch (err) { toast(err.message, true); go.disabled = false; go.textContent = `Update to ${a.latest.version}`; }
     } }, `Update to ${a.latest.version}`);
     status = h("div", {},
-      row(h("span", {}, `Atelier ${a.latest.version} is available `, h("span", { class: "tag ok" }, "New")),
-        a.blocked || `You have ${a.current}. Update downloads it from GitHub and restarts Atelier.`, go),
+      row(h("span", {}, `${brandName()} ${a.latest.version} is available `, h("span", { class: "tag ok" }, "New")),
+        a.blocked || `You have ${a.current}. Update downloads it from GitHub and restarts ${brandName()}.`, go),
       a.latest.notes && h("pre", { class: "notes" }, a.latest.notes),
       h("a", { href: a.latest.url, target: "_blank" }, "Release page"));
   } else {
-    status = row("Atelier is up to date", a.error || `Version ${a.current}. Last checked ${when}.`, check);
+    status = row(`${brandName()} is up to date`, a.error || `Version ${a.current}. Last checked ${when}.`, check);
   }
   return h("div", { class: "card" }, h("h3", {}, "Updates"),
     status,
@@ -130,7 +130,7 @@ function networkCard() {
     save({ access_key: btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "") });
   };
   return h("div", { class: "card" }, h("h3", {}, "Network"),
-    row("Share on local network", "Lets the Atelier iPhone app on your Wi-Fi generate, watch and manage results. Settings stay on this Mac. Applies after a restart.", toggle("share_on_network")),
+    row("Share on local network", `Lets the ${brandName()} iPhone app on your Wi-Fi generate, watch and manage results. Settings stay on this Mac. Applies after a restart.`, toggle("share_on_network")),
     s.network?.sharing && s.network.url && row("Address", "The iPhone app finds this Mac on its own; type this only if it does not.", h("code", {}, s.network.url)),
     h("div", { class: "setting path" },
       h("div", {}, h("div", { class: "name" }, "Access key"), h("div", { class: "hint" }, "Optional. When set, other devices must enter it. This Mac and agents on it never need it.")),
@@ -147,7 +147,7 @@ export function settingsView() {
     root.replaceChildren(h("div", { class: "settings" },
       h("div", { class: "page-head" }, h("h1", {}, "Settings")),
       p.warning && h("div", { class: "banner" }, p.warning),
-      s.restart_needed && h("div", { class: "banner" }, h("span", {}, "Restart Atelier to apply the new folders, port or network sharing. Move existing files between folders in Finder first if you want to keep them."),
+      s.restart_needed && h("div", { class: "banner" }, h("span", {}, `Restart ${brandName()} to apply the new folders, port or network sharing. Move existing files between folders in Finder first if you want to keep them.`),
         h("button", { class: "btn", onclick: () => api.restart().then(() => setTimeout(() => location.reload(), 2500)).catch((e) => toast(e.message, true)) }, "Restart now")),
 
       h("div", { class: "card" }, h("h3", {}, "Storage"),
@@ -181,7 +181,7 @@ export function settingsView() {
         row("Monitor layout", null, segmented("monitor_layout")),
         row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as atelier/prompts.json.",
           h("button", { class: "btn", onclick: () => api.open("prompts") }, "Show file")),
-        row("Port", "0 picks the first free port from 7860, so each copy of Atelier keeps its own.", (() => {
+        row("Port", "0 picks the first free port from 7860, so each copy of the app keeps its own.", (() => {
           const el = h("input", { type: "number", min: 0, max: 65535, value: s.values.port });
           el.onchange = () => save({ port: Number(el.value) });
           return el;
@@ -192,8 +192,8 @@ export function settingsView() {
       updatesCard(),
 
       h("div", { class: "card" }, h("h3", {}, "About"),
-        row(`Atelier ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings), h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs"),
-          h("a", { class: "btn", href: "https://github.com/KsiBart/Atelier", target: "_blank" }, "GitHub")))));
+        row(`${brandName()} ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings), h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs"),
+          h("a", { class: "btn", href: `https://github.com/${state.brand.repo}`, target: "_blank" }, "GitHub")))));
   };
   const off = subscribe((w) => (w === "settings" || w === "updates") && render());
   render();
