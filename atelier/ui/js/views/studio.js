@@ -1,0 +1,93 @@
+// The shared two-column layout: a controls column (built by each view) and a canvas showing the
+// selected result, the progress of the running job, and a strip of this kind's recent results.
+
+import { api, jobsOf, state, subscribe } from "../store.js";
+import { duration, h, lightbox, media, pct, toast } from "../ui.js";
+
+const EMPTY = {
+  image: ["Describe an image", "Write a prompt on the left and press Generate. Everything runs on this Mac."],
+  video: ["Make a short video", "Write a scene, or add a start image to animate it. Videos include sound."],
+  faceswap: ["Swap a face", "Add a source face and a target image or video. FaceFusion does the rest."],
+};
+
+export function studio(kind, controls, { onReuse } = {}) {
+  let selected = jobsOf(kind).find((j) => j.state === "done")?.id;
+  const stage = h("div", { class: "stage" });
+  const strip = h("div", { class: "strip" });
+
+  const render = () => {
+    const jobs = jobsOf(kind);
+    const sel = state.jobs.get(selected) || jobs.find((j) => j.state === "done");
+    const running = jobs.find((j) => j.state === "running" || j.state === "queued");
+    stage.replaceChildren();
+    if (sel?.outputs?.length) {
+      const m = media(sel.outputs[0], { controls: true, autoplay: true });
+      m.classList.add("result");
+      m.ondblclick = () => lightbox(sel, { onReuse });
+      stage.append(m);
+    } else {
+      const [title, text] = EMPTY[kind];
+      stage.append(h("div", { class: "empty" }, h("img", { src: "assets/icon.svg" }), h("h2", {}, title), h("p", {}, text)));
+    }
+    if (running) stage.append(progressCard(running));
+    strip.replaceChildren(
+      ...jobs.slice(0, 40).map((j) =>
+        j.state === "done" && j.outputs[0]
+          ? h("div", { class: `thumb${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "", onclick: () => ((selected = j.id), render()), ondblclick: () => lightbox(j, { onReuse }) }, media(j.outputs[0]))
+          : j.state === "running" || j.state === "queued"
+            ? h("div", { class: "thumb pending" }, j.state === "queued" ? "Queued" : pct(j.progress))
+            : null,
+      ),
+    );
+  };
+
+  const off = subscribe((what) => {
+    if (what?.finished?.kind === kind) {
+      const j = what.finished;
+      if (j.state === "done") selected = j.id;
+      else if (j.state === "error") toast(j.error, true);
+    }
+    if (what === "jobs" || what?.finished) render();
+  });
+  render();
+  const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, strip));
+  root.cleanup = off;
+  return root;
+}
+
+function progressCard(job) {
+  return h("div", { class: "progress-card" },
+    h("div", { class: "top" },
+      h("strong", {}, job.state === "queued" ? "Waiting in queue" : job.stage || "Starting"),
+      h("span", { style: "color:var(--muted)" }, job.state === "running" ? `${pct(job.progress)} · ${duration(job)}` : ""),
+      h("button", { class: "btn", onclick: () => api.cancel(job.id) }, "Cancel")),
+    h("div", { class: "bar" }, h("i", { style: `width:${pct(job.progress)}` })));
+}
+
+// Model picker shared by the views. Shows only installed models and points to the Models screen otherwise.
+export function modelPicker(kind, form) {
+  const installed = state.models.filter((m) => m.kind === kind && m.status.state === "installed");
+  if (!installed.length)
+    return h("div", { class: "card" }, h("p", {}, "No model installed for this yet."), h("a", { class: "btn", href: "#models" }, "Open Models"));
+  if (!installed.some((m) => m.id === form.model)) form.model = installed[0].id;
+  if (installed.length === 1) return null;
+  const chips = installed.map((m) =>
+    h("button", { class: `chip${m.id === form.model ? " on" : ""}`, onclick: (e) => {
+      form.model = m.id;
+      Object.assign(form, m.defaults);
+      chips.forEach((c) => c.classList.toggle("on", c === e.currentTarget));
+      form.onModel?.();
+    } }, m.name));
+  return h("div", { class: "field" }, h("label", {}, "Model"), h("div", { class: "chips" }, chips));
+}
+
+export async function generate(kind, form, params, button) {
+  button.disabled = true;
+  try {
+    await api.submit(kind, form.model, params);
+  } catch (e) {
+    toast(e.message, true);
+  } finally {
+    setTimeout(() => (button.disabled = false), 400);
+  }
+}

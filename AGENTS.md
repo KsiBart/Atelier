@@ -1,0 +1,38 @@
+# AGENTS.md
+
+Guide for AI coding agents (and humans in a hurry) working on Atelier.
+
+## What this is
+
+A local macOS app for Apple Silicon: image generation, video generation and face swap with open models. Python backend (FastAPI + one job queue), a no-build HTML/JS UI in a pywebview window. No cloud, no accounts, no telemetry.
+
+Read `docs/ARCHITECTURE.md` first: it maps every file and folder, in the repo and in the data folder.
+
+## Run
+
+```bash
+uv sync                                  # Python 3.13 env in .venv
+uv run atelier                           # the app (native window)
+uv run python -m atelier.app --server    # server only, UI at http://127.0.0.1:7860
+uv run pytest                            # tests, no models needed
+./scripts/build_app.sh                   # dist/Atelier.app
+```
+
+Data (models, outputs) goes to `$ATELIER_HOME`, else `/Volumes/AI/Atelier`, else `~/Library/Application Support/Atelier`. Set `ATELIER_HOME=/tmp/atelier-dev` to work against an empty folder.
+
+## Rules
+
+- **Keep layers apart.** UI → `server.py` (HTTP) → `jobs.py` → `engines/*`. Engines never import the server; the UI never assumes an engine.
+- **One engine per file**, loaded lazily through `engines.ENGINES`. A heavy import (torch, mlx) belongs inside the engine module, never at the top of `server.py`, `jobs.py` or `models.py`.
+- **Models are data.** New models are `Model(...)` entries in `atelier/models.py`, not new code paths, unless they need a new engine.
+- **Report progress** through the `progress(fraction, stage)` callback and let `Cancelled` propagate. Kill subprocesses on any exception (see `engines/facefusion.py`).
+- **Outputs only through `engines.output_path()`**, inputs only from `config.UPLOADS`. Never accept a path from the client.
+- **Bind to 127.0.0.1 only.** Do not add network-facing options.
+- **No build step for the UI.** Plain ES modules, `h()` from `ui.js`. Colours and spacing come from the CSS variables at the top of `style.css`.
+- **Do not weaken FaceFusion's content filter** or add features meant to make non-consensual images of real people.
+- **No new dependency** for something a few lines can do. Pin engine libraries (`mflux`, `diffusers`) exactly: their APIs move fast.
+- Update `docs/ARCHITECTURE.md` when you add or move a file.
+
+## Tests
+
+`tests/` uses a fake engine and a temporary `ATELIER_HOME`, so it runs in seconds without models. Add a test for any new route or queue behaviour. Engines are checked by hand: generate once with each model you touched and say so in the PR.

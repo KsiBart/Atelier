@@ -1,0 +1,75 @@
+// App state + the server connection. Views read `state` and re-render on `subscribe`.
+
+export const state = { models: [], jobs: new Map(), system: null, history: [] };
+const listeners = new Set();
+
+export const subscribe = (fn) => (listeners.add(fn), () => listeners.delete(fn));
+const emit = (what) => listeners.forEach((fn) => fn(what));
+
+async function call(method, path, body, raw = false) {
+  const res = await fetch(path, {
+    method,
+    headers: raw ? {} : { "Content-Type": "application/json" },
+    body: raw ? body : body && JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j) => j.detail).catch(() => res.statusText);
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+export const api = {
+  models: async () => { state.models = await call("GET", "/api/models"); emit("models"); },
+  install: (id) => call("POST", `/api/models/${id}/install`).then(() => api.models()),
+  jobs: async () => {
+    for (const j of await call("GET", "/api/jobs")) state.jobs.set(j.id, j);
+    emit("jobs");
+  },
+  submit: (kind, model, params) => call("POST", "/api/jobs", { kind, model, params }),
+  cancel: (id) => call("POST", `/api/jobs/${id}/cancel`),
+  remove: async (id) => { await call("DELETE", `/api/jobs/${id}`); state.jobs.delete(id); emit("jobs"); },
+  reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
+  upload: (file) => call("PUT", `/api/uploads/${encodeURIComponent(file.name)}`, file, true),
+  settings: () => call("GET", "/api/settings"),
+  saveSettings: (s) => call("PUT", "/api/settings", s),
+};
+
+export const jobsOf = (kind) =>
+  [...state.jobs.values()].filter((j) => !kind || j.kind === kind).sort((a, b) => b.created - a.created);
+export const activeJob = () => [...state.jobs.values()].find((j) => j.state === "running");
+export const queued = () => [...state.jobs.values()].filter((j) => j.state === "queued");
+export const modelsOf = (kind) => state.models.filter((m) => m.kind === kind);
+
+function connect() {
+  const ws = new WebSocket(`ws://${location.host}/api/events`);
+  ws.onmessage = (e) => {
+    const msg = JSON.parse(e.data);
+    if (msg.type === "job") {
+      const before = state.jobs.get(msg.job.id);
+      state.jobs.set(msg.job.id, msg.job);
+      emit("jobs");
+      if (before?.state === "running" && msg.job.state !== "running") emit({ finished: msg.job });
+    } else if (msg.type === "history") {
+      state.history = msg.items;
+      state.system = msg.items.at(-1) || null;
+      emit("system");
+    } else if (msg.type === "system") {
+      state.system = msg;
+      state.history.push(msg);
+      if (state.history.length > 180) state.history.shift();
+      emit("system");
+    }
+  };
+  ws.onclose = () => setTimeout(connect, 1000);
+}
+
+// Model downloads report progress through /api/models; poll while one is running.
+setInterval(() => {
+  if (state.models.some((m) => m.status.state === "downloading")) api.models();
+}, 1500);
+
+export async function boot() {
+  await Promise.all([api.models(), api.jobs()]);
+  connect();
+}

@@ -1,0 +1,71 @@
+"""Entry point: starts the local server on a free loopback port and opens the native window (WebKit via pywebview).
+
+`atelier` opens the app. `atelier --server` runs only the server on port 7860 (for UI work in a browser).
+"""
+
+import socket
+import sys
+import threading
+import time
+import urllib.request
+from pathlib import Path
+
+import uvicorn
+
+from . import config  # noqa: F401  (sets HF_HUB_CACHE before any engine imports)
+
+
+def _free_port() -> int:
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def _serve(port: int) -> uvicorn.Server:
+    server = uvicorn.Server(uvicorn.Config("atelier.server:app", host="127.0.0.1", port=port, log_level="warning"))
+    threading.Thread(target=server.run, daemon=True, name="server").start()
+    for _ in range(200):  # up to 10 s
+        try:
+            urllib.request.urlopen(f"http://127.0.0.1:{port}/api/settings", timeout=0.2)
+            return server
+        except OSError:
+            time.sleep(0.05)
+    raise RuntimeError("server did not start")
+
+
+def _brand_process():
+    """Show 'Atelier' and its icon in the Dock and menu bar instead of 'Python' (the process is the venv's python)."""
+    try:
+        from AppKit import NSApplication, NSImage
+        from Foundation import NSBundle
+
+        NSBundle.mainBundle().infoDictionary()["CFBundleName"] = "Atelier"
+        icon = Path(__file__).parent / "ui/assets/icon.png"
+        if icon.exists():
+            NSApplication.sharedApplication().setApplicationIconImage_(NSImage.alloc().initByReferencingFile_(str(icon)))
+    except ImportError:
+        pass
+
+
+def main():
+    if "--server" in sys.argv:
+        uvicorn.run("atelier.server:app", host="127.0.0.1", port=7860)
+        return
+    import webview
+
+    _brand_process()
+    port = _free_port()
+    _serve(port)
+    webview.create_window(
+        "Atelier",
+        f"http://127.0.0.1:{port}/",
+        width=1440,
+        height=920,
+        min_size=(1024, 680),
+        background_color="#0c0c0f",
+    )
+    webview.start()
+
+
+if __name__ == "__main__":
+    main()

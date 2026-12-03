@@ -1,0 +1,134 @@
+"""The job queue. One worker runs one job at a time: the GPU and unified memory are shared, so jobs never overlap.
+
+A job is a dict-like record: id, kind, model, params, state, progress, outputs, error, timings.
+Every change is published to subscribers (the UI's websocket) and finished jobs are appended to jobs.jsonl.
+"""
+
+import json
+import threading
+import time
+import traceback
+import uuid
+from dataclasses import asdict, dataclass, field
+
+from . import config, engines
+from .models import BY_ID
+
+
+class Cancelled(Exception):
+    pass
+
+
+@dataclass
+class Job:
+    kind: str
+    model: str
+    params: dict
+    id: str = field(default_factory=lambda: uuid.uuid4().hex[:12])
+    state: str = "queued"  # queued | running | done | error | cancelled
+    progress: float = 0.0
+    stage: str = ""
+    outputs: list[str] = field(default_factory=list)  # paths relative to config.OUTPUTS
+    error: str | None = None
+    created: float = field(default_factory=time.time)
+    started: float | None = None
+    finished: float | None = None
+    cancel_requested: bool = False
+
+
+class Queue:
+    def __init__(self):
+        self.jobs: dict[str, Job] = {}
+        self._pending: list[str] = []
+        self._cv = threading.Condition()
+        self._listeners: list = []
+        self._load_history()
+        threading.Thread(target=self._worker, daemon=True, name="job-worker").start()
+
+    # --- public ---------------------------------------------------------------------------------------
+    def submit(self, kind: str, model: str, params: dict) -> Job:
+        if model not in BY_ID or BY_ID[model].kind != kind:
+            raise ValueError(f"unknown {kind} model: {model}")
+        job = Job(kind=kind, model=model, params=params)
+        with self._cv:
+            self.jobs[job.id] = job
+            self._pending.append(job.id)
+            self._cv.notify()
+        self._publish(job)
+        return job
+
+    def cancel(self, job_id: str) -> None:
+        job = self.jobs.get(job_id)
+        if not job:
+            return
+        with self._cv:
+            if job.id in self._pending:
+                self._pending.remove(job.id)
+                job.state = "cancelled"
+                self._finish(job)
+            else:
+                job.cancel_requested = True
+
+    def delete(self, job_id: str) -> None:
+        job = self.jobs.pop(job_id, None)
+        if job:
+            for rel in job.outputs:
+                (config.OUTPUTS / rel).unlink(missing_ok=True)
+            self._rewrite_history()
+
+    def listen(self, fn) -> None:
+        self._listeners.append(fn)
+
+    def unlisten(self, fn) -> None:
+        self._listeners.remove(fn)
+
+    # --- worker ---------------------------------------------------------------------------------------
+    def _worker(self):
+        while True:
+            with self._cv:
+                while not self._pending:
+                    self._cv.wait()
+                job = self.jobs[self._pending.pop(0)]
+            job.state, job.started = "running", time.time()
+            self._publish(job)
+            try:
+                engine = engines.get(BY_ID[job.model].engine)
+                outputs = engine.run(job, BY_ID[job.model], lambda frac, stage="": self._progress(job, frac, stage))
+                job.outputs = [str(p.relative_to(config.OUTPUTS)) for p in outputs]
+                job.state, job.progress = "done", 1.0
+            except Cancelled:
+                job.state = "cancelled"
+            except Exception as e:
+                job.state, job.error = "error", f"{type(e).__name__}: {e}"
+                (config.LOGS / f"job-{job.id}.log").write_text(traceback.format_exc())
+            self._finish(job)
+
+    def _progress(self, job: Job, frac: float, stage: str):
+        if job.cancel_requested:
+            raise Cancelled()
+        job.progress, job.stage = max(0.0, min(1.0, frac)), stage or job.stage
+        self._publish(job)
+
+    def _finish(self, job: Job):
+        job.finished = time.time()
+        with open(config.JOBS_FILE, "a") as f:
+            f.write(json.dumps(asdict(job)) + "\n")
+        self._publish(job)
+
+    def _publish(self, job: Job):
+        for fn in list(self._listeners):
+            fn(asdict(job))
+
+    # --- history --------------------------------------------------------------------------------------
+    def _load_history(self):
+        if not config.JOBS_FILE.exists():
+            return
+        for line in config.JOBS_FILE.read_text().splitlines():
+            try:
+                job = Job(**json.loads(line))
+            except (ValueError, TypeError):
+                continue
+            self.jobs[job.id] = job
+
+    def _rewrite_history(self):
+        config.JOBS_FILE.write_text("".join(json.dumps(asdict(j)) + "\n" for j in self.jobs.values() if j.finished))
