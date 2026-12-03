@@ -183,7 +183,7 @@ struct NotConnectedHint: View {
     @Environment(AppState.self) private var app
     var body: some View {
         Button { app.screen = .servers } label: {
-            Label("Not connected. Choose your Mac or This iPhone under Servers.", systemImage: "exclamationmark.circle")
+            Label("Not connected: choose your Mac, or This iPhone, under Servers.", systemImage: "exclamationmark.circle")
                 .font(.footnote.weight(.semibold)).foregroundStyle(Theme.accent)
         }
         .buttonStyle(.plain)
@@ -217,7 +217,10 @@ struct ImageScreen: View {
         let size = ImageForm.shapes.first { $0.0 == app.image.shape } ?? ImageForm.shapes[0]
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                PageHeader(title: "Image", subtitle: models.first { $0.id == app.image.model }?.description ?? "Text to image")
+                VStack(alignment: .leading, spacing: 12) {
+                    PageHeader(title: "Image", subtitle: models.first { $0.id == app.image.model }?.description ?? "Text to image")
+                    GenerateOnMenu()
+                }
                 if models.count > 1 {
                     VStack(alignment: .leading, spacing: 8) {
                         FieldLabel(title: "Model")
@@ -300,7 +303,10 @@ struct VideoScreen: View {
         let size = VideoForm.shapes.first { $0.0 == app.video.shape } ?? VideoForm.shapes[0]
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                PageHeader(title: "Video", subtitle: "Realistic short clips with sound, from text or a start image.")
+                VStack(alignment: .leading, spacing: 12) {
+                    PageHeader(title: "Video", subtitle: "Realistic short clips with sound, from text or a start image.")
+                    GenerateOnMenu()
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     PromptLabel(examples: api.examples?.video ?? []) { app.useVideo($0) }
                     WellField(placeholder: "Describe the scene, the motion and the camera. Mention sounds and speech too.", text: $app.video.prompt, lines: 4...12).focused($typing)

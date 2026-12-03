@@ -130,9 +130,6 @@ struct AtelierRemoteApp: App {
     var body: some Scene {
         WindowGroup {
             RootView().environment(api).environment(app).environment(model).environment(gallery)
-                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didReceiveMemoryWarningNotification)) { _ in
-                    Task { await KleinEngine.shared.unload() } // the model is loaded again on the next run
-                }
         }
     }
 }

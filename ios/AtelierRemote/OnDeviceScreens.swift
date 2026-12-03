@@ -22,8 +22,72 @@ struct EngineBadge: View {
     }
 }
 
-/// Under Servers: download the model, then pick this iPhone as the place to generate.
-struct OnThisIPhoneSection: View {
+/// Where images are made: this iPhone or the connected Mac. First on the Servers screen, so the choice is never hidden.
+struct GenerateOnSection: View {
+    @Environment(Atelier.self) private var api
+    @Environment(KleinModel.self) private var model
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        Section {
+            choice(title: api.macName ?? "Your Mac",
+                   detail: api.server.map { "Every model, video, full size · \($0.url)" } ?? "Not connected yet: choose one below",
+                   icon: "desktopcomputer", on: !app.onDevice && api.server != nil, enabled: api.server != nil) { app.onDevice = false }
+            choice(title: "This iPhone",
+                   detail: !DeviceMemory.canGenerate ? "Not available: this iPhone has too little memory for \(KleinModel.name)"
+                       : model.isReady ? "\(KleinModel.name), images about 512 px, no Mac needed" : "Download the model below first (\(KleinModel.sizeText))",
+                   icon: "iphone", on: app.onDevice, enabled: model.isReady && DeviceMemory.canGenerate) { app.onDevice = true }
+        } header: {
+            FieldLabel(title: "Generate on")
+        }
+        .listRowBackground(Theme.panel)
+    }
+
+    private func choice(title: String, detail: String, icon: String, on: Bool, enabled: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: icon).font(.title3).foregroundStyle(on ? Theme.accent : Theme.muted).frame(width: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).foregroundStyle(enabled ? Theme.text : Theme.muted)
+                    Text(detail).font(.caption).foregroundStyle(Theme.muted)
+                }
+                Spacer()
+                Image(systemName: on ? "checkmark.circle.fill" : "circle").font(.title3).foregroundStyle(on ? Theme.accent : Theme.border)
+            }
+        }
+        .disabled(!enabled)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// At the top of Image and Video: where this will be generated, switchable in one tap.
+struct GenerateOnMenu: View {
+    @Environment(Atelier.self) private var api
+    @Environment(KleinModel.self) private var model
+    @Environment(AppState.self) private var app
+
+    var body: some View {
+        Menu {
+            if api.server != nil {
+                Button { app.onDevice = false } label: { Label(api.macName ?? "Mac", systemImage: app.onDevice ? "desktopcomputer" : "checkmark") }
+            }
+            if model.isReady && DeviceMemory.canGenerate {
+                Button { app.onDevice = true } label: { Label("This iPhone", systemImage: app.onDevice ? "checkmark" : "iphone") }
+            }
+            Button("Other Mac or model download…", systemImage: "ellipsis.circle") { app.screen = .servers }
+        } label: {
+            Label(app.onDevice ? "On this iPhone" : api.server == nil ? "Not connected" : "On \(api.macName ?? "Mac")",
+                  systemImage: app.onDevice ? "iphone" : "desktopcomputer")
+                .font(.subheadline.weight(.semibold)).padding(.horizontal, 12).padding(.vertical, 7)
+                .foregroundStyle(api.server == nil && !app.onDevice ? Theme.err : Theme.text)
+                .background(Theme.panel2, in: .capsule).overlay(Capsule().stroke(Theme.border))
+        }
+        .accessibilityLabel("Generate on")
+    }
+}
+
+/// Under Servers: the on-device model: download (size first, Wi-Fi only by default), progress, delete, memory.
+struct ModelSection: View {
     @Environment(Atelier.self) private var api
     @Environment(KleinModel.self) private var model
     @Environment(AppState.self) private var app
@@ -34,51 +98,45 @@ struct OnThisIPhoneSection: View {
         Section {
             switch model.state {
             case .ready:
-                Button { app.onDevice = true } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("This iPhone").foregroundStyle(Theme.text)
-                            Text("\(KleinModel.name) · works without the Mac").font(.caption).foregroundStyle(Theme.muted)
-                        }
-                        Spacer()
-                        if app.onDevice { Image(systemName: "checkmark").foregroundStyle(Theme.accent) }
-                    }
-                }
-                Button("Delete model (frees \(size))", role: .destructive) { confirmDelete = true }
+                LabeledContent(KleinModel.name, value: "Downloaded · \(KleinModel.sizeText)")
+                Button("Delete model (frees \(KleinModel.sizeText))", role: .destructive) { confirmDelete = true }
                     .foregroundStyle(Theme.err)
             case .downloading(let done):
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Downloading \(KleinModel.name)…").foregroundStyle(Theme.text)
                     GradientBar(value: done)
-                    Text("\(Int(done * 100))% of \(size). Keep Atelier open; the screen stays on until it finishes. If it stops, tap Download again: finished files are kept.").font(.caption).foregroundStyle(Theme.muted)
+                    Text("\(Int(done * 100))% of \(KleinModel.sizeText). Keep Atelier open; the screen stays on until it finishes. If it stops, tap Download again: finished files are kept.").font(.caption).foregroundStyle(Theme.muted)
                 }
                 Button("Stop download", role: .destructive) { model.cancelDownload() }.foregroundStyle(Theme.err)
             case .absent, .failed:
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Generate images without the Mac").foregroundStyle(Theme.text)
-                    Text("Downloads \(KleinModel.name) (\(size)) to this iPhone. Images only, about 512 px; video still needs the Mac.")
-                        .font(.caption).foregroundStyle(Theme.muted)
+                if DeviceMemory.canGenerate {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Generate images without the Mac").foregroundStyle(Theme.text)
+                        Text("Downloads \(KleinModel.name) (\(KleinModel.sizeText)) to this iPhone. Images only, about 512 px; video still needs the Mac.")
+                            .font(.caption).foregroundStyle(Theme.muted)
+                    }
+                    Toggle("Wi-Fi only", isOn: $model.wifiOnly).tint(Theme.accent)
+                    Button("Download \(KleinModel.sizeText)") {
+                        model.onReady = { [app, api] in if api.server == nil { app.onDevice = true } }
+                        model.download()
+                    }
+                    if case .failed(let message) = model.state { Text(message).font(.footnote).foregroundStyle(Theme.err) }
+                } else {
+                    Text("This iPhone has too little memory to generate on its own: iOS allows Atelier \(DeviceMemory.gb(DeviceMemory.available)), \(KleinModel.name) needs about \(DeviceMemory.gb(KleinPipeline.need.values.max()! + 300_000_000)). Use your Mac instead.")
+                        .font(.footnote).foregroundStyle(Theme.muted)
                 }
-                Toggle("Wi-Fi only", isOn: $model.wifiOnly).tint(Theme.accent)
-                Button("Download \(size)") {
-                    model.onReady = { [app, api] in if api.server == nil { app.onDevice = true } }
-                    model.download()
-                }
-                if case .failed(let message) = model.state { Text(message).font(.footnote).foregroundStyle(Theme.err) }
             }
             Text("Memory: \(DeviceMemory.summary)").font(.caption).foregroundStyle(Theme.muted)
         } header: {
-            FieldLabel(title: "On this iPhone")
+            FieldLabel(title: "Model on this iPhone")
         }
         .listRowBackground(Theme.panel)
         .confirmationDialog("Delete \(KleinModel.name) from this iPhone?", isPresented: $confirmDelete, titleVisibility: .visible) {
-            Button("Delete model (\(size))", role: .destructive) { app.onDevice = false; model.delete() }
+            Button("Delete model (\(KleinModel.sizeText))", role: .destructive) { app.onDevice = false; model.delete() }
         } message: {
             Text("Images you made here stay. You can download the model again later.")
         }
     }
-
-    private var size: String { ByteCountFormatter.string(fromByteCount: KleinModel.size, countStyle: .file) }
 }
 
 /// The Image screen when this iPhone generates.
@@ -93,7 +151,10 @@ struct LocalImageScreen: View {
         let size = LocalForm.shapes.first { $0.0 == app.local.shape } ?? LocalForm.shapes[0]
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                PageHeader(title: "Image", subtitle: "On this iPhone · \(KleinModel.name). No Mac needed.")
+                VStack(alignment: .leading, spacing: 12) {
+                    PageHeader(title: "Image", subtitle: "\(KleinModel.name) on this iPhone. No Mac needed.")
+                    GenerateOnMenu()
+                }
                 VStack(alignment: .leading, spacing: 8) {
                     PromptLabel(examples: Examples.bundled?.image ?? []) { app.useImage($0) }
                     WellField(placeholder: "A cinematic portrait of…", text: $app.image.prompt, lines: 4...12).focused($typing)

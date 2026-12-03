@@ -50,6 +50,7 @@ final class KleinModel {
         ("vae/0.safetensors", 165_107_888), ("vae/model.safetensors.index.json", 17_547),
     ]
     static let size = files.reduce(0) { $0 + $1.size }
+    static let sizeText = ByteCountFormatter.string(fromByteCount: size, countStyle: .file)
 
     private(set) var state: State = .absent
     var wifiOnly = UserDefaults.standard.object(forKey: "model.wifiOnly") as? Bool ?? true {
@@ -188,31 +189,41 @@ final class LocalGallery {
 
 // MARK: - The engine
 
-/// Runs klein on this phone, one image at a time, off the main thread. Keeps the model loaded between runs and lets go of it
-/// when iOS warns about memory.
+/// Runs KleinPipeline off the main thread, one run at a time. Nothing stays loaded between runs: each stage loads its
+/// part of the model and frees it, so a memory warning or a second run never meets half-freed weights.
 actor KleinEngine {
     static let shared = KleinEngine()
-    private var generator: KleinGenerator?
 
-    func unload() { generator = nil; MLX.Memory.clearCache() }
+    struct NotEnoughMemory: LocalizedError {
+        let stage: KleinPipeline.Stage, needed: UInt64, available: UInt64
+        var errorDescription: String? {
+            "Not enough memory for \(stage.rawValue): needs \(DeviceMemory.gb(needed)), iOS allows \(DeviceMemory.gb(available)) right now. Close other apps and try again."
+        }
+    }
 
-    /// Makes one image and returns its PNG. `onStep(step)` reports progress and may throw to stop.
-    func generate(prompt: String, width: Int, height: Int, seed: UInt64, steps: Int,
-                  onStep: @escaping @Sendable (Int) throws -> Void) throws -> Data {
-        MLX.Memory.cacheLimit = 0 // keeps the peak at the live arrays (the phone has no memory to spare for a buffer cache)
-        if generator == nil {
-            KleinLog.write("Atelier klein: loading model; \(DeviceMemory.summary)")
-            generator = try KleinGenerator(modelDirectory: KleinModel.directory)
-            KleinLog.write("Atelier klein: model loaded; \(DeviceMemory.summary)")
-        }
-        let output = try generator!.generate(KleinGenerationRequest(prompt: prompt, width: width, height: height, seed: seed, steps: steps)) { step, _ in
-            try onStep(step)
-        }
-        return try ImageOutput.encodePNG(pixels: output.pixels)
+    func generate(prompt: String, width: Int, height: Int, seeds: [UInt64], steps: Int,
+                  onStage: @escaping @Sendable (KleinPipeline.Stage) -> Void,
+                  onStep: @escaping @Sendable (Int, Int) throws -> Void,
+                  onImage: @escaping @Sendable (Int, Data) throws -> Void) throws {
+        try KleinPipeline.generate(model: KleinModel.directory, prompt: prompt, width: width, height: height, seeds: seeds, steps: steps,
+                                   check: { stage in
+                                       let available = DeviceMemory.available, needed = KleinPipeline.need[stage]!
+                                       KleinLog.write("Atelier klein: \(stage.rawValue); \(DeviceMemory.summary)")
+                                       // refuse instead of being killed by iOS (0 means unknown, as in the Simulator)
+                                       if available > 0 && available < needed { throw NotEnoughMemory(stage: stage, needed: needed, available: available) }
+                                       onStage(stage)
+                                   },
+                                   onStep: onStep, onImage: onImage)
     }
 }
 
-/// A run on this phone: images one after another, progress, stop.
+extension DeviceMemory {
+    /// Whether this iPhone can run klein at all: iOS must allow Atelier the largest stage plus room for the app itself.
+    /// (The Simulator reports 0: allowed, so the screens can be tried there.)
+    static var canGenerate: Bool { available == 0 || available > KleinPipeline.need.values.max()! + 300_000_000 }
+}
+
+/// A run on this phone: progress, results as they are decoded, stop (images whose steps finished are kept).
 @MainActor @Observable
 final class LocalRun {
     private(set) var running = false
@@ -222,8 +233,6 @@ final class LocalRun {
     private(set) var error: String?
     private var stop = OSAllocatedUnfairLock(initialState: false)
 
-    struct Stopped: Error {}
-
     func start(prompt: String, width: Int, height: Int, count: Int, steps: Int, seed: UInt64?, gallery: LocalGallery) {
         guard !running else { return }
         #if targetEnvironment(simulator)
@@ -231,34 +240,37 @@ final class LocalRun {
         error = "Generating on the iPhone needs a real iPhone: the Simulator's GPU cannot run the model."
         return
         #endif
-        running = true; error = nil; made = []; progress = 0; stage = "Loading \(KleinModel.name)"
+        running = true; error = nil; made = []; progress = 0; stage = "Reading the prompt"
         stop.withLock { $0 = false }
         let stop = stop
+        let seeds = (0..<count).map { n in seed.map { $0 + UInt64(n) } ?? UInt64.random(in: 0...UInt64(UInt32.max)) }
+        let started = Date()
         Task {
             defer { running = false; stage = "" }
-            for n in 0..<count {
-                let seed = seed.map { $0 + UInt64(n) } ?? UInt64.random(in: 0...UInt64(UInt32.max))
-                let started = Date()
-                do {
-                    let png = try await KleinEngine.shared.generate(prompt: prompt, width: width, height: height, seed: seed, steps: steps) { step in
-                        if stop.withLock({ $0 }) { throw Stopped() }
+            do {
+                try await KleinEngine.shared.generate(
+                    prompt: prompt, width: width, height: height, seeds: seeds, steps: steps,
+                    onStage: { stage in
+                        Task { @MainActor in self.stage = stage == .decoder ? "Finishing" : stage == .text ? "Reading the prompt" : "Generating" }
+                    },
+                    onStep: { n, step in
+                        if stop.withLock({ $0 }) { throw KleinPipeline.Stopped() }
                         Task { @MainActor in
                             self.stage = count > 1 ? "Image \(n + 1) of \(count) · step \(step)/\(steps)" : "Step \(step)/\(steps)"
-                            self.progress = (Double(n) + Double(step) / Double(steps)) / Double(count)
+                            self.progress = (Double(n) + Double(step) / Double(steps)) / Double(count) * 0.95 // decoding is the last 5 %
                         }
-                    }
-                    let result = LocalResult(id: UUID().uuidString, prompt: prompt, width: width, height: height, seed: seed, steps: steps,
-                                             created: Date().timeIntervalSince1970, seconds: Int(Date().timeIntervalSince(started)))
-                    try gallery.add(result, png: png)
-                    made.append(result)
-                    KleinLog.write("Atelier klein: \(width)×\(height), \(steps) steps in \(result.seconds) s; \(DeviceMemory.summary)")
-                } catch is Stopped {
-                    return
-                } catch {
-                    self.error = "Could not generate on this iPhone: \(error)"
-                    KleinLog.write("Atelier klein error: \(error)")
-                    return
-                }
+                    },
+                    onImage: { n, png in
+                        let result = LocalResult(id: UUID().uuidString, prompt: prompt, width: width, height: height, seed: seeds[n], steps: steps,
+                                                 created: Date().timeIntervalSince1970, seconds: Int(Date().timeIntervalSince(started)))
+                        try DispatchQueue.main.sync { try MainActor.assumeIsolated { try gallery.add(result, png: png); self.made.append(result) } }
+                    })
+                KleinLog.write("Atelier klein: \(count)× \(width)×\(height), \(steps) steps in \(Int(Date().timeIntervalSince(started))) s; \(DeviceMemory.summary)")
+            } catch is KleinPipeline.Stopped {
+                KleinLog.write("Atelier klein: stopped, kept \(made.count)")
+            } catch {
+                self.error = (error as? LocalizedError)?.errorDescription ?? "Could not generate on this iPhone: \(error)"
+                KleinLog.write("Atelier klein error: \(error)")
             }
         }
     }

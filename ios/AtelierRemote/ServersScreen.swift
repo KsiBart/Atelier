@@ -81,7 +81,7 @@ struct ServersScreen: View {
     var body: some View {
         @Bindable var api = api
         List {
-            OnThisIPhoneSection()
+            GenerateOnSection()
             Section {
                 if discovery.found.isEmpty {
                     Label("Looking for Atelier on this Wi-Fi…", systemImage: "antenna.radiowaves.left.and.right")
@@ -106,7 +106,7 @@ struct ServersScreen: View {
                     .disabled(found.url == nil || busy)
                 }
             } header: {
-                FieldLabel(title: "On this Wi-Fi")
+                FieldLabel(title: "Macs on this Wi-Fi")
             }
             .listRowBackground(Theme.panel)
 
@@ -121,6 +121,8 @@ struct ServersScreen: View {
                 FieldLabel(title: "Type an address")
             }
             .listRowBackground(Theme.panel)
+
+            ModelSection()
 
             if let server = api.server {
                 Section {

@@ -139,6 +139,8 @@ final class Atelier {
     var jobs: [Job] = []
     /// The Mac's example prompts (GET /api/prompts), loaded once per connection; nil until then or on an older Mac.
     var examples: Examples?
+    /// "Mac-Studio" for the chosen server ("Atelier on Mac-Studio" as Bonjour names it, or the host of a typed address).
+    var macName: String? { server.map { $0.name.replacingOccurrences(of: "Atelier on ", with: "") } }
 
     init() {
         if let data = UserDefaults.standard.data(forKey: "server"), let saved = try? JSONDecoder().decode(Server.self, from: data) {
