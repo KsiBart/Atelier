@@ -11,6 +11,7 @@ the user presses Update.
 
 import importlib.metadata
 import json
+import os
 import shutil
 import subprocess
 import threading
@@ -113,8 +114,33 @@ def _uv() -> str:
     raise RuntimeError("uv not found. Install it from https://docs.astral.sh/uv/ and try again.")
 
 
+def _installed_launcher() -> bool:
+    """Is there an app in /Applications whose launcher runs this checkout? (Found by content: works for any app name.)"""
+    for exe in Path("/Applications").glob("*.app/Contents/MacOS/*"):
+        try:
+            if exe.stat().st_size < 4096 and f'cd "{ROOT}"' in exe.read_text(errors="ignore"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def _rebuild() -> None:
+    """Rebuild the launcher app so a new icon or name arrives with the update. The code is already updated, so a
+    failure here is logged, not raised: the app still runs."""
+    script = ROOT / "scripts/build_app.sh"
+    if not script.exists():
+        return
+    args = [str(script), "--install"] if _installed_launcher() else [str(script)]
+    env = os.environ | {"PATH": f"{Path(_uv()).parent}:{os.environ.get('PATH', '/usr/bin:/bin')}"}
+    r = subprocess.run(args, cwd=ROOT, capture_output=True, text=True, timeout=300, env=env)
+    if r.returncode:
+        (config.LOGS / "update.log").write_text(r.stdout + r.stderr)
+
+
 def apply() -> None:
-    """Fast-forward to the latest release and sync dependencies. Raises with a readable message on any problem."""
+    """Fast-forward to the latest release, sync dependencies and rebuild the app. Raises with a readable message on
+    any problem."""
     st = check(force=True)
     if not st["available"]:
         raise RuntimeError("Already up to date.")
@@ -132,6 +158,7 @@ def apply() -> None:
         if r.returncode:
             (config.LOGS / "update.log").write_text(r.stdout + r.stderr)
             raise RuntimeError(f"Updating Python packages failed. See {config.LOGS / 'update.log'}")
+        _rebuild()
     finally:
         with _lock:
             _state["updating"] = False

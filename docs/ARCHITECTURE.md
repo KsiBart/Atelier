@@ -42,7 +42,8 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 | `atelier/ui/js/ui.js` | DOM helpers: `h()`, drop zones, sliders, lightbox, toast. |
 | `atelier/ui/js/views/*.js` | One file per screen. `studio.js` is the shared create layout. |
 | `atelier/ui/assets/` | App icon (SVG). |
-| `scripts/` | Build the macOS `.app`, render icons and marketing images. |
+| `Install Atelier.command` | Double-click installer: `uv sync`, build, copy to /Applications, open. |
+| `scripts/` | Build the macOS `.app`, render icons and marketing images. `build_icons.sh --from-png` skips the Chrome render. |
 | `marketing/` | Icon renders, banner, screenshots for the README and releases. |
 | `tests/` | API and queue tests that run without any model. |
 
@@ -128,7 +129,7 @@ A static page with no build step: `site/index.html`, `style.css`, `demo.js` and 
 
 ## Updates
 
-**The app.** `atelier/updates.py` asks GitHub for the latest release of `KsiBart/Atelier` on launch and every 6 hours (Settings → Updates; off with `check_updates`). A release is newer when its tag `vX.Y.Z` is above the version in `pyproject.toml`. **Update** runs `git fetch --tags`, `git merge --ff-only <tag>`, `uv sync --frozen`, then restarts. It refuses a checkout with local edits or commits the release lacks, so a developer's working copy is never overwritten.
+**The app.** `atelier/updates.py` asks GitHub for the latest release of `KsiBart/Atelier` on launch and every 6 hours (Settings → Updates; off with `check_updates`). A release is newer when its tag `vX.Y.Z` is above the version in `pyproject.toml`. **Update** runs `git fetch --tags`, `git merge --ff-only <tag>`, `uv sync --frozen`, rebuilds the launcher app (`scripts/build_app.sh`, with `--install` when an app in /Applications runs this checkout, so a new icon or name arrives too), then restarts. Each copy follows its own repository's releases (`REPO` in `updates.py`). It refuses a checkout with local edits or commits the release lacks, so a developer's working copy is never overwritten.
 
 **Models.** `models.check_updates()` runs every 12 hours (`check_model_updates`):
 * installed weights: the Hugging Face commit recorded in `<models>/<id>.installed` vs the repo's current commit; **Update** downloads the new commit and deletes the old revision's files;

@@ -72,12 +72,12 @@ All people in these screenshots are fictional and were generated with Atelier.
 ## Install
 
 ```bash
-git clone https://github.com/KsiBart/Atelier.git
-cd Atelier
-./scripts/build_app.sh --install     # sets up Python, builds Atelier.app, copies it to /Applications
+git clone https://github.com/KsiBart/Atelier.git ~/Atelier
 ```
 
-Open **Atelier** from Applications or Spotlight, go to **Models** and install what you want.
+Then double-click **`Install Atelier.command`** in that folder. It sets up Python, puts **Atelier** in Applications and opens it. Go to **Models** and install what you want.
+
+Updates install from inside the app: **Settings → Updates** shows each new release and installs it with one click (code, packages and the app itself), then restarts.
 
 LTX-2.5 is a gated model: accept its licence on [its Hugging Face page](https://huggingface.co/Lightricks/LTX-2.5-Diffusers), then sign in under **Settings → Hugging Face** with a read token.
 

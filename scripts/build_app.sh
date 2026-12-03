@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")/.."
 REPO=$PWD
 [[ -x .venv/bin/python ]] || uv sync
-[[ -f build/Atelier.icns ]] || scripts/build_icons.sh
+[[ -f build/Atelier.icns ]] || scripts/build_icons.sh --from-png
 APP=dist/Atelier.app
 rm -rf $APP && mkdir -p $APP/Contents/{MacOS,Resources}
 cp build/Atelier.icns $APP/Contents/Resources/Atelier.icns

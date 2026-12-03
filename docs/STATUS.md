@@ -8,7 +8,7 @@ Where Atelier stands, what is open, and what was learned the hard way. Read this
 uv sync                                   # Python 3.13 env in .venv (torch, mflux, diffusers, …)
 uv run atelier                            # the app in a native window
 uv run python -m atelier.app --server     # server only: UI at http://127.0.0.1:7860 (UI work in a browser)
-uv run pytest                             # 23 tests, no models needed, ~3 s
+uv run pytest                             # 24 tests, no models needed, ~3 s
 ./scripts/build_app.sh --install          # dist/Atelier.app → /Applications (a launcher that runs this checkout)
 ./scripts/build_icons.sh                  # atelier/ui/assets/icon.svg → marketing/icon-1024.png + build/Atelier.icns
 ./scripts/build_marketing.sh              # needs the --server running and Google Chrome: screenshots + banners
@@ -33,7 +33,6 @@ Data lives outside the repo: Settings → Storage, default `/Volumes/AI/Atelier`
 
 ## Open items
 
-- **No GitHub release yet.** The in-app updater has nothing to offer until one exists. Steps: ARCHITECTURE.md → Releasing.
 - **Homepage not deployed.** `site/` is ready for any static host (Vercel: deploy the `site` folder as-is). Deploying is public: ask the owner first.
 - **Video mode in the homepage demo**: the demo shows image, face swap and monitor; a real video clip could be added.
 - **Roadmap** (README): image editing with Qwen-Image 2.1 Edit, SeedVR2 upscaling, more mflux models (FLUX.2/3, Z-Image, Krea 2), LoRA library, signed self-contained DMG.
