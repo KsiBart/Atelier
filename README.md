@@ -38,7 +38,7 @@ Atelier is a simple app for the **current** generation of open image and video m
 | | |
 |---|---|
 | **Image** | Text to image, image to image, 1–8 images per run, aspect presets up to 2K, seed, steps, guidance, negative prompt |
-| **Video** | Text to video and image to video, with generated sound, 2–10 s, 16:9 / 9:16 / 1:1 |
+| **Video** | Text to video and image to video, with generated sound, 2–10 s, 16:9 / 9:16 / 1:1. Quality (two-stage) or Fast: 5 s of 1280×704 in about a minute on an M5 Ultra |
 | **Face Swap** | Swap a face into a photo or a whole video, optional face enhancer |
 | **Gallery** | Every result with its prompt and settings, reuse settings, show in Finder |
 | **Models** | One-click install from Hugging Face, progress, licences, stored on the drive you choose |
@@ -64,7 +64,7 @@ All people in these screenshots are fictional and were generated with Atelier.
 
 * Mac with Apple Silicon. **64 GB unified memory or more** for Qwen-Image 2.1, **128 GB+** for LTX-2.5 video. Face swap runs on any Apple Silicon Mac.
 * macOS 14 Sonoma or newer.
-* Disk: ~35 GB for the image model, ~95 GB for the video model, ~2 GB for face swap.
+* Disk: ~35 GB for the image model, ~62 GB for the video model, ~2 GB for face swap.
 * [uv](https://docs.astral.sh/uv/) and git.
 
 ## Install

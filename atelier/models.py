@@ -63,9 +63,9 @@ CATALOG: list[Model] = [
         engine="ltx_video",
         description="Realistic short video with sound, from text or from a start image.",
         repo="Lightricks/LTX-2.5-Diffusers",
-        size_gb=72,
-        ignore=("transformer_full/*", "prompt_enhancer/*", "README.md", ".gitattributes"),
-        defaults={"steps": 30, "guidance": 3.0, "width": 768, "height": 512, "frames": 121, "fps": 24},
+        size_gb=62,
+        ignore=("transformer_full/*", "*distilled-lora*", "prompt_enhancer/*", "README.md", ".gitattributes"),
+        defaults={"width": 1280, "height": 704, "frames": 121, "fps": 24},
         license_url="https://huggingface.co/Lightricks/LTX-2.5-Diffusers",
     ),
     Model(

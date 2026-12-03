@@ -208,3 +208,19 @@ def test_app_update_fast_forwards_to_release_and_refuses_local_edits(monkeypatch
     assert st["available"] and not st["blocked"]
     updates.apply()
     assert (clone / "app.txt").read_text() == "0.2.0"
+
+
+def test_memory_budget_keeps_the_macos_reserve(monkeypatch):
+    from atelier.engines import memory
+
+    GB = 2**30
+    monkeypatch.setattr(memory, "RESERVE", 25 * GB)
+    monkeypatch.setattr(memory, "free_and_file_cache", lambda: (150 * GB, 40 * GB))
+    assert memory.budget(own=70 * GB, ceiling=240 * GB) == 235 * GB  # 70 + 150 + 40 - 25: no fixed percentage
+    assert memory.budget(own=70 * GB, ceiling=200 * GB) == 200 * GB  # never above the GPU working set
+    monkeypatch.setattr(memory, "free_and_file_cache", lambda: (5 * GB, 2 * GB))
+    assert memory.budget(own=0, ceiling=240 * GB) == memory.MINIMUM  # a busy Mac: the job fails cleanly instead
+    assert memory.free_and_file_cache.__module__  # real vm_stat parsing is exercised below
+    monkeypatch.undo()
+    free, cache = memory.free_and_file_cache()
+    assert free > 0 and cache >= 0

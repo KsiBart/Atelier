@@ -11,6 +11,7 @@ from mflux.models.qwen21.variants.txt2img.qwen_image_21 import QwenImage21
 
 from .. import config
 from . import output_path
+from .memory import cap_mlx
 
 CONFIGS = {
     "qwen-image-2.1": ModelConfig.qwen_image_21,
@@ -36,6 +37,7 @@ class Engine:
     def _model(self, model_id: str) -> QwenImage21:
         precision = config.settings()["image_precision"]
         key = (model_id, precision)
+        cap_mlx()  # before loading and before every job: never take the memory macOS needs (engines/memory.py)
         if key not in self._models:
             self._models.clear()  # a precision change replaces the loaded copy instead of keeping two
             quantize = None if precision == "bf16" else int(precision)

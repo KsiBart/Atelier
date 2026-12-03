@@ -2,7 +2,7 @@ import { dropZone, h, slider } from "../ui.js";
 import { generate, modelPicker, studio } from "./studio.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, steps: 30, guidance: 3, seed: "", image: null };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, fast: false };
 
 export function videoView() {
   const go = h("button", { class: "btn primary" }, "Generate video");
@@ -26,18 +26,19 @@ export function videoView() {
         dropZone({ label: "Animate an image", value: form.image, onChange: (n) => (form.image = n) })),
       h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
       slider("Length", form, "seconds", { min: 2, max: 10, fmt: (v) => `${v} s` }),
+      h("div", { class: "field" }, h("label", {}, "Mode", h("output", {}, form.fast ? "one pass at full size" : "draft, upscale, refine")),
+        h("div", { class: "chips" }, [["Quality", false], ["Fast", true]].map(([name, fast]) =>
+          h("button", { class: `chip${form.fast === fast ? " on" : ""}`, onclick: () => { form.fast = fast; build(); } }, name)))),
       h("details", {}, h("summary", {}, "Advanced"), h("div", {},
         h("div", { class: "field" }, h("label", {}, "Negative prompt"), neg),
-        slider("Steps", form, "steps", { min: 8, max: 60 }),
-        slider("Guidance", form, "guidance", { min: 1, max: 8, step: 0.5 }),
         slider("Frame rate", form, "fps", { min: 12, max: 30, fmt: (v) => `${v} fps` }),
         h("div", { class: "field" }, h("label", {}, "Seed"), seed))),
       h("div", { class: "sticky-go" }, go),
     ].filter(Boolean));
   };
   go.onclick = () => {
-    const { prompt, negative_prompt, width, height, seconds, fps, steps, guidance, seed, image } = form;
-    generate("video", form, { prompt, negative_prompt, width, height, fps, frames: seconds * fps + 1, steps, guidance, seed: seed === "" ? null : Number(seed), image }, go);
+    const { prompt, negative_prompt, width, height, seconds, fps, seed, image, fast } = form;
+    generate("video", form, { prompt, negative_prompt, width, height, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast }, go);
   };
   build();
   return studio("video", controls, { onReuse: (job) => { Object.assign(form, job.params, { seconds: Math.round((job.params.frames - 1) / job.params.fps) }); build(); } });
