@@ -33,9 +33,12 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 |---|---|
 | `POST /api/jobs` `{kind, model, params}` | queue a job; `kind` is `image`, `video` or `faceswap` |
 | `GET /api/jobs/{id}?wait=S` | the job, waiting up to S seconds (max 600) for it to finish; `files` = absolute output paths |
-| `POST /api/jobs/{id}/cancel` | cancel |
+| `POST /api/jobs/{id}/cancel` | cancel (an image run keeps the images it finished: `state` is `cancelled`, `outputs` not empty) |
+| `POST /api/samples/{file}` | use an example input (`/assets/samples/index.json` lists them): returns `{name}` like an upload |
 | `PUT /api/uploads/{name}` (raw body) | upload an input file, returns `{name}` to use as `params.image` / `source` / `target` |
 | `GET /api/models` | catalog and install state |
+
+While an image run is going, `outputs` grows as each image finishes, so a client can show the first one before the run ends. Jobs wait in a queue; by default one runs at a time (Settings → Jobs at once).
 
 Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image`. The full route list is at the top of `atelier/server.py`.
 

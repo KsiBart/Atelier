@@ -50,6 +50,7 @@ DEFAULT_SETTINGS = {
     "video_cpu_offload": False,  # move idle video sub-models to CPU memory; for Macs under 128 GB
     "face_swap_execution": "coreml",  # coreml (Neural Engine + GPU) | cpu
     "face_swap_model": "hyperswap_1a_256",
+    "parallel_jobs": 1,  # how many jobs may run at once (never two on the same engine); 1 = a strict queue
     # app
     "theme": "system",  # system | dark | light
     "start_view": "image",
@@ -104,6 +105,18 @@ def _detect_tier() -> dict:
 
 TIER = _detect_tier()
 
+# Peak memory of each engine during a job, measured on an M5 Ultra (docs/STATUS.md). Used to suggest parallel_jobs.
+ENGINE_PEAK_GB = {"video": 72, "image": 46, "face swap": 4}
+
+
+def parallel_estimate() -> dict:
+    """How many jobs this Mac can safely run at once: the largest k whose k heaviest engines fit together in the
+    memory left after the macOS reserve (10 %, at least 16 GB). Jobs still share one GPU, so each runs slower."""
+    usable = TIER["ram_gb"] - max(16, TIER["ram_gb"] * 0.10)
+    peaks = sorted(ENGINE_PEAK_GB.values(), reverse=True)
+    fits = [k for k in range(1, len(peaks) + 1) if sum(peaks[:k]) <= usable]
+    return {"max": max(fits, default=1), "usable_gb": round(usable), "cpu_cores": os.cpu_count(), "peaks_gb": ENGINE_PEAK_GB}
+
 
 def _stored() -> dict:
     """Only the values the user chose. Everything else follows DEFAULT_SETTINGS and the tier."""
@@ -142,6 +155,10 @@ def save_settings(values: dict) -> dict:
             value = int(value)
             if value and not 1024 <= value <= 65535:
                 raise ValueError("port: use 0 (automatic) or 1024-65535")
+        elif key == "parallel_jobs":
+            value = int(value)
+            if not 1 <= value <= 3:
+                raise ValueError("parallel jobs: 1 to 3 (one per engine)")
         elif key == "access_key":
             value = str(value).strip()
             if len(value) > 128 or not value.isprintable() or " " in value:

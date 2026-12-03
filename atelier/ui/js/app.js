@@ -1,7 +1,7 @@
 // Router + the always-visible mini monitor in the sidebar.
 
-import { activeJob, boot, state, subscribe } from "./store.js";
-import { gb, h, pct } from "./ui.js";
+import { boot, jobsOf, state, subscribe } from "./store.js";
+import { duration, h, pct, toast } from "./ui.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
 import { galleryView, modelsView, monitorView } from "./views/pages.js";
@@ -11,24 +11,74 @@ import { videoView } from "./views/video.js";
 const VIEWS = { image: imageView, video: videoView, faceswap: faceswapView, gallery: galleryView, models: modelsView, monitor: monitorView, settings: settingsView };
 const main = document.getElementById("view");
 
+const KINDS = { image: "Image", video: "Video", faceswap: "Face swap" };
+const unseen = new Map(); // kind -> "done" | "error": finished while you were on another screen
+let current;
+
 function route() {
   const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : state.settings?.values.start_view || "image";
+  current = name;
+  unseen.delete(name);
+  activity();
   main.firstChild?.cleanup?.();
   main.replaceChildren(VIEWS[name]());
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
 }
 
+// Spinner on Image / Video / Face Swap while that screen has work running or waiting; a dot when a job finished
+// (red if it failed) while you were elsewhere, until you open that screen.
+function activity() {
+  for (const kind of Object.keys(KINDS)) {
+    const a = document.querySelector(`nav a[data-view="${kind}"]`);
+    const busy = jobsOf(kind).filter((j) => j.state === "running" || j.state === "queued").length;
+    a.classList.toggle("busy", busy > 0);
+    a.classList.toggle("done-new", !busy && unseen.get(kind) === "done");
+    a.classList.toggle("err-new", !busy && unseen.get(kind) === "error");
+    a.title = busy ? `${busy} working` : unseen.has(kind) ? (unseen.get(kind) === "error" ? "A job failed" : "New result") : "";
+  }
+}
+
+function onFinished(job) {
+  if (job.kind === current || !(job.kind in KINDS)) return;
+  if (job.state === "error") unseen.set(job.kind, "error");
+  else if (job.state === "done" || job.outputs.length) unseen.set(job.kind, "done");
+  else return;
+  toast(job.state === "error" ? `${KINDS[job.kind]} failed` : `${KINDS[job.kind]} ready`, job.state === "error");
+}
+
+const short = (bytes) => `${(bytes / 2 ** 30).toFixed(bytes >= 100 * 2 ** 30 ? 0 : 1)}`;
+
+function left(job) {
+  if (!job.started || job.progress < 0.05) return "";
+  const spent = Date.now() / 1000 - job.started;
+  const rest = spent * (1 - job.progress) / job.progress;
+  return rest < 60 ? ` · ~${Math.max(1, rest | 0)}s left` : ` · ~${Math.round(rest / 60)}m left`;
+}
+
+// Sidebar: the machine at a glance, then what is running and what waits. Click a job to open its screen.
 function miniMonitor() {
   const s = state.system;
   if (!s) return;
-  const job = activeJob();
-  const row = (label, frac, text) => h("div", { class: "row" }, h("span", {}, label), h("div", { class: "bar" }, h("i", { style: `width:${pct(frac)}` })), h("span", {}, text));
-  document.getElementById("mini-monitor").replaceChildren(
-    row("GPU", (s.gpu_util ?? 0) / 100, `${s.gpu_util ?? 0}%`),
-    row("VRAM", (s.gpu_mem_used ?? 0) / s.gpu_limit, gb(s.gpu_mem_used ?? 0).replace(" GB", "G")),
-    row("RAM", s.ram_used / s.ram_total, gb(s.ram_used).replace(" GB", "G")),
-    job ? row("Job", job.progress, pct(job.progress)) : h("div", { class: "row" }, h("span", {}, "Idle")),
-  );
+  const jobs = jobsOf();
+  const running = jobs.filter((j) => j.state === "running").reverse();
+  const waiting = jobs.filter((j) => j.state === "queued").reverse();
+  const meter = (label, frac, text) => h("div", { class: "row" }, h("span", {}, label), h("div", { class: "bar" }, h("i", { style: `width:${pct(Math.min(1, frac))}` })), h("span", {}, text));
+  const busy = running.length + waiting.length;
+  document.getElementById("mini-monitor").replaceChildren(...[
+    h("a", { class: "mm-head", href: "#monitor", title: "Open Monitor" },
+      h("i", { class: `dot${running.length ? " on" : ""}` }), running.length ? `Working${busy > 1 ? ` · ${busy} jobs` : ""}` : "Idle", h("span", {}, "›")),
+    meter("GPU", (s.gpu_util ?? 0) / 100, `${s.gpu_util ?? 0}%`),
+    meter("VRAM", (s.gpu_mem_used ?? 0) / s.gpu_limit, `${short(s.gpu_mem_used ?? 0)}/${short(s.gpu_limit)}G`),
+    meter("RAM", s.ram_used / s.ram_total, `${short(s.ram_used)}/${short(s.ram_total)}G`),
+    meter("CPU", (s.cpu_percent ?? 0) / 100, `${Math.round(s.cpu_percent ?? 0)}%`),
+    ...running.map((j) => h("a", { class: "mm-job", href: `#${j.kind}`, title: j.params.prompt || "" },
+      h("div", { class: "top" }, h("b", {}, KINDS[j.kind] || j.kind), h("span", {}, pct(j.progress))),
+      h("div", { class: "bar" }, h("i", { style: `width:${pct(j.progress)}` })),
+      h("small", {}, `${j.stage || "Starting"} · ${duration(j)}${left(j)}`))),
+    waiting.length > 0 && h("div", { class: "mm-queue" }, h("b", {}, `${waiting.length} waiting`),
+      waiting.slice(0, 3).map((j, n) => h("a", { href: `#${j.kind}`, title: j.params.prompt || "" }, `${n + 1}. ${KINDS[j.kind] || j.kind}`)),
+      waiting.length > 3 && h("small", {}, `+${waiting.length - 3} more`)),
+  ].filter(Boolean)); // replaceChildren would print false as text
 }
 
 // A dot on Settings when a new Atelier release is out, on Models when a model has news.
@@ -46,4 +96,8 @@ function badges() {
 window.addEventListener("hashchange", route);
 subscribe((w) => w === "updates" && badges());
 subscribe((w) => (w === "system" || w === "jobs") && miniMonitor());
+subscribe((w) => {
+  if (w?.finished) onFinished(w.finished);
+  if (w === "jobs" || w?.finished) activity();
+});
 boot().then(() => { route(); badges(); });

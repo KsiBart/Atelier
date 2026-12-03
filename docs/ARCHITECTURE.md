@@ -85,6 +85,7 @@ Three places, all shown and changeable in **Settings**:
 | | `image_precision` (bf16 / 8 / 4) | `engines/mlx_image.py` (MLX quantization) |
 | | `video_cpu_offload` | `engines/ltx_video.py` (diffusers model CPU offload) |
 | | `face_swap_execution`, `face_swap_model` | `engines/facefusion.py` CLI flags |
+| | `parallel_jobs` (1–3) | `jobs.py` workers |
 | App | `theme`, `start_view`, `monitor_layout` | UI (`store.js`, `app.js`, `views/pages.js`) |
 | | `port` | `app.py` at start (0 = first free from 7860) |
 | Network | `share_on_network` | `app.py` / `network.py` at start: bind address and Bonjour |
@@ -102,7 +103,9 @@ Adding a setting: add the key to `DEFAULT_SETTINGS` (and `CHOICES` if it is a li
 4. The engine calls `progress(fraction, stage)` as it works. Each call is pushed to the UI over the websocket; if the user pressed Cancel, that call raises `Cancelled`, which unwinds the engine.
 5. The engine returns output paths; the job is marked done and appended to `jobs.jsonl`.
 
-Only one job runs at a time on purpose: the GPU and unified memory are shared, and two large models at once would only slow both down.
+By default one job runs at a time: the GPU and unified memory are shared, and other jobs wait in the queue. **Settings → Jobs at once** (`parallel_jobs`, 1–3) lets up to three run together, never two on the same engine (a second image job waits for the first). Settings suggests the most this Mac holds: the largest number of engines whose measured peaks (video ~72 GB, image ~46 GB, face swap ~4 GB; `config.ENGINE_PEAK_GB`) fit in RAM minus the macOS reserve. The image engine appends each finished image to `job.outputs` while the run continues, so the UI can show it at once; a cancelled run keeps the images it finished.
+
+**Example inputs** live in `atelier/ui/assets/samples/` (listed in `index.json`, each tagged `face`, `target` or `start`), all generated with Atelier and showing fictional people. `POST /api/samples/<file>` copies one into `uploads/`, so jobs still only read uploads.
 
 ## Memory
 

@@ -28,14 +28,25 @@ export function restore(form, params, sizes = {}) {
 export function studio(kind, controls, { onReuse } = {}) {
   const opened = toOpen?.job.kind === kind ? toOpen : null;
   toOpen = null;
-  // which result is on the canvas: a job and one of its outputs (a run can make up to 8 images)
-  let selected = { id: opened?.job.id || jobsOf(kind).find((j) => j.state === "done")?.id, i: opened?.index || 0 };
+  // which result is on the canvas: a job and one of its outputs (a run can make up to 8 images, flipped with ‹ ›)
+  let selected = { id: opened?.job.id || jobsOf(kind).find((j) => j.outputs.length)?.id, i: opened?.index || 0 };
+  const previewed = new Set(); // running jobs already brought to the canvas when their first image arrived
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
+  const flip = (d) => {
+    const job = state.jobs.get(selected.id);
+    if (job?.outputs.length > 1) { selected = { id: job.id, i: (selected.i + d + job.outputs.length) % job.outputs.length }; render(); }
+  };
+  const keys = (e) => {
+    if (e.target.closest("input, textarea, select") || document.querySelector(".lightbox")) return;
+    if (e.key === "ArrowLeft") flip(-1);
+    if (e.key === "ArrowRight") flip(1);
+  };
+  document.addEventListener("keydown", keys);
 
   const render = () => {
     const jobs = jobsOf(kind);
-    const sel = state.jobs.get(selected.id) || jobs.find((j) => j.state === "done");
+    const sel = state.jobs.get(selected.id) || jobs.find((j) => j.outputs.length);
     const at = sel && sel.id === selected.id ? Math.min(selected.i, Math.max(0, (sel.outputs?.length || 1) - 1)) : 0;  // `sel &&`: with no done jobs both ids are undefined and === would pass
     const running = jobs.find((j) => j.state === "running" || j.state === "queued");
     stage.replaceChildren();
@@ -44,20 +55,28 @@ export function studio(kind, controls, { onReuse } = {}) {
       m.classList.add("result");
       m.ondblclick = () => lightbox(sel, { onReuse, index: at });
       stage.append(m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }));
+      if (sel.outputs.length > 1 || sel.state === "running")
+        stage.append(
+          sel.outputs.length > 1 && h("button", { class: "nav-arrow prev", title: "Previous (←)", onclick: () => flip(-1) }, "‹"),
+          sel.outputs.length > 1 && h("button", { class: "nav-arrow next", title: "Next (→)", onclick: () => flip(1) }, "›"),
+          h("div", { class: "counter" }, `${at + 1} / ${sel.outputs.length}${sel.state === "running" ? ` · ${(sel.params.count || 1) - sel.outputs.length} still rendering` : ""}`));
     } else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "assets/icon.svg" }), h("h2", {}, title), h("p", {}, text)));
     }
     if (running) stage.append(progressCard(running));
     strip.replaceChildren(
-      ...jobs.slice(0, 40).flatMap((j) =>
-        j.state === "done"
-          ? j.outputs.map((out, i) => h("div", { class: `thumb${j.id === sel?.id && i === at ? " sel" : ""}`, title: j.params.prompt || "",
-              onclick: () => { selected = { id: j.id, i }; onReuse?.(j); render(); }, ondblclick: () => lightbox(j, { onReuse, index: i }) }, media(out)))
-          : j.state === "running" || j.state === "queued"
-            ? [h("div", { class: "thumb pending" }, j.state === "queued" ? "Queued" : pct(j.progress))]
-            : [],
-      ),
+      ...jobs.slice(0, 40).flatMap((j) => {
+        const live = j.state === "running" || j.state === "queued";
+        if (!j.outputs.length)
+          return live ? [h("div", { class: "thumb pending" }, j.state === "queued" ? "Queued" : pct(j.progress))] : [];
+        // one tile per run: several images stack, a run still rendering shows its progress on top
+        return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "",
+          onclick: () => { selected = { id: j.id, i: 0 }; onReuse?.(j); render(); }, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
+          media(j.outputs[0]),
+          j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
+          live && h("span", { class: "live" }, pct(j.progress)))];
+      }),
     );
   };
 
@@ -67,12 +86,14 @@ export function studio(kind, controls, { onReuse } = {}) {
       if (j.state === "done") selected = { id: j.id, i: 0 };
       else if (j.state === "error") toast(j.error, true);
     }
+    for (const j of jobsOf(kind))  // a run's first image: show it at once, so you can stop the run early
+      if (j.state === "running" && j.outputs.length && !previewed.has(j.id)) { previewed.add(j.id); selected = { id: j.id, i: 0 }; }
     if (what === "jobs" || what?.finished) render();
   });
   render();
   if (opened) onReuse?.(opened);
   const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, strip));
-  root.cleanup = off;
+  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); };
   return root;
 }
 

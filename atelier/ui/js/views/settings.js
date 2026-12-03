@@ -159,6 +159,15 @@ export function settingsView() {
           s.overridden.some((k) => k in s.tier.recommended) &&
             h("button", { class: "btn", onclick: () => save(Object.fromEntries(Object.keys(s.tier.recommended).map((k) => [k, null]))) }, "Use recommended")),
         tuned("Keep models loaded", "Start the next job instantly. Off: switching between image, video and face swap frees the previous model.", "keep_models_loaded", toggle("keep_models_loaded")),
+        (() => {
+          const e = s.parallel;
+          return row("Jobs at once",
+            `This Mac fits up to ${e.max} at once (${e.usable_gb} GB after macOS's share; at peak video uses ~${e.peaks_gb.video} GB, image ~${e.peaks_gb.image} GB, face swap ~${e.peaks_gb["face swap"]} GB; ${e.cpu_cores} CPU cores). ` +
+              "1 is a strict queue. More lets image, video and face swap overlap (never two of the same kind); they share one GPU, so each runs slower.",
+            h("div", { class: "seg" }, [1, 2, 3].map((n) => h("button", {
+              class: s.values.parallel_jobs === n ? "on" : "", disabled: n > e.max, title: n > e.max ? "More than this Mac's memory holds" : n === 1 ? "Default" : "",
+              onclick: () => save({ parallel_jobs: n }) }, n === 1 ? "1 (queue)" : String(n)))));
+        })(),
         tuned("Image model precision", "Full is best quality. 8-bit and 4-bit use less memory.", "image_precision", segmented("image_precision")),
         tuned("Video memory saver", "Moves idle parts of the video model off the GPU. Slower, needs far less memory.", "video_cpu_offload", toggle("video_cpu_offload")),
         row("Face swap runs on", null, segmented("face_swap_execution")),

@@ -73,6 +73,8 @@ class Engine:
             out = output_path(job, "png", i)
             result.image.save(out)
             outputs.append(out)
+            job.outputs.append(str(out.relative_to(config.OUTPUTS)))  # shown while the rest render; kept if cancelled
+            progress((i + 1) / count, f"Image {i + 1} of {count} ready")
         job.params["seed"] = seed  # so the gallery can show and reuse it
         return outputs
 

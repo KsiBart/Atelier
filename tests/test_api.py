@@ -17,6 +17,16 @@ from atelier import config, engines, models  # noqa: E402
 
 class FakeEngine:
     def run(self, job, model, progress):
+        if job.params.get("count"):  # like mlx_image: each image shows up in job.outputs as soon as it is saved
+            outs = []
+            for i in range(job.params["count"]):
+                time.sleep(0.3)
+                out = engines.output_path(job, "png", i)
+                out.write_bytes(b"png")
+                outs.append(out)
+                job.outputs.append(str(out.relative_to(config.OUTPUTS)))
+                progress((i + 1) / job.params["count"], f"Image {i + 1}")
+            return outs
         for i in range(5):
             progress((i + 1) / 5, f"step {i + 1}")
             time.sleep(0.02 if not job.params.get("slow") else 0.2)
@@ -32,7 +42,9 @@ fake = types.ModuleType("fake_engine")
 fake.Engine = FakeEngine
 sys.modules["fake_engine"] = fake
 engines.ENGINES["mlx_image"] = "fake_engine"
+engines.ENGINES["ltx_video"] = "fake_engine"
 (config.MODELS / "qwen-image-2.1.installed").write_text("test")
+(config.MODELS / "ltx-2.5.installed").write_text("test")
 
 from atelier.server import app  # noqa: E402
 
@@ -353,3 +365,51 @@ def test_free_port_skips_a_taken_one():
         taken.listen()
         port = taken.getsockname()[1]
         assert network.free_port(port) == port + 1
+
+
+def _states(*ids):
+    jobs = {j["id"]: j["state"] for j in client.get("/api/jobs").json()}
+    return [jobs[i] for i in ids]
+
+
+def test_queue_runs_one_job_at_a_time_unless_allowed_and_never_two_on_one_engine():
+    img = lambda: client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "q", "slow": True}}).json()["id"]
+    vid = lambda: client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "q", "slow": True}}).json()["id"]
+    a, b = img(), vid()
+    wait(a, states=("running",))
+    assert _states(a, b) == ["running", "queued"]  # default: a strict queue, even across engines
+    wait(b)
+
+    client.put("/api/settings", json={"parallel_jobs": 2})
+    try:
+        a, b, c = img(), vid(), img()
+        wait(a, states=("running",)); wait(b, states=("running",))
+        assert _states(a, b, c) == ["running", "running", "queued"]  # c waits: its engine is busy
+        wait(c)
+    finally:
+        client.put("/api/settings", json={"parallel_jobs": None})
+    assert client.put("/api/settings", json={"parallel_jobs": 4}).status_code == 400
+
+
+def test_images_appear_while_running_and_survive_a_cancel():
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "p", "count": 3}}).json()
+    end = time.time() + 5
+    while not (cur := next(j for j in client.get("/api/jobs").json() if j["id"] == job["id"]))["outputs"]:
+        assert time.time() < end
+        time.sleep(0.02)
+    assert cur["state"] == "running" and len(cur["outputs"]) == 1  # the first image is visible before the run ends
+    client.post(f"/api/jobs/{job['id']}/cancel")
+    done = wait(job["id"])
+    assert done["state"] == "cancelled" and 1 <= len(done["outputs"]) < 3
+    assert all((config.OUTPUTS / o).exists() for o in done["outputs"])
+
+
+def test_example_inputs_become_uploads():
+    from atelier import server
+
+    examples = sorted(p.name for p in server.SAMPLES.glob("*.jpg"))
+    if examples:
+        name = client.post(f"/api/samples/{examples[0]}").json()["name"]
+        assert (config.UPLOADS / name).read_bytes() == (server.SAMPLES / examples[0]).read_bytes()
+    assert client.post("/api/samples/..%2Fstyle.css").status_code in (404, 405)  # never served from outside samples/
+    assert client.post("/api/samples/nope.jpg").status_code == 404

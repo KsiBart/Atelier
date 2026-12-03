@@ -8,6 +8,7 @@ then add models that use it to atelier/models.py.
 """
 
 import importlib
+import threading
 import time
 from pathlib import Path
 from typing import Callable, Protocol
@@ -32,14 +33,19 @@ class Engine(Protocol):
 
 
 _loaded: dict[str, Engine] = {}
+_lock = threading.Lock()  # jobs can run in parallel (Settings → parallel jobs), one per engine
 
 
-def get(name: str) -> Engine:
-    if name not in _loaded:
-        if not config.settings()["keep_models_loaded"]:
-            unload_all()
-        _loaded[name] = importlib.import_module(ENGINES[name]).Engine()
-    return _loaded[name]
+def get(name: str, busy: set[str] = frozenset()) -> Engine:
+    """The engine, loaded on first use. With keep_models_loaded off, other idle engines are unloaded first;
+    engines in `busy` are running a job and are never unloaded."""
+    with _lock:
+        if name not in _loaded:
+            if not config.settings()["keep_models_loaded"]:
+                for other in [n for n in _loaded if n not in busy]:
+                    _loaded.pop(other).unload()
+            _loaded[name] = importlib.import_module(ENGINES[name]).Engine()
+        return _loaded[name]
 
 
 def loaded() -> list[dict]:

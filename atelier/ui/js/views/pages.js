@@ -11,10 +11,15 @@ export function galleryView() {
     h("button", { class: `chip${k === filter ? " on" : ""}`, onclick: (e) => { filter = k; chips.forEach((c) => c.classList.toggle("on", c === e.currentTarget)); render(); } },
       { "": "All", image: "Images", video: "Videos", faceswap: "Face swaps" }[k]));
   const render = () => {
-    const done = jobsOf(filter).filter((j) => j.state === "done" && j.outputs.length);
+    const done = jobsOf(filter).filter((j) => (j.state === "done" || j.state === "cancelled") && j.outputs.length); // stopped early: keeps its images
     grid.replaceChildren(...(done.length
-      ? done.flatMap((j) => j.outputs.map((out, i) => h("div", { class: "thumb", title: j.params.prompt || "", onclick: () => openInStudio(j, i) },
-          media(out), j.kind !== "image" && h("span", { class: "badge" }, j.kind === "video" ? "Video" : "Face swap"), downloadButton(j, { index: i }), deleteButton(j, { index: i }))))
+      ? done.map((j) => {  // one tile per run; a run of several images is a stack that opens as a carousel
+          const n = j.outputs.length, all = n > 1 ? null : 0;
+          return h("div", { class: `thumb${n > 1 ? " stack" : ""}`, title: j.params.prompt || "", onclick: () => openInStudio(j, 0) },
+            media(j.outputs[0]), j.kind !== "image" && h("span", { class: "badge" }, j.kind === "video" ? "Video" : "Face swap"),
+            n > 1 && h("span", { class: "count" }, n),
+            downloadButton(j, { index: all }), deleteButton(j, { index: all, title: n > 1 ? `Delete all ${n} images from the app and the disk` : undefined }));
+        })
       : [h("p", { style: "color:var(--muted)" }, "Nothing here yet.")]));
   };
   const off = subscribe((w) => w === "jobs" && render());

@@ -35,7 +35,7 @@ export function imageView() {
         slider("Guidance", form, "guidance", { min: 1, max: 8, step: 0.5, fmt: (v) => (v === 1 ? "off" : v) }),
         h("div", { class: "field" }, h("label", {}, "Seed"), seed),
         h("div", { class: "field" }, h("label", {}, "Start from image"),
-          dropZone({ label: "Image to image", value: form.image, onChange: (n) => (form.image = n) })),
+          dropZone({ label: "Image to image", value: form.image, onChange: (n) => (form.image = n), examples: "start" })),
         slider("Change amount", form, "strength", { min: 0.1, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` }))),
       h("div", { class: "sticky-go" }, go),
     ].filter(Boolean));

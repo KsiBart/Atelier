@@ -23,7 +23,7 @@ export function videoView() {
       modelPicker("video", Object.assign(form, { onModel: build })),
       h("div", { class: "field" }, h("label", {}, "Prompt", h("output", {}, "⌘↩ to generate")), prompt),
       h("div", { class: "field" }, h("label", {}, "Start image (optional)"),
-        dropZone({ label: "Animate an image", value: form.image, onChange: (n) => (form.image = n) })),
+        dropZone({ label: "Animate an image", value: form.image, onChange: (n) => (form.image = n), examples: "start" })),
       h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
       slider("Length", form, "seconds", { min: 2, max: 10, fmt: (v) => `${v} s` }),
       h("div", { class: "field" }, h("label", {}, "Mode", h("output", {}, form.fast ? "one pass at full size" : "draft, upscale, refine")),

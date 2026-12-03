@@ -36,6 +36,9 @@ class Job:
     cancel_requested: bool = False
 
 
+MAX_WORKERS = 3  # one per engine: two jobs never share an engine
+
+
 class Queue:
     def __init__(self):
         self.jobs: dict[str, Job] = {}
@@ -43,7 +46,8 @@ class Queue:
         self._cv = threading.Condition()
         self._listeners: list = []
         self._load_history()
-        threading.Thread(target=self._worker, daemon=True, name="job-worker").start()
+        for n in range(MAX_WORKERS):
+            threading.Thread(target=self._worker, daemon=True, name=f"job-worker-{n}").start()
 
     # --- public ---------------------------------------------------------------------------------------
     def submit(self, kind: str, model: str, params: dict) -> Job:
@@ -53,7 +57,7 @@ class Queue:
         with self._cv:
             self.jobs[job.id] = job
             self._pending.append(job.id)
-            self._cv.notify()
+            self._cv.notify_all()
         self._publish(job)
         return job
 
@@ -90,26 +94,44 @@ class Queue:
     def unlisten(self, fn) -> None:
         self._listeners.remove(fn)
 
-    # --- worker ---------------------------------------------------------------------------------------
+    # --- workers ------------------------------------------------------------------------------------
+    def _next(self) -> Job | None:
+        """The oldest waiting job that may start now (call with the lock held): fewer running than the
+        parallel_jobs setting, and its engine not busy. Returns it already marked running."""
+        running = [j for j in self.jobs.values() if j.state == "running"]
+        if len(running) >= config.settings()["parallel_jobs"]:
+            return None
+        busy = {BY_ID[j.model].engine for j in running}
+        for job_id in self._pending:
+            job = self.jobs[job_id]
+            if BY_ID[job.model].engine not in busy:
+                self._pending.remove(job_id)
+                job.state, job.started = "running", time.time()
+                return job
+        return None
+
+    def _busy_engines(self, but: Job) -> set[str]:
+        return {BY_ID[j.model].engine for j in self.jobs.values() if j.state == "running" and j is not but}
+
     def _worker(self):
         while True:
             with self._cv:
-                while not self._pending:
-                    self._cv.wait()
-                job = self.jobs[self._pending.pop(0)]
-            job.state, job.started = "running", time.time()
+                while not (job := self._next()):
+                    self._cv.wait(timeout=2)  # also picks up a changed parallel_jobs setting
             self._publish(job)
             try:
-                engine = engines.get(BY_ID[job.model].engine)
+                engine = engines.get(BY_ID[job.model].engine, busy=self._busy_engines(job))
                 outputs = engine.run(job, BY_ID[job.model], lambda frac, stage="": self._progress(job, frac, stage))
                 job.outputs = [str(p.relative_to(config.OUTPUTS)) for p in outputs]
                 job.state, job.progress = "done", 1.0
             except Cancelled:
-                job.state = "cancelled"
+                job.state = "cancelled"  # images finished before the cancel stay in job.outputs
             except Exception as e:
                 job.state, job.error = "error", f"{type(e).__name__}: {e}"
                 (config.LOGS / f"job-{job.id}.log").write_text(traceback.format_exc())
             self._finish(job)
+            with self._cv:
+                self._cv.notify_all()
 
     def _progress(self, job: Job, frac: float, stage: str):
         if job.cancel_requested:
@@ -119,7 +141,7 @@ class Queue:
 
     def _finish(self, job: Job):
         job.finished = time.time()
-        with open(config.JOBS_FILE, "a") as f:
+        with self._cv, open(config.JOBS_FILE, "a") as f:  # workers finish in parallel
             f.write(json.dumps(asdict(job)) + "\n")
         self._publish(job)
 
@@ -139,4 +161,5 @@ class Queue:
             self.jobs[job.id] = job
 
     def _rewrite_history(self):
-        config.JOBS_FILE.write_text("".join(json.dumps(asdict(j)) + "\n" for j in self.jobs.values() if j.finished))
+        with self._cv:
+            config.JOBS_FILE.write_text("".join(json.dumps(asdict(j)) + "\n" for j in self.jobs.values() if j.finished))

@@ -11,6 +11,7 @@ REST
   POST   /api/jobs/{id}/reveal       shows the output in Finder
   POST   /api/jobs/{id}/save?index=I save dialog (Downloads first), copies output I (or all of them) there -> {"saved": [paths]}
   PUT    /api/uploads/{name}         raw file body -> {"name": stored name}
+  POST   /api/samples/{file}         copy an example input (ui/assets/samples, listed in index.json) to uploads -> {"name"}
   GET    /api/system                 monitor snapshot
   GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
   POST   /api/pick-folder            native folder dialog (app window only) -> {"path"}
@@ -71,6 +72,7 @@ def _lan_allowed(method: str, path: str) -> bool:
         (method == "POST" and (path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith("/cancel"))))
         or (method == "DELETE" and path.startswith("/api/jobs/"))
         or (method == "PUT" and path.startswith("/api/uploads/"))
+        or (method == "POST" and path.startswith("/api/samples/"))
         or (method == "WS" and path == "/api/events")
     )
 
@@ -224,6 +226,19 @@ async def save_job(job_id: str, index: int | None = None):
     return {"saved": [str(t) for t in targets]}
 
 
+SAMPLES = UI / "assets/samples"
+
+
+@app.post("/api/samples/{name}")
+def use_sample(name: str):
+    """An example input becomes an ordinary upload, so jobs only ever read from uploads/."""
+    if name not in {p.name for p in SAMPLES.glob("*.jpg")}:
+        raise HTTPException(404, "no such example")
+    stored = f"{uuid.uuid4().hex[:12]}.jpg"
+    shutil.copy(SAMPLES / name, config.UPLOADS / stored)
+    return {"name": stored}
+
+
 @app.put("/api/uploads/{name}")
 async def upload(name: str, request: Request):
     suffix = Path(name).suffix.lower()
@@ -260,6 +275,7 @@ def _settings_payload():
         "paths": config.paths(),
         "restart_needed": any(values[k] != _STARTED_WITH[k] for k in config.RESTART_KEYS),
         "tier": config.TIER,
+        "parallel": config.parallel_estimate(),
         "overridden": config.overridden(),
         "can_pick_folder": pick_folder is not None,
         "can_save": save_dialog is not None,

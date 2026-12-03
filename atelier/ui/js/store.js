@@ -37,6 +37,7 @@ export const api = {
   },
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
+  useSample: (file) => call("POST", `/api/samples/${encodeURIComponent(file)}`),
   upload: (file) => call("PUT", `/api/uploads/${encodeURIComponent(file.name)}`, file, true),
   settings: async () => { state.settings = await call("GET", "/api/settings"); applyTheme(); emit("settings"); },
   saveSettings: async (values) => {
