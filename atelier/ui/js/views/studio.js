@@ -28,14 +28,23 @@ export function restore(form, params, sizes = {}) {
 export function studio(kind, controls, { onReuse } = {}) {
   const opened = toOpen?.job.kind === kind ? toOpen : null;
   toOpen = null;
-  // which result is on the canvas: a job and one of its outputs (a run can make up to 8 images, flipped with ‹ ›)
-  let selected = { id: opened?.job.id || jobsOf(kind).find((j) => j.outputs.length)?.id, i: opened?.index || 0 };
-  const previewed = new Set(); // running jobs already brought to the canvas when their first image arrived
+  // What the canvas shows: a run and one of its images, flipped with ‹ › and ← →. While an image run renders, the
+  // last slide is its live preview (`live`): the picture sharpening step by step, followed until you flip away.
+  let selected = { id: opened?.job.id || jobsOf(kind).find((j) => j.outputs.length)?.id, i: opened?.index || 0, live: false };
+  const started = new Set(); // running jobs already brought to the canvas
+  const liveImg = h("img", { class: "result live", alt: "Live preview" });
+  liveImg.onload = () => liveImg.classList.add("ready");
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
+  const hasLive = (job) => kind === "image" && job?.state === "running";
+  const slides = (job) => (job?.outputs.length || 0) + (hasLive(job) ? 1 : 0);
   const flip = (d) => {
-    const job = state.jobs.get(selected.id);
-    if (job?.outputs.length > 1) { selected = { id: job.id, i: (selected.i + d + job.outputs.length) % job.outputs.length }; render(); }
+    const job = state.jobs.get(selected.id), n = slides(job);
+    if (n < 2) return;
+    const cur = selected.live ? job.outputs.length : selected.i;
+    const i = (cur + d + n) % n;
+    selected = { id: job.id, i, live: hasLive(job) && i === job.outputs.length };
+    render();
   };
   const keys = (e) => {
     if (e.target.closest("input, textarea, select") || document.querySelector(".lightbox")) return;
@@ -43,39 +52,54 @@ export function studio(kind, controls, { onReuse } = {}) {
     if (e.key === "ArrowRight") flip(1);
   };
   document.addEventListener("keydown", keys);
+  const previewUrl = (job) => `/api/jobs/${job.id}/preview?s=${encodeURIComponent(job.stage || "")}`;
 
   const render = () => {
     const jobs = jobsOf(kind);
     const sel = state.jobs.get(selected.id) || jobs.find((j) => j.outputs.length);
-    const at = sel && sel.id === selected.id ? Math.min(selected.i, Math.max(0, (sel.outputs?.length || 1) - 1)) : 0;  // `sel &&`: with no done jobs both ids are undefined and === would pass
+    const mine = sel && sel.id === selected.id; // `sel &&`: with no done jobs both ids are undefined and === would pass
+    const live = mine && hasLive(sel) && (selected.live || selected.i >= sel.outputs.length);
+    const at = live ? sel.outputs.length : mine ? Math.min(selected.i, Math.max(0, sel.outputs.length - 1)) : 0;
     const running = jobs.find((j) => j.state === "running" || j.state === "queued");
+    const n = slides(sel);
     stage.replaceChildren();
-    if (sel?.outputs?.length) {
+    if (live) {
+      const { width = 1024, height = 1024 } = sel.params;
+      liveImg.style.cssText = `aspect-ratio:${width}/${height}; width:min(100cqw, calc(100cqh * ${width / height}))`;
+      if (liveImg.dataset.src !== previewUrl(sel)) { liveImg.dataset.src = liveImg.src = previewUrl(sel); }
+      stage.append(liveImg);
+    } else if (sel?.outputs?.length) {
       const m = media(sel.outputs[at], { controls: true, autoplay: true });
       m.classList.add("result");
       m.ondblclick = () => lightbox(sel, { onReuse, index: at });
       stage.append(m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }));
-      if (sel.outputs.length > 1 || sel.state === "running")
-        stage.append(
-          sel.outputs.length > 1 && h("button", { class: "nav-arrow prev", title: "Previous (←)", onclick: () => flip(-1) }, "‹"),
-          sel.outputs.length > 1 && h("button", { class: "nav-arrow next", title: "Next (→)", onclick: () => flip(1) }, "›"),
-          h("div", { class: "counter" }, `${at + 1} / ${sel.outputs.length}${sel.state === "running" ? ` · ${(sel.params.count || 1) - sel.outputs.length} still rendering` : ""}`));
     } else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "assets/icon.svg" }), h("h2", {}, title), h("p", {}, text)));
     }
+    if (sel && (n > 1 || live))
+      stage.append(...[
+        n > 1 && h("button", { class: "nav-arrow prev", title: "Previous (←)", onclick: () => flip(-1) }, "‹"),
+        n > 1 && h("button", { class: "nav-arrow next", title: "Next (→)", onclick: () => flip(1) }, "›"),
+        h("div", { class: "counter" }, live
+          ? `Live preview · image ${sel.outputs.length + 1} of ${sel.params.count || 1}`
+          : `${at + 1} / ${sel.outputs.length}${hasLive(sel) ? " · more rendering" : ""}`),
+      ].filter(Boolean)); // Element.append would print false as text
     if (running) stage.append(progressCard(running));
     strip.replaceChildren(
       ...jobs.slice(0, 40).flatMap((j) => {
-        const live = j.state === "running" || j.state === "queued";
+        const busy = j.state === "running" || j.state === "queued";
+        const pick = () => { selected = { id: j.id, i: 0, live: hasLive(j) && !j.outputs.length }; onReuse?.(j); render(); };
         if (!j.outputs.length)
-          return live ? [h("div", { class: "thumb pending" }, j.state === "queued" ? "Queued" : pct(j.progress))] : [];
+          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick },
+            hasLive(j) && h("img", { src: previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
+            h("span", {}, j.state === "queued" ? "Queued" : pct(j.progress)))] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "",
-          onclick: () => { selected = { id: j.id, i: 0 }; onReuse?.(j); render(); }, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
+          onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           media(j.outputs[0]),
           j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
-          live && h("span", { class: "live" }, pct(j.progress)))];
+          busy && h("span", { class: "live" }, pct(j.progress)))];
       }),
     );
   };
@@ -83,11 +107,16 @@ export function studio(kind, controls, { onReuse } = {}) {
   const off = subscribe((what) => {
     if (what?.finished?.kind === kind) {
       const j = what.finished;
-      if (j.state === "done") selected = { id: j.id, i: 0 };
-      else if (j.state === "error") toast(j.error, true);
+      if (j.outputs.length && (j.state === "done" || selected.id === j.id))  // land on the image that just finished
+        selected = { id: j.id, i: selected.id === j.id ? j.outputs.length - 1 : 0, live: false };
+      if (j.state === "error") toast(j.error, true);
     }
-    for (const j of jobsOf(kind))  // a run's first image: show it at once, so you can stop the run early
-      if (j.state === "running" && j.outputs.length && !previewed.has(j.id)) { previewed.add(j.id); selected = { id: j.id, i: 0 }; }
+    for (const j of jobsOf(kind))  // a run that starts: watch it at once (live preview, then each image), stop it early if you like
+      if (j.state === "running" && !started.has(j.id)) {
+        started.add(j.id);
+        selected = { id: j.id, i: j.outputs.length, live: hasLive(j) };
+        liveImg.classList.remove("ready");
+      }
     if (what === "jobs" || what?.finished) render();
   });
   render();

@@ -428,3 +428,25 @@ def test_monitor_survives_a_child_process_that_just_exited(monkeypatch):
 
     monkeypatch.setattr(monitor._proc, "children", lambda recursive=False: [Gone()])
     assert monitor.snapshot()["app_rss"] > 0
+
+
+def test_step_preview_is_served_while_running_and_dropped_after():
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "v", "slow": True}}).json()
+    wait(job["id"], states=("running",))
+    assert client.get(f"/api/jobs/{job['id']}/preview").status_code == 404  # no step finished yet
+    engines.PREVIEWS[job["id"]] = b"\xff\xd8jpeg"
+    r = client.get(f"/api/jobs/{job['id']}/preview")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and r.content == b"\xff\xd8jpeg"
+    wait(job["id"])
+    assert job["id"] not in engines.PREVIEWS  # freed when the job ends
+
+
+def test_preview_decoder_shape():
+    import mlx.core as mx
+
+    from atelier.engines.mlx_image import preview
+    from PIL import Image
+    import io
+
+    img = Image.open(io.BytesIO(preview(mx.zeros((1, 48 * 80, 64)), 1280, 768)))
+    assert img.size == (320, 192)  # a quarter of the final size, same shape

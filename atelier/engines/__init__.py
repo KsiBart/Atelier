@@ -33,6 +33,7 @@ class Engine(Protocol):
 
 
 _loaded: dict[str, Engine] = {}
+PREVIEWS: dict[str, bytes] = {}  # job id -> newest step preview (JPEG) while it runs; served at /api/jobs/<id>/preview
 _lock = threading.Lock()  # jobs can run in parallel (Settings → parallel jobs), one per engine
 
 

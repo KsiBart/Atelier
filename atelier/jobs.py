@@ -141,6 +141,7 @@ class Queue:
 
     def _finish(self, job: Job):
         job.finished = time.time()
+        engines.PREVIEWS.pop(job.id, None)
         with self._cv, open(config.JOBS_FILE, "a") as f:  # workers finish in parallel
             f.write(json.dumps(asdict(job)) + "\n")
         self._publish(job)

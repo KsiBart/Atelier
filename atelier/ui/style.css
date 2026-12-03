@@ -149,6 +149,10 @@ a.btn { text-decoration: none; color: inherit; }
 .thumb.stack img, .thumb.stack video { border-radius: 9px; }
 .strip .thumb.stack { margin: 8px 8px 0 0; }
 .thumb .count { position: absolute; right: 6px; bottom: 6px; min-width: 20px; padding: 1px 6px; border-radius: 99px; background: #000c; color: #fff; font-size: 11px; font-weight: 600; text-align: center; }
+.stage .result.live { opacity: 0; transition: opacity .3s; image-rendering: auto; filter: saturate(1.05); }
+.stage .result.live.ready { opacity: 1; }
+.thumb.pending img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .9; }
+.thumb.pending span { position: relative; padding: 1px 6px; border-radius: 99px; background: #000a; color: #fff; }
 .thumb .live { position: absolute; inset: auto 0 0 0; padding: 2px 0; background: color-mix(in srgb, var(--accent) 80%, transparent); color: #fff; font-size: 10.5px; font-weight: 600; text-align: center; }
 .nav-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; border: 0; background: #000a; color: #fff; font-size: 26px; line-height: 1; cursor: pointer; backdrop-filter: blur(6px); z-index: 2; }
 .nav-arrow:hover { background: #000d; }

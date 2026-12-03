@@ -6,6 +6,7 @@ REST
   GET    /api/jobs                   all jobs, newest first
   POST   /api/jobs                   {kind, model, params} -> job
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
+  GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
   POST   /api/jobs/{id}/cancel
   DELETE /api/jobs/{id}?index=I      removes the job and its files (or only output I)
   POST   /api/jobs/{id}/reveal       shows the output in Finder
@@ -47,7 +48,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from urllib.parse import parse_qs
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
@@ -175,6 +176,13 @@ async def get_job(job_id: str, wait: float = 0):
     if not job:
         raise HTTPException(404, "no such job")
     return asdict(job) | {"files": [str(config.OUTPUTS / rel) for rel in job.outputs]}
+
+
+@app.get("/api/jobs/{job_id}/preview")
+def job_preview(job_id: str):
+    if not (data := engines.PREVIEWS.get(job_id)):
+        raise HTTPException(404, "no preview yet")
+    return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
 
 
 @app.post("/api/jobs/{job_id}/cancel")
