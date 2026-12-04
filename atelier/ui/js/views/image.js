@@ -5,7 +5,7 @@ import { generate, modelPicker, promptExamples, restore, studio } from "./studio
 const SIZES = { "1:1": [1024, 1024], "4:3": [1184, 880], "3:4": [880, 1184], "16:9": [1360, 768], "9:16": [768, 1360], "2K": [2048, 2048] };
 
 // Kept across tab switches so the prompt is never lost.
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "1:1", width: 1024, height: 1024, steps: 40, guidance: 1, seed: "", count: 1, image: null, strength: 0.6 };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "1:1", width: 1024, height: 1024, steps: 40, guidance: 1, seed: "", count: 1, image: null, strength: 0.6, edit_image: null };
 
 export function imageView() {
   const go = h("button", { class: "btn primary" }, "Generate");
@@ -13,7 +13,9 @@ export function imageView() {
   const build = () => {
     const picker = modelPicker("image", Object.assign(form, { onModel: build }));
     const m = state.models.find((x) => x.id === form.model);
-    const prompt = h("textarea", { placeholder: "A cinematic portrait of…", autofocus: true }, form.prompt);
+    const edit = !!form.edit_image; // with a photo the prompt is an instruction and the job edits that photo
+    go.textContent = edit ? "Edit photo" : "Generate";
+    const prompt = h("textarea", { placeholder: edit ? "Change her jacket to a red raincoat…" : "A cinematic portrait of…", autofocus: true }, form.prompt);
     prompt.oninput = () => (form.prompt = prompt.value);
     prompt.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.click(); }; // a handler that returns false cancels the key
     const neg = h("input", { type: "text", placeholder: "Things to avoid (optional)", value: form.negative_prompt });
@@ -24,29 +26,32 @@ export function imageView() {
       h("button", { class: `chip${r === form.ratio ? " on" : ""}`, onclick: () => { form.ratio = r; [form.width, form.height] = SIZES[r]; build(); } }, r));
     controls.replaceChildren(...[
       h("h1", {}, "Image"),
-      h("p", { class: "sub" }, m ? m.description : "Text to image"),
+      h("p", { class: "sub" }, edit ? "Edits your photo: the person, pose and background stay as they are." : m ? m.description : "Text to image"),
       picker,
-      h("div", { class: "field" }, h("label", {}, "Prompt", promptExamples("image", form, SIZES, build), h("output", {}, "⌘↩ to generate")), prompt),
-      h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
+      h("div", { class: "field" }, h("label", {}, edit ? "What to change" : "Prompt", !edit && promptExamples("image", form, SIZES, build), h("output", {}, "⌘↩ to generate")), prompt),
+      h("div", { class: "field" }, h("label", {}, "Start from a photo (optional)"),
+        dropZone({ label: "Your photo", hint: "Drop a photo to edit it, or click to choose", value: form.edit_image, onChange: (n) => { form.edit_image = n; build(); } })),
+      !edit && h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
       slider("Images", form, "count", { min: 1, max: 8 }),
       h("details", {}, h("summary", {}, "Advanced"), h("div", {},
         h("div", { class: "field" }, h("label", {}, "Negative prompt"), neg),
         slider("Steps", form, "steps", { min: 4, max: 80 }),
         slider("Guidance", form, "guidance", { min: 1, max: 8, step: 0.5, fmt: (v) => (v === 1 ? "off" : v) }),
         h("div", { class: "field" }, h("label", {}, "Seed"), seed),
-        h("div", { class: "field" }, h("label", {}, "Start from image"),
+        !edit && h("div", { class: "field" }, h("label", {}, "Start from image"),
           dropZone({ label: "Image to image", value: form.image, onChange: (n) => (form.image = n), examples: "start" })),
-        slider("Change amount", form, "strength", { min: 0.1, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` }))),
+        !edit && slider("Change amount", form, "strength", { min: 0.1, max: 1, step: 0.05, fmt: (v) => `${Math.round(v * 100)}%` }))),
       h("div", { class: "sticky-go" }, go),
     ].filter(Boolean));
   };
   go.onclick = () => {
-    const { prompt, negative_prompt, width, height, steps, guidance, seed, count, image, strength } = form;
-    generate("image", form, { prompt, negative_prompt, width, height, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null }, go);
+    const { prompt, negative_prompt, width, height, steps, guidance, seed, count, strength, edit_image } = form;
+    const image = edit_image ? null : form.image; // an edit starts from the photo alone
+    generate("image", form, { prompt, negative_prompt, width, height, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null, edit_image }, go);
   };
   build();
   return studio("image", controls, {
-    onReuse: (job) => { restore(form, { ...job.params, model: job.model }, SIZES); build(); },
-    onInput: (p) => { restore(form, p, SIZES); build(); },
+    onReuse: (job) => { restore(form, { edit_image: null, ...job.params, model: job.model }, SIZES); build(); },
+    onInput: (p) => { restore(form, { edit_image: null, ...p }, SIZES); build(); }, // Refine in Image: image to image again
   });
 }

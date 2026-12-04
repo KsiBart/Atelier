@@ -594,3 +594,57 @@ def test_system_serves_the_samplers_last_snapshot(monkeypatch):
     assert client.get("/api/system").json() == {"cpu_percent": 7} and not calls  # fresh sample: no second ioreg
     server.history.append({"type": "system", "cpu_percent": 9, "at": time.time() - 5})
     assert client.get("/api/system").json() == {"cpu_percent": 1}  # stale (sampler stuck): measured now
+
+
+def test_edit_a_photo_validates_the_upload_and_reaches_the_image_engine():
+    photo = client.put("/api/uploads/me.jpg", content=b"jpeg").json()["name"]
+    job = {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "change the jacket to red"}}
+    assert client.post("/api/jobs", json=job | {"params": job["params"] | {"edit_image": "missing.jpg"}}).status_code == 400
+    assert client.post("/api/jobs", json=job | {"params": job["params"] | {"edit_image": "../settings.json"}}).status_code == 400
+    assert client.post("/api/jobs", json=job | {"params": job["params"] | {"edit_image": photo, "image": photo}}).status_code == 400  # one or the other
+    assert client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "x", "edit_image": photo}}).status_code == 400
+    assert client.post("/api/jobs", json=job | {"params": {"prompt": " ", "edit_image": photo}}).status_code == 400  # the instruction is required
+    seen = []
+    orig = FakeEngine.run
+    FakeEngine.run = lambda self, j, m, p: (seen.append((m.engine, j.params.get("edit_image"))), orig(self, j, m, p))[1]
+    try:
+        done = wait(client.post("/api/jobs", json=job | {"params": job["params"] | {"edit_image": photo}}).json()["id"])
+    finally:
+        FakeEngine.run = orig
+    assert done["state"] == "done" and done["params"]["edit_image"] == photo  # the Gallery's "Edited" badge reads it
+    assert seen == [("mlx_image", photo)]
+
+
+def test_edit_runs_the_edit_pipeline_on_the_photo(monkeypatch):
+    """The real engine module with mflux's two pipelines replaced: an edit loads QwenImage21Edit with the photo,
+    sizes the output from the photo's shape, and swaps out a loaded text-to-image copy instead of keeping both."""
+    pytest.importorskip("mflux")
+    from PIL import Image
+
+    from atelier.engines import mlx_image
+
+    calls = []
+
+    class Fake:
+        def __init__(self, **kw):
+            self.callbacks = types.SimpleNamespace(register=lambda cb: None, in_loop=types.SimpleNamespace(remove=lambda cb: None))
+
+        def generate_image(self, **kw):
+            calls.append((type(self).__name__, kw))
+            return types.SimpleNamespace(image=Image.new("RGBA", (kw["width"] or 64, kw["height"] or 64)))
+
+    monkeypatch.setattr(mlx_image, "QwenImage21", type("QwenImage21", (Fake,), {}))
+    monkeypatch.setattr(mlx_image, "QwenImage21Edit", type("QwenImage21Edit", (Fake,), {}))
+    monkeypatch.setattr(mlx_image, "_snapshot", lambda repo: None)
+    photo = config.UPLOADS / "portrait-test.jpg"
+    Image.new("RGB", (3000, 4000)).save(photo)  # a 12 MP phone photo, portrait
+    engine, model = mlx_image.Engine(), models.BY_ID["qwen-image-2.1"]
+    job = types.SimpleNamespace(id="edittest", params={"prompt": "a", "steps": 2}, outputs=[])
+    engine.run(job, model, lambda *a: None)
+    job = types.SimpleNamespace(id="edittest2", params={"prompt": "red coat", "edit_image": photo.name, "steps": 2, "guidance": 2}, outputs=[])
+    out = engine.run(job, model, lambda *a: None)
+    name, kw = calls[-1]
+    assert name == "QwenImage21Edit" and kw["image_paths"] == [str(photo)] and kw["negative_prompt"] == ""
+    assert (kw["width"], kw["height"]) == (job.params["width"], job.params["height"]) and kw["width"] < kw["height"]
+    assert kw["width"] % 32 == 0 and kw["height"] % 32 == 0 and kw["width"] * kw["height"] <= 1.1 * 1024**2
+    assert len(engine._models) == 1 and Image.open(out[0]).mode == "RGB"

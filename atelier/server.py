@@ -4,7 +4,8 @@ REST
   GET    /api/models                 catalog with install state
   POST   /api/models/{id}/install    start a download / install
   GET    /api/jobs                   all jobs, newest first
-  POST   /api/jobs                   {kind, model, params} -> job
+  POST   /api/jobs                   {kind, model, params} -> job. An image job with params.edit_image (an upload)
+                                     edits that photo: the prompt is the instruction, the rest of the photo is kept
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
   POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
@@ -177,9 +178,11 @@ async def create_job(request: Request):
 
 def _create_job(body: dict) -> dict:
     params = body.get("params") or {}
-    for key in ("image", "source", "target"):  # uploaded files must exist in the uploads folder
+    for key in ("image", "edit_image", "source", "target"):  # uploaded files must exist in the uploads folder
         if params.get(key) and not _upload(params[key]).exists():
             raise HTTPException(400, f"{key}: upload not found")
+    if params.get("edit_image") and (params.get("image") or body.get("kind") != "image"):
+        raise HTTPException(400, "edit_image is for image jobs, without image")
     if body.get("kind") in ("image", "video") and not str(params.get("prompt", "")).strip():
         raise HTTPException(400, "prompt is required")
     if body.get("kind") == "upscale" and (not params.get("image") or params.get("scale", 2) not in (2, 4)):

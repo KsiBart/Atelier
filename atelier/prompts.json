@@ -1,5 +1,5 @@
 {
-  "_about": "Example prompts offered in the Examples menu of each screen. Add your own in ~/Library/Application Support/Atelier/prompts.json with the same shape: they are listed first. params may set any of the screen's settings (width, height, count, steps, seconds, fast, ...). Keep people fictional.",
+  "_about": "Example prompts offered in the Examples menu of each screen. Add your own in prompts.json in the settings folder (~/Library/Application Support/<app name>) with the same shape: they are listed first. params may set any of the screen's settings (width, height, count, steps, seconds, fast, ...). Keep people fictional.",
   "image": [
     {
       "label": "Cozy reading nook",

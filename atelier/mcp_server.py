@@ -78,18 +78,23 @@ async def generate_image(
     model: str = "qwen-image-2.1",
     image_path: str | None = None,
     strength: float | None = None,
+    edit_path: str | None = None,
 ) -> dict:
     """Generate 1-8 images from a text prompt and return their PNG paths.
 
     width/height: up to ~2048, snapped to the model's grid (e.g. 1360x768 for 16:9).
     model: "qwen-image-2.1" (best) or "qwen-image-2.1-turbo" (fast, 8 steps); see list_models.
     image_path + strength (0-1): image to image, starting from that local file.
+    edit_path: edit that local photo instead; the prompt is the instruction ("change her jacket to a red raincoat")
+    and the rest of the photo (person, pose, background) is kept. width/height then follow the photo.
     """
     params = {"prompt": prompt, "width": width, "height": height, "count": count,
               "negative_prompt": negative_prompt, "seed": seed}
     if steps:
         params["steps"] = steps
-    if image_path:
+    if edit_path:
+        params["edit_image"] = await _upload(edit_path)
+    elif image_path:
         params |= {"image": await _upload(image_path), "strength": strength if strength is not None else 0.6}
     return await _run("image", model, params, ctx)
 
