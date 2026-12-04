@@ -256,6 +256,9 @@ JOBS_FILE = HOME / "jobs.jsonl"
 
 # Every Hugging Face download (mflux, diffusers, our own) lands in the models folder. Set before those libraries import.
 os.environ["HF_HUB_CACHE"] = str(HF_CACHE)
+# Plain HTTP, not Xet: a Xet transfer hung for good with no error (BiRefNet, 2026-12-04), while HTTP times out after
+# 10 s without bytes, so models._download can resume and retry
+os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 
 
 def paths() -> dict:

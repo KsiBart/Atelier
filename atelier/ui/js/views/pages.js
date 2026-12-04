@@ -49,6 +49,7 @@ export function modelsView() {
       h("div", { class: "meta" }, h("span", { class: "tag" }, m.kind.replace("_", " ")), h("span", {}, `${m.size_gb} GB`), m.repo && h("span", {}, m.repo)),
       update && h("p", { style: "font-size:12.5px" }, "The publisher updated these weights. ", h("a", { href: update.url, target: "_blank" }, "What changed")),
       progress != null && h("div", { class: "bar" }, h("i", { style: `width:${pct(progress)}` })),
+      s.state === "downloading" && s.stage && h("p", { style: "font-size:12.5px" }, s.stage),
       s.error && h("p", { class: "err-text" }, s.error),
       h("div", { class: "actions" },
         (s.state !== "installed" || update) && h("button", { class: "btn", disabled: s.state === "downloading", onclick: () => api.install(m.id).catch((e) => toast(e.message, true)) },

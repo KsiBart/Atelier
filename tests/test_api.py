@@ -879,3 +879,34 @@ def test_heic_upload_becomes_a_png_every_engine_reads(tmp_path):
     job = client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "x", "image": name, "shape": "original"}})
     assert job.status_code == 200 and job.json()["params"]["width"] > job.json()["params"]["height"]
     assert client.put("/api/uploads/broken.heic", content=b"not a photo").status_code == 400
+
+
+def test_a_stalled_download_resumes_over_plain_http(monkeypatch):
+    import httpx
+
+    from huggingface_hub import constants
+
+    assert constants.HF_HUB_DISABLE_XET  # Xet hung with no error; HTTP times out after 10 s without bytes
+    model = models.BY_ID["qwen-image-2.1-turbo"]
+    blobs = config.HF_CACHE / f"models--{model.repo.replace('/', '--')}" / "blobs"
+    blobs.mkdir(parents=True, exist_ok=True)
+    calls, stages = [], []
+    monkeypatch.setattr(models, "plan_files", lambda repo, ignore: ([("a.safetensors", 300), ("b.safetensors", 100)], "abc"))
+    monkeypatch.setattr(models, "RETRY_WAIT", 0)
+
+    def download(repo, name, revision=None):
+        calls.append(name)
+        if calls.count(name) == 1 and name == "a.safetensors":  # the first try writes part of the file, then stalls
+            (blobs / "x.incomplete").write_bytes(b"0" * 120)
+            time.sleep(1.3)  # the watcher reports the partial bytes meanwhile
+            stages.append(models.status(model)["status"])
+            raise httpx.ReadTimeout("The read operation timed out")
+        (blobs / "x.incomplete").unlink(missing_ok=True)
+
+    monkeypatch.setattr(models, "hf_hub_download", download)
+    models._download(model)
+    assert calls == ["a.safetensors", "a.safetensors", "b.safetensors"]
+    assert stages[0]["done"] == 120  # live bytes inside the file, not a frozen bar
+    assert models.status(model)["status"]["state"] == "installed"
+    models._marker(model).unlink()
+    models._progress.pop(model.id)

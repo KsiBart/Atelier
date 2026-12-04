@@ -185,9 +185,24 @@ def _download(model: Model):
             set_(state="downloading", done=0, total=total)
             done = 0
             for name, size in files:
-                hf_hub_download(model.repo, name, revision=sha)
+                for attempt in range(1, RETRIES + 1):
+                    watch = threading.Thread(target=_watch_bytes, args=(model.repo, done, set_, stop := threading.Event()), daemon=True)
+                    watch.start()
+                    try:
+                        hf_hub_download(model.repo, name, revision=sha)  # resumes a partial file
+                        break
+                    except GatedRepoError:
+                        raise
+                    except Exception:  # a stalled (10 s without bytes) or dropped connection
+                        if attempt == RETRIES:
+                            raise
+                        set_(stage=f"Connection stalled, retrying ({attempt} of {RETRIES - 1})")
+                        time.sleep(RETRY_WAIT)
+                    finally:
+                        stop.set()
+                        watch.join()
                 done += size
-                set_(done=done)
+                set_(done=done, stage="")
             _marker(model).write_text(json.dumps({"installed": time.strftime("%Y-%m-%d %H:%M:%S"), "revision": sha}))
             _drop_old_revisions(model.repo, sha)
             _updates.get("models", {}).pop(model.id, None)
@@ -196,6 +211,19 @@ def _download(model: Model):
         set_(state="gated", error=f"Request access on {model.license_url}, then sign in under Settings → Hugging Face.")
     except Exception as e:  # shown in the Models screen; the user can retry
         set_(state="error", error=str(e))
+
+
+RETRIES, RETRY_WAIT = 4, 5  # tries per file; a retry resumes where the last one stopped
+
+
+def _watch_bytes(repo: str, done: int, set_, stop: threading.Event) -> None:
+    """Live progress inside a big file (a 10 GB shard otherwise froze the bar for minutes): the partial file's size."""
+    blobs = config.HF_CACHE / f"models--{repo.replace('/', '--')}" / "blobs"
+    while not stop.wait(1):
+        try:
+            set_(done=done + sum(f.stat().st_size for f in blobs.glob("*.incomplete")))
+        except OSError:
+            pass
 
 
 def start_download(model: Model) -> None:
