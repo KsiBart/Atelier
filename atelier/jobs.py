@@ -12,6 +12,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 
 from . import config, crashlog, engines
+from .engines import memory
 from .models import BY_ID
 
 
@@ -37,6 +38,8 @@ class Job:
 
 
 MAX_WORKERS = 3  # one per engine: two jobs never share an engine
+MEMORY_POLL = 3  # seconds between memory checks while a job waits to load its model
+MEMORY_WAIT = 600  # then the job fails instead of waiting on
 
 
 class Queue:
@@ -166,6 +169,8 @@ class Queue:
     def _run(self, job: Job) -> list:
         name = BY_ID[job.model].engine
         progress = lambda frac, stage="": self._progress(job, frac, stage)  # noqa: E731
+        if name not in engines._loaded:  # shortcut: a loaded engine swapping models (Turbo, edit) frees its copy first, so it is not checked
+            self._wait_for_memory(job, name, progress)
         try:
             engine = engines.get(name, busy=self._busy_engines(job))
             return engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)
@@ -178,6 +183,28 @@ class Queue:
             progress(0, "Freeing memory, trying again")
             engine = engines.get(name, busy=self._busy_engines(job))
             return engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)
+
+    def _wait_for_memory(self, job: Job, name: str, progress) -> None:
+        """Before a model loads: if its peak does not fit in the memory macOS can hand out, free this copy's idle
+        models, then wait (Cancel works) until it fits, or fail after MEMORY_WAIT. Runs on the worker thread."""
+        model = BY_ID[job.model]
+        need, freed = memory.need(model), False
+        deadline = time.monotonic() + MEMORY_WAIT
+        while text := memory.shortfall(need):
+            if not freed and (freed := engines.unload_idle(name, self._busy_engines(job))):
+                progress(0, "Freeing memory")
+                crashlog.log.info("job %s: freed idle models for memory", job.id)
+            elif time.monotonic() > deadline:
+                raise RuntimeError(f"Not enough memory to load {model.name} after waiting {MEMORY_WAIT // 60} minutes. "
+                                   f"{text.removeprefix('Waiting for memory · ')}. Close other apps, then try again.")
+            else:
+                if job.stage != text:
+                    crashlog.log.info("job %s: %s", job.id, text)
+                progress(0, text)
+            for _ in range(int(MEMORY_POLL * 4)):  # cancel within a quarter second
+                if job.cancel_requested:
+                    raise Cancelled()
+                time.sleep(0.25)
 
     def _progress(self, job: Job, frac: float, stage: str):
         if job.cancel_requested:

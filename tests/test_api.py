@@ -48,6 +48,11 @@ engines.ENGINES["mlx_upscale"] = "fake_engine"
 (config.MODELS / "ltx-2.5.installed").write_text("test")
 (config.MODELS / "seedvr2-7b.installed").write_text("test")
 
+from atelier.engines import memory  # noqa: E402
+
+real_need = memory.need
+memory.need = lambda model: 0  # this Mac's real free memory must not hold up the tests; the memory tests set their own
+
 from atelier.server import app  # noqa: E402
 
 client = TestClient(app)
@@ -728,3 +733,78 @@ def test_original_shape_sizes_the_job_from_the_start_image():
     assert client.post("/api/jobs", json=video | {"params": {"prompt": "x", "shape": "original"}}).status_code == 400  # no image
     assert client.post("/api/jobs", json=video | {"params": {"prompt": "x", "image": junk, "shape": "original"}}).status_code == 400
     assert client.post("/api/jobs", json=video | {"params": {"prompt": "x", "image": portrait, "shape": "square"}}).status_code == 400
+
+
+GB = 2**30
+
+
+@pytest.fixture
+def mac(monkeypatch):
+    """A 256 GB Mac whose free memory the test sets (mac.available), one other copy of the app using 75 GB."""
+    state = types.SimpleNamespace(available=200 * GB, swap=0)
+    monkeypatch.setattr(memory.psutil, "virtual_memory", lambda: types.SimpleNamespace(total=256 * GB, available=state.available))
+    monkeypatch.setattr(memory.psutil, "swap_memory", lambda: types.SimpleNamespace(used=state.swap))
+    monkeypatch.setattr(memory, "RESERVE", 25 * GB)
+    monkeypatch.setattr(config, "other_copies", lambda: [types.SimpleNamespace(pid=1)])
+    monkeypatch.setattr(memory, "_footprint", lambda p: 75 * GB)
+    monkeypatch.setattr(memory, "need", lambda model: 40 * GB)
+    import atelier.jobs as jobs_mod
+    monkeypatch.setattr(jobs_mod, "MEMORY_POLL", 0.25)
+    engines.unload_all()  # the guard checks only before a model loads
+    yield state
+    engines.unload_all()
+
+
+def submit_image():
+    return client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "m"}}).json()["id"]
+
+
+def test_a_model_that_fits_loads_at_once(mac):
+    assert wait(submit_image())["state"] == "done"
+
+
+def test_a_model_that_does_not_fit_waits_then_loads_when_memory_frees(mac):
+    mac.available, mac.swap = 47 * GB, 24 * GB  # 22 GB above the reserve
+    job_id = submit_image()
+    job = wait(job_id, states=("running",))
+    time.sleep(0.5)
+    job = next(j for j in client.get("/api/jobs").json() if j["id"] == job_id)
+    assert job["state"] == "running" and job["progress"] == 0
+    assert job["stage"] == f"Waiting for memory · 40 GB needed, 22 GB free (another copy of {config.DISPLAY_NAME} is using 75 GB) · swap 24 GB in use"
+    mac.available = 70 * GB
+    assert wait(job_id)["state"] == "done"
+
+
+def test_waiting_frees_this_copys_idle_models_first(mac):
+    unloaded = []
+    engines._loaded["ltx_video"] = types.SimpleNamespace(unload=lambda: (unloaded.append(1), setattr(mac, "available", 70 * GB)))
+    mac.available = 47 * GB
+    config.save_settings({"keep_models_loaded": True})
+    try:
+        assert wait(submit_image())["state"] == "done" and unloaded and "ltx_video" not in engines._loaded
+    finally:
+        config.save_settings({"keep_models_loaded": None})
+
+
+def test_cancel_while_waiting_for_memory(mac):
+    mac.available = 30 * GB
+    job_id = submit_image()
+    wait(job_id, states=("running",))
+    client.post(f"/api/jobs/{job_id}/cancel")
+    assert wait(job_id)["state"] == "cancelled"
+
+
+def test_waiting_for_memory_gives_up_with_a_clear_message(mac, monkeypatch):
+    import atelier.jobs as jobs_mod
+    monkeypatch.setattr(jobs_mod, "MEMORY_WAIT", 1)
+    mac.available = 30 * GB
+    job = wait(submit_image())
+    assert job["state"] == "error" and "Not enough memory to load Qwen-Image 2.1 after waiting" in job["error"]
+    assert "40 GB needed, 5 GB free" in job["error"]
+
+
+def test_memory_need_is_the_measured_peak_but_never_more_than_a_quiet_mac_has(monkeypatch):
+    monkeypatch.setattr(memory, "RESERVE", 16 * GB)
+    for total, gb in ((256, 72), (64, 16), (32, 0)):
+        monkeypatch.setattr(memory.psutil, "virtual_memory", lambda t=total: types.SimpleNamespace(total=t * GB))
+        assert real_need(models.BY_ID["ltx-2.5"]) == gb * GB

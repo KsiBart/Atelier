@@ -10,12 +10,18 @@ RESERVE (10% of RAM, at least 16 GB) always stays with macOS, the display and ot
 used: no fixed percentage. The cap never exceeds the GPU's recommended working set (iogpu.wired_limit_mb). If a job
 needs more than the budget, the engine raises its normal out-of-memory error and the Mac keeps running.
 Lessons from the ComfyUI mps_fixes work (2026-11-09/12).
+
+Before a model loads, the job also waits for room (`need`, `shortfall`, used by jobs.Queue): on 2026-12-04 the
+owner's copy held 75 GB while test copies loaded models next to it, and macOS ran out of application memory.
 """
 
+import ctypes
 import re
 import subprocess
 
 import psutil
+
+from .. import config
 
 RESERVE = max(16 * 2**30, int(psutil.virtual_memory().total * 0.10))
 MINIMUM = 8 * 2**30  # below this nothing runs anyway; the job will fail cleanly with out-of-memory
@@ -57,3 +63,41 @@ def cap_mlx() -> int | None:
         return limit
     except Exception:
         return None
+
+
+GB = 2**30
+SWAP_WARN = 8 * GB
+
+
+def need(model) -> int:
+    """Bytes a job of `model` needs free before its model loads: its measured peak, capped at half the RAM minus the
+    reserve. shortcut: peaks were measured on an Ultra in bf16; a smaller Mac (8/4-bit, video CPU offload) needs less,
+    so it waits only for the room a quiet Mac has. Measure peaks per setting to sharpen."""
+    total = psutil.virtual_memory().total
+    return max(0, min(int(model.peak_gb * GB), total // 2 - RESERVE))
+
+
+def _footprint(proc) -> int:
+    """A process's physical footprint (what Activity Monitor shows, GPU buffers included; RSS misses those)."""
+    buf = (ctypes.c_uint64 * 64)()  # rusage_info_v2; ri_phys_footprint is field 9
+    try:
+        if ctypes.CDLL("/usr/lib/libproc.dylib").proc_pid_rusage(proc.pid, 2, buf) == 0:
+            return buf[9]
+        return proc.memory_info().rss
+    except (OSError, psutil.Error):
+        return 0
+
+
+def shortfall(need_bytes: int) -> str | None:
+    """None when `need_bytes` fits in what macOS can hand out now (free + reclaimable, minus RESERVE); else the stage
+    text a waiting job shows, naming other copies of the app and heavy swap."""
+    room = psutil.virtual_memory().available - RESERVE
+    if need_bytes <= room:
+        return None
+    text = f"Waiting for memory · {need_bytes / GB:.0f} GB needed, {max(0, room) / GB:.0f} GB free"
+    if copies := [f for p in config.other_copies() if (f := _footprint(p)) >= GB]:  # an idle copy holds <1 GB
+        who = "another copy" if len(copies) == 1 else f"{len(copies)} other copies"
+        text += f" ({who} of {config.DISPLAY_NAME} {'is' if len(copies) == 1 else 'are'} using {sum(copies) / GB:.0f} GB)"
+    if (swap := psutil.swap_memory().used) > SWAP_WARN:
+        text += f" · swap {swap / GB:.0f} GB in use"
+    return text

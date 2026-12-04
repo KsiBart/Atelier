@@ -31,6 +31,7 @@ class Model:
     ignore: tuple[str, ...] = ()  # glob patterns of repo files we never need
     defaults: dict = field(default_factory=dict)  # default generation settings shown in the UI
     license_url: str | None = None
+    peak_gb: float = 0  # memory a job takes at its peak, model load included (M5 Ultra, bf16); engines/memory.py waits for it
 
 
 CATALOG: list[Model] = [
@@ -42,6 +43,7 @@ CATALOG: list[Model] = [
         description="Best open image model. Photoreal, sharp text, follows long prompts. Native MLX.",
         repo="Qwen/Qwen-Image-2.1",
         size_gb=33.1,
+        peak_gb=54,  # editing a photo; text to image ~46
         defaults={"steps": 40, "guidance": 1.0, "width": 1024, "height": 1024},
         license_url="https://huggingface.co/Qwen/Qwen-Image-2.1",
     ),
@@ -53,6 +55,7 @@ CATALOG: list[Model] = [
         description="8-step version of Qwen-Image 2.1 for fast drafts.",
         repo="Qwen/Qwen-Image-2.1-Turbo",
         size_gb=32.5,
+        peak_gb=54,
         defaults={"steps": 8, "guidance": 1.0, "width": 1024, "height": 1024},
         license_url="https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo",
     ),
@@ -64,6 +67,7 @@ CATALOG: list[Model] = [
         description="Realistic short video with sound, from text or from a start image.",
         repo="Lightricks/LTX-2.5-Diffusers",
         size_gb=62,
+        peak_gb=72,
         ignore=("transformer_full/*", "*distilled-lora*", "prompt_enhancer/*", "README.md", ".gitattributes"),
         defaults={"width": 1280, "height": 704, "frames": 121, "fps": 24},
         license_url="https://huggingface.co/Lightricks/LTX-2.5-Diffusers",
@@ -76,6 +80,7 @@ CATALOG: list[Model] = [
         description="Upscaler for your results (×2, ×4): adds real detail instead of blurring. One step, native MLX.",
         repo="numz/SeedVR2_comfyUI",  # ByteDance's SeedVR2 as safetensors, the files mflux loads (Apache 2.0)
         size_gb=17,
+        peak_gb=37,
         ignore=("*fp8*", "*3b*", "*sharp*", "README.md", ".gitattributes"),
         license_url="https://huggingface.co/ByteDance-Seed/SeedVR2-7B",
     ),
@@ -86,6 +91,7 @@ CATALOG: list[Model] = [
         engine="facefusion",
         description="Face swap for images and video. Keeps FaceFusion's own content filter.",
         size_gb=2,
+        peak_gb=4,
         license_url="https://github.com/facefusion/facefusion/blob/master/LICENSE.md",
     ),
 ]

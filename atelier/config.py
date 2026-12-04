@@ -61,18 +61,24 @@ def move_previous_folders(home: Path = Path.home(), volume: Path = Path("/Volume
     return moved
 
 
+def other_copies() -> list:
+    """Other running copies of the app (`-m atelier.app` processes), as psutil processes."""
+    import psutil
+    out = []
+    for p in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            if p.info["pid"] != os.getpid() and "atelier.app" in (p.info["cmdline"] or []):
+                out.append(p)
+        except psutil.Error:
+            continue
+    return out
+
+
 def _only_copy_starting() -> bool:
     """This process is the app (not a test, a script or an agent's MCP server) and no other copy of it runs."""
     if os.environ.get("ATELIER_HOME") or "atelier.app" not in getattr(sys, "orig_argv", []):
         return False
-    import psutil
-    for p in psutil.process_iter(["pid", "cmdline"]):
-        try:
-            if p.info["pid"] != os.getpid() and "atelier.app" in (p.info["cmdline"] or []):
-                return False
-        except psutil.Error:
-            continue
-    return True
+    return not other_copies()
 
 
 MOVED = move_previous_folders() if _only_copy_starting() else []
