@@ -12,7 +12,7 @@ Other agents: add an MCP server with the command `uv --directory <path to this r
 
 | Tool | Does |
 |---|---|
-| `generate_image(prompt, width, height, count, negative_prompt, seed, steps, model, image_path, strength)` | 1–8 PNGs; `image_path` = image to image from a local file |
+| `generate_image(prompt, width, height, count, negative_prompt, seed, steps, model, image_path, strength, edit_path)` | 1–8 PNGs; `image_path` = image to image from a local file; `edit_path` = edit that local photo by instruction (the prompt), keeping the rest of it |
 | `generate_video(prompt, seconds, width, height, fast, negative_prompt, seed, image_path)` | 2–10 s MP4 with sound; `image_path` = start image |
 | `list_models()` | what is installed |
 
@@ -45,7 +45,7 @@ While an image run is going, `outputs` grows as each image finishes, so a client
 
 Upscale: `kind: "upscale"`, `model: "seedvr2-7b"`, params `image` (an upload, e.g. from `/use`) and `scale` (2 or 4).
 
-Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image`. The full route list is at the top of `atelier/server.py`.
+Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength, edit_image`. `edit_image` (an upload, not together with `image`) edits that photo: the prompt is the instruction ("change her jacket to a red raincoat"), the person, pose and background stay; the output follows the photo's shape at about 1 MP (`width`/`height` are ignored and set to the real size). HEIC photos are converted with `sips`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image`. The full route list is at the top of `atelier/server.py`.
 
 ## From other devices (iPhone app)
 

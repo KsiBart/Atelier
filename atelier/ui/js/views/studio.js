@@ -138,6 +138,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "",
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           media(j.outputs[0]),
+          j.params.edit_image && h("span", { class: "badge" }, "Edited"),
           j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
           busy && h("span", { class: "live" }, pct(j.progress)))];
       }),

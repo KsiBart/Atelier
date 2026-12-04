@@ -2,10 +2,14 @@
 
 Params (all optional except prompt): prompt, negative_prompt, width, height, steps, guidance, seed, count,
 image (an uploaded file name, for image-to-image) and strength (0..1, how much of that image to keep).
+edit_image (an uploaded photo) turns the job into an edit: the prompt is an instruction ("change her jacket to a red
+raincoat") and Qwen-Image 2.1's edit pipeline keeps the rest of the photo. Same weights, so nothing extra to download;
+the output follows the photo's aspect ratio at about 1 megapixel, and width/height are ignored.
 """
 
 import io
 import random
+import subprocess
 import time
 from pathlib import Path
 
@@ -14,7 +18,10 @@ import numpy as np
 import mlx.core as mx
 from PIL import Image
 from mflux.models.common.config import ModelConfig
+from mflux.models.qwen21.latent_creator.qwen_image21_latent_creator import QwenImage21LatentCreator
+from mflux.models.qwen21.variants.edit.qwen_image_21_edit import QwenImage21Edit
 from mflux.models.qwen21.variants.txt2img.qwen_image_21 import QwenImage21
+from mflux.utils.exif_orientation import open_oriented
 
 from .. import config
 from . import PREVIEWS, output_path, read_ahead
@@ -72,20 +79,24 @@ class Engine:
     def __init__(self):
         self._models: dict[tuple, QwenImage21] = {}
 
-    def _model(self, model_id: str, progress) -> QwenImage21:
+    def _model(self, model_id: str, progress, edit: bool = False) -> QwenImage21 | QwenImage21Edit:
         precision = config.settings()["image_precision"]
-        key = (model_id, precision)
+        key = (model_id, precision, edit)
         cap_mlx()  # before loading and before every job: never take the memory macOS needs (engines/memory.py)
         if key not in self._models:
-            self._models.clear()  # a precision change replaces the loaded copy instead of keeping two
+            # a precision or mode change replaces the loaded copy: the edit pipeline holds its own copy of the same
+            # weights (plus the vision tower), and two copies would double the memory
+            self._models.clear()
             quantize = None if precision == "bf16" else int(precision)
             snapshot = _snapshot(BY_ID[model_id].repo)
             if snapshot:
                 read_ahead(sorted(snapshot.rglob("*.safetensors")), progress)
-            self._models[key] = QwenImage21(quantize=quantize, model_config=CONFIGS[model_id]())
+            self._models[key] = (QwenImage21Edit if edit else QwenImage21)(quantize=quantize, model_config=CONFIGS[model_id]())
         return self._models[key]
 
     def run(self, job, model, progress):
+        if job.params.get("edit_image"):
+            return self._edit(job, model, progress)
         p = job.params
         d = model.defaults
         progress(0, "Loading model")
@@ -119,8 +130,59 @@ class Engine:
         job.params["seed"] = seed  # so the gallery can show and reuse it
         return outputs
 
+    def _edit(self, job, model, progress):
+        """Edit an uploaded photo by instruction; like run(), each result lands in job.outputs as soon as it is saved."""
+        p, d = job.params, model.defaults
+        photo = _readable(config.UPLOADS / p["edit_image"])
+        with open_oriented(photo) as im:
+            width, height = QwenImage21LatentCreator.dimensions(EDIT_RESOLUTION, im.width / im.height)
+        job.params["width"], job.params["height"] = width, height  # the real output size, for the live preview and the gallery
+        progress(0, "Loading model")
+        qwen = self._model(model.id, progress, edit=True)
+        count = max(1, min(8, int(p.get("count", 1))))
+        seed = int(p.get("seed") if p.get("seed") not in (None, "", -1) else random.randrange(2**31))
+        guidance = float(p.get("guidance", d["guidance"]))
+        outputs = []
+        for i in range(count):
+            cb = _Progress(progress, i, count, job)
+            qwen.callbacks.register(cb)
+            try:
+                result = qwen.generate_image(
+                    seed=seed + i,
+                    prompt=p["prompt"],
+                    negative_prompt=(p.get("negative_prompt") or "") if guidance > 1 else None,  # the edit pipeline needs one for guidance
+                    num_inference_steps=int(p.get("steps", d["steps"])),
+                    guidance=guidance,
+                    width=width,
+                    height=height,
+                    image_paths=[str(photo)],
+                    output_resolution=EDIT_RESOLUTION,
+                )
+            finally:
+                qwen.callbacks.in_loop.remove(cb)
+            out = output_path(job, "png", i)
+            result.image.convert("RGB").save(out)  # the edit pipeline returns RGBA; a photo stays opaque
+            outputs.append(out)
+            job.outputs.append(str(out.relative_to(config.OUTPUTS)))
+            progress((i + 1) / count, f"Edit {i + 1} of {count} ready")
+        job.params["seed"] = seed
+        return outputs
+
     def unload(self):
         self._models.clear()
+
+
+EDIT_RESOLUTION = 1024  # pixel budget of an edit (output ~1 MP); the size mflux validated the edit pipeline at
+
+
+def _readable(path: Path) -> Path:
+    """HEIC/HEIF photos (iPhone) are turned into PNG with macOS's own sips: Pillow cannot open them without a plugin."""
+    if path.suffix.lower() not in (".heic", ".heif"):
+        return path
+    png = path.with_suffix(".png")
+    if not png.exists():
+        subprocess.run(["sips", "-s", "format", "png", str(path), "--out", str(png)], check=True, capture_output=True, timeout=120)
+    return png
 
 
 def _snap(px) -> int:
