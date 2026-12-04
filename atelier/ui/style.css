@@ -278,3 +278,17 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
 .progress-card .bar.load i { background: color-mix(in srgb, var(--text) 45%, transparent); } /* reading the model from disk */
+
+/* Avatars */
+.avatar-new { margin-bottom: 18px; max-width: 760px; }
+.avatar-new textarea { min-height: 84px; }
+.photo-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.photo-slots .drop { min-height: 110px; }
+.avatars .refs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.avatars .refs img { width: 100%; aspect-ratio: 7/9; object-fit: cover; border-radius: 8px; background: var(--panel-2); }
+.avatars .avatar-name { flex: 1; font: inherit; font-weight: 600; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; color: var(--text); }
+.avatars .avatar-name:hover, .avatars .avatar-name:focus { border-color: var(--border); }
+.avatars .bar { margin-top: 6px; }
+.avatar-chip { display: inline-flex; align-items: center; gap: 6px; }
+.avatar-chip img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-left: -5px; }
+.avatar-pick { display: flex; flex-direction: column; gap: 10px; }

@@ -5,6 +5,8 @@ image (an uploaded file name, for image-to-image) and strength (0..1, how much o
 edit_image (an uploaded photo) turns the job into an edit: the prompt is an instruction ("change her jacket to a red
 raincoat") and Qwen-Image 2.1's edit pipeline keeps the rest of the photo. Same weights, so nothing extra to download;
 the output follows the photo's aspect ratio at about 1 megapixel, and width/height are ignored.
+_refs (set by avatars.py only, never by a client: absolute paths of an avatar's reference pictures, maybe none) runs
+the same edit pipeline with those pictures as images 1..n at width x height; _index offsets the output file numbers.
 """
 
 import io
@@ -96,7 +98,7 @@ class Engine:
         return self._models[key]
 
     def run(self, job, model, progress):
-        if job.params.get("edit_image"):
+        if job.params.get("edit_image") or "_refs" in job.params:
             return self._edit(job, model, progress)
         p = job.params
         d = model.defaults
@@ -134,10 +136,14 @@ class Engine:
     def _edit(self, job, model, progress):
         """Edit an uploaded photo by instruction; like run(), each result lands in job.outputs as soon as it is saved."""
         p, d = job.params, model.defaults
-        photo = _readable(config.UPLOADS / p["edit_image"])
-        with open_oriented(photo) as im:
-            width, height = QwenImage21LatentCreator.dimensions(EDIT_RESOLUTION, im.width / im.height)
-        job.params["width"], job.params["height"] = width, height  # the real output size, for the live preview and the gallery
+        if "_refs" in p:  # an avatar: its references at a small budget (bigger ones pull the picture towards them)
+            photos, budget = [Path(r) for r in p["_refs"]], AVATAR_REF_RESOLUTION
+            width, height = int(p["width"]), int(p["height"])
+        else:
+            photos, budget = [_readable(config.UPLOADS / p["edit_image"])], EDIT_RESOLUTION
+            with open_oriented(photos[0]) as im:
+                width, height = QwenImage21LatentCreator.dimensions(EDIT_RESOLUTION, im.width / im.height)
+            job.params["width"], job.params["height"] = width, height  # the real output size, for the live preview and the gallery
         progress(0, "Loading model")
         qwen = self._model(model.id, progress, edit=True)
         count = max(1, min(8, int(p.get("count", 1))))
@@ -156,12 +162,12 @@ class Engine:
                     guidance=guidance,
                     width=width,
                     height=height,
-                    image_paths=[str(photo)],
-                    output_resolution=EDIT_RESOLUTION,
+                    image_paths=[str(f) for f in photos],
+                    output_resolution=budget,
                 )
             finally:
                 qwen.callbacks.in_loop.remove(cb)
-            out = output_path(job, "png", i)
+            out = output_path(job, "png", i + int(p.get("_index", 0)))
             result.image.convert("RGB").save(out)  # the edit pipeline returns RGBA; a photo stays opaque
             outputs.append(out)
             job.outputs.append(str(out.relative_to(config.OUTPUTS)))
@@ -175,6 +181,7 @@ class Engine:
 
 
 EDIT_RESOLUTION = 1024  # pixel budget of an edit (output ~1 MP); the size mflux validated the edit pipeline at
+AVATAR_REF_RESOLUTION = 512  # pixel budget of an avatar's references (docs/AVATARS.md): enough for the face, frees the scene
 
 
 def _readable(path: Path) -> Path:

@@ -1,0 +1,147 @@
+"""Avatars: the store, the API and the multi-step jobs, with the fake engine from test_api (no models, no FaceFusion)."""
+
+import io
+import sys
+
+import pytest
+from PIL import Image
+
+from test_api import client, wait  # noqa: F401  (sets up the temporary home and the fake engines)
+
+from atelier import avatars, config, server
+from atelier.engines import facefusion
+
+
+def png(name: str = "p.png", size=(64, 80)) -> str:
+    buf = io.BytesIO()
+    Image.new("RGB", size, (200, 150, 120)).save(buf, "PNG")
+    return client.put(f"/api/uploads/{name}", content=buf.getvalue()).json()["name"]
+
+
+@pytest.fixture
+def seen(monkeypatch):
+    """Every params dict the fake engine ran with."""
+    calls = []
+    fake = sys.modules["fake_engine"].Engine
+    real = fake.run
+
+    def run(self, job, model, progress):
+        calls.append((model.id, dict(job.params)))
+        return real(self, job, model, progress)
+
+    monkeypatch.setattr(fake, "run", run)
+    return calls
+
+
+def test_avatar_from_photos_is_ready_and_served():
+    r = client.post("/api/avatars", json={"name": "Mira", "photos": [png(), png()]}).json()["avatar"]
+    assert r["state"] == "ready" and len(r["refs"]) == 2 and not r["has_embedding"]  # no FaceFusion in tests: no embedding
+    assert client.get(r["urls"][0]).status_code == 200
+    assert r["id"] in [a["id"] for a in client.get("/api/avatars").json()]
+    assert "embedding" not in client.get(f"/api/avatars/{r['id']}").json()
+
+
+def test_avatar_from_description_draws_three_references(seen):
+    body = client.post("/api/avatars", json={"name": "Tomas", "description": "a fictional man, ginger beard", "seed": 5}).json()
+    assert body["avatar"]["state"] == "creating" and body["job"]["kind"] == "avatar"
+    job = wait(body["job"]["id"])
+    assert job["state"] == "done" and len(job["outputs"]) == 3 and len(set(job["outputs"])) == 3
+    a = client.get(f"/api/avatars/{body['avatar']['id']}").json()
+    assert a["state"] == "ready" and len(a["refs"]) == 3
+    prompts = [p["prompt"] for m, p in seen if p.get("_refs") is not None][-3:]
+    assert "ginger beard" in prompts[0] and "image 1" in prompts[1] and [p["_refs"] for _, p in seen[-3:]][0] == []
+
+
+def test_image_job_with_avatar_uses_its_references(seen):
+    a = client.post("/api/avatars", json={"name": "Ana", "photos": [png(), png(), png()]}).json()["avatar"]
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1",
+                                         "params": {"prompt": "on a beach at sunset", "avatar": a["id"], "count": 2, "width": 1000, "height": 1000}}).json()
+    done = wait(job["id"])
+    assert done["state"] == "done" and len(done["outputs"]) == 2 and done["params"]["identity"] == [None, None]
+    _, p = seen[-1]
+    assert len(p["_refs"]) == 3 and all(r.startswith(str(avatars.DIR)) for r in p["_refs"])
+    assert "on a beach at sunset" in p["prompt"] and "images 1, 2 and 3" in p["prompt"]
+    assert p["width"] == 992 and p["height"] == 992  # the edit pipeline's 32 px grid
+
+
+def test_face_lock_and_scores(monkeypatch):
+    swapped = []
+
+    def swap(sources, target, out, progress, **kw):
+        swapped.append((sources, target))
+        out.write_bytes(b"locked")
+
+    def embed(files):
+        return [{"path": str(f), "embedding": [1.0, 0.0] if "ref-" in str(f) else [0.6, 0.8]} for f in files]
+
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(facefusion, "swap", swap)
+    monkeypatch.setattr(avatars, "embed", embed)
+    a = client.post("/api/avatars", json={"name": "Lock", "photos": [png()]}).json()["avatar"]
+    assert a["has_embedding"]
+    done = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1",
+                                               "params": {"prompt": "in a cafe", "avatar": a["id"]}}).json()["id"])
+    assert done["state"] == "done" and done["params"]["identity"] == [0.6]
+    assert (config.OUTPUTS / done["outputs"][0]).read_bytes() == b"locked"
+    assert not list(config.OUTPUTS.rglob("*.raw.*"))  # the unlocked picture is gone
+    assert swapped and swapped[0][0][0].parent == avatars.DIR / a["id"]
+
+
+def test_video_with_avatar_makes_a_start_frame(seen):
+    a = client.post("/api/avatars", json={"name": "Vid", "photos": [png()]}).json()["avatar"]
+    (config.MODELS / "qwen-image-2.1.installed").write_text("test")
+    job = client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {
+        "prompt": "walks along the shore", "avatar": a["id"], "width": 1280, "height": 704, "frames": 49, "fps": 24}}).json()
+    done = wait(job["id"])
+    assert done["state"] == "done" and len(done["outputs"]) == 1
+    start = done["params"]["image"]
+    assert (config.UPLOADS / start).exists()  # the start frame is an ordinary upload now: Reuse brings it back
+    assert [m for m, _ in seen[-2:]] == ["qwen-image-2.1", "ltx-2.5"]
+    assert seen[-1][1]["image"] == start and "avatar" not in seen[-1][1]
+
+
+@pytest.mark.parametrize("params, status", [
+    ({"prompt": "x", "_refs": ["/etc/passwd"]}, 400),
+    ({"prompt": "x", "avatar": "000000000000"}, 404),
+    ({"prompt": "x", "avatar": "../../etc"}, 404),
+])
+def test_rejects_bad_avatar_jobs(params, status):
+    assert client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": params}).status_code == status
+
+
+def test_rejects_bad_avatar_requests():
+    assert client.post("/api/jobs", json={"kind": "avatar", "model": "qwen-image-2.1", "params": {"avatar": "x"}}).status_code == 400
+    assert client.post("/api/avatars", json={"name": "", "description": "x"}).status_code == 400
+    assert client.post("/api/avatars", json={"name": "N"}).status_code == 400
+    not_a_picture = client.put("/api/uploads/x.png", content=b"nope").json()["name"]
+    assert client.post("/api/avatars", json={"name": "N", "photos": [not_a_picture]}).status_code == 400
+    assert client.post("/api/avatars", json={"name": "N", "photos": [png()] * 5}).status_code == 400
+
+
+def test_edit_and_delete():
+    a = client.post("/api/avatars", json={"name": "Old", "photos": [png()]}).json()["avatar"]
+    b = client.patch(f"/api/avatars/{a['id']}", json={"name": "New", "photos": [png(), png()]}).json()
+    assert b["name"] == "New" and len(b["refs"]) == 2 and b["refs"][0] != a["refs"][0]
+    assert not (avatars.DIR / a["id"] / a["refs"][0]).exists()
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "avatar": a["id"], "slow": True}}).json()
+    wait(job["id"], states=("running",))
+    assert client.delete(f"/api/avatars/{a['id']}").status_code == 409  # in use
+    client.post(f"/api/jobs/{job['id']}/cancel")
+    wait(job["id"])
+    assert client.delete(f"/api/avatars/{a['id']}").json() == {"ok": True}
+    assert not (avatars.DIR / a["id"]).exists() and client.get(f"/api/avatars/{a['id']}").status_code == 404
+
+
+def test_cancelled_drawing_settles_as_error():
+    body = client.post("/api/avatars", json={"name": "Gone", "description": "a fictional woman"}).json()
+    client.post(f"/api/jobs/{body['job']['id']}/cancel")
+    wait(body["job"]["id"])
+    a = client.get(f"/api/avatars/{body['avatar']['id']}").json()
+    assert a["state"] in ("error", "ready")  # cancelled before or after it drew anything
+
+
+def test_lan_may_use_avatars_but_nothing_else_new():
+    allowed = server._lan_allowed
+    assert allowed("GET", "/api/avatars") and allowed("GET", "/avatars/abc/ref-0.png") and allowed("POST", "/api/avatars")
+    assert allowed("PATCH", "/api/avatars/abc") and allowed("DELETE", "/api/avatars/abc") and allowed("POST", "/api/avatars/abc/draw")
+    assert not allowed("PUT", "/api/avatars/abc") and not allowed("POST", "/api/settings")

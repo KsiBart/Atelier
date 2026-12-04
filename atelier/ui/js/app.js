@@ -2,16 +2,17 @@
 
 import { api, boot, brandName, jobsOf, screenOf, state, subscribe } from "./store.js";
 import { duration, h, pct, toast } from "./ui.js";
+import { avatarsView } from "./views/avatars.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
 import { galleryView, modelsView, monitorView } from "./views/pages.js";
 import { settingsView } from "./views/settings.js";
 import { videoView } from "./views/video.js";
 
-const VIEWS = { image: imageView, video: videoView, faceswap: faceswapView, gallery: galleryView, models: modelsView, monitor: monitorView, settings: settingsView };
+const VIEWS = { avatars: avatarsView, image: imageView, video: videoView, faceswap: faceswapView, gallery: galleryView, models: modelsView, monitor: monitorView, settings: settingsView };
 const main = document.getElementById("view");
 
-const KINDS = { image: "Image", video: "Video", faceswap: "Face swap" };
+const KINDS = { image: "Image", video: "Video", faceswap: "Face swap", avatars: "Avatar" };
 const label = (kind) => ({ upscale: "Upscale", remove_background: "Remove background" })[kind] || KINDS[kind] || kind;
 const unseen = new Map(); // kind -> "done" | "error": finished while you were on another screen
 let current;
@@ -19,6 +20,7 @@ let current;
 function route() {
   const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : state.settings?.values.start_view || "image";
   current = name;
+  if (["avatars", "image", "video"].includes(name)) api.avatars().catch(() => {}); // made on another device meanwhile
   unseen.delete(name);
   activity();
   main.firstChild?.cleanup?.();
@@ -104,7 +106,7 @@ subscribe((w) => {
   if (w === "jobs" || w?.finished) activity();
 });
 // After a crash: what was running when the app last died (the log has the details). Stays until dismissed.
-const WHAT = { image: "an image", video: "a video", faceswap: "a face swap", upscale: "an upscale", remove_background: "a background removal" };
+const WHAT = { image: "an image", video: "a video", faceswap: "a face swap", upscale: "an upscale", remove_background: "a background removal", avatar: "an avatar" };
 async function crashNotice() {
   const c = await api.crash().catch(() => null);
   const el = document.getElementById("crash");

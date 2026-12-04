@@ -62,37 +62,44 @@ class Engine:
             raise RuntimeError("FaceFusion is not installed yet. Install it from the Models screen.")
         p = job.params
         source, target = config.UPLOADS / p["source"], config.UPLOADS / p["target"]
-        is_video = target.suffix.lower() in VIDEO_SUFFIXES
-        out = output_path(job, "mp4" if is_video else target.suffix.lstrip(".").lower())  # FaceFusion 3.9 keeps the target's format
-        processors = ["face_swapper"] + (["face_enhancer"] if p.get("enhance", True) else [])
-        cmd = [
-            str(PYTHON), "facefusion.py", "headless-run",
-            "--source-paths", str(source),
-            "--target-path", str(target),
-            "--output-path", str(out),
-            "--processors", *processors,
-            "--face-swapper-model", config.settings()["face_swap_model"],
-            "--execution-providers", config.settings()["face_swap_execution"], "cpu",
-            "--output-video-quality", "90",
-            "--log-level", "info",
-        ]  # fmt: skip
-        progress(0, "Swapping faces")
-        log = config.LOGS / f"facefusion-{job.id}.log"
-        with subprocess.Popen(cmd, cwd=DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc, open(log, "w") as f:
-            try:
-                for line in _lines(proc.stdout):
-                    f.write(line + "\n")
-                    if m := _PERCENT.findall(line):
-                        progress(int(m[-1]) / 100, "Processing frames" if is_video else "Swapping faces")
-            except BaseException:  # cancelled or failed: never leave FaceFusion running
-                proc.kill()
-                raise
-        if proc.returncode != 0 or not out.exists():
-            raise RuntimeError(f"FaceFusion failed (exit {proc.returncode}). See {log}")
+        out = output_path(job, "mp4" if target.suffix.lower() in VIDEO_SUFFIXES else target.suffix.lstrip(".").lower())  # FaceFusion 3.9 keeps the target's format
+        swap([source], target, out, progress, enhance=p.get("enhance", True), log=config.LOGS / f"facefusion-{job.id}.log")
         return [out]
 
     def unload(self):
         pass
+
+
+def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool = True, log: Path | None = None, stage: str = "") -> None:
+    """Put the face of `sources` (several pictures of one person are averaged) onto `target`, written to `out`.
+    progress(fraction, stage); raises when FaceFusion fails or finds nothing to do (no face, content filter)."""
+    is_video = target.suffix.lower() in VIDEO_SUFFIXES
+    processors = ["face_swapper"] + (["face_enhancer"] if enhance else [])
+    cmd = [
+        str(PYTHON), "facefusion.py", "headless-run",
+        "--source-paths", *map(str, sources),
+        "--target-path", str(target),
+        "--output-path", str(out),
+        "--processors", *processors,
+        "--face-swapper-model", config.settings()["face_swap_model"],
+        "--execution-providers", config.settings()["face_swap_execution"], "cpu",
+        "--output-video-quality", "90",
+        "--log-level", "info",
+    ]  # fmt: skip
+    stage = stage or ("Processing frames" if is_video else "Swapping faces")
+    progress(0, stage)
+    log = log or config.LOGS / f"facefusion-{out.stem}.log"
+    with subprocess.Popen(cmd, cwd=DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc, open(log, "w") as f:
+        try:
+            for line in _lines(proc.stdout):
+                f.write(line + "\n")
+                if m := _PERCENT.findall(line):
+                    progress(int(m[-1]) / 100, stage)
+        except BaseException:  # cancelled or failed: never leave FaceFusion running
+            proc.kill()
+            raise
+    if proc.returncode != 0 or not out.exists():
+        raise RuntimeError(f"FaceFusion failed (exit {proc.returncode}). See {log}")
 
 
 def _lines(stream):

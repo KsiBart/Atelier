@@ -51,7 +51,10 @@ async def _upload(path: str) -> str:
 
 
 async def _run(kind: str, model: str, params: dict, ctx: Context) -> dict:
-    job = await asyncio.to_thread(_call, "POST", "/api/jobs", {"kind": kind, "model": model, "params": params})
+    return await _run_existing(await asyncio.to_thread(_call, "POST", "/api/jobs", {"kind": kind, "model": model, "params": params}), ctx)
+
+
+async def _run_existing(job: dict, ctx: Context) -> dict:
     try:
         while job["state"] in ("queued", "running"):
             job = await asyncio.to_thread(_call, "GET", f"/api/jobs/{job['id']}?wait=2")
@@ -62,7 +65,7 @@ async def _run(kind: str, model: str, params: dict, ctx: Context) -> dict:
     if job["state"] != "done":
         raise RuntimeError(job["error"] or f"job {job['state']}")
     return {"job_id": job["id"], "files": job["files"], "seed": job["params"].get("seed"),
-            "seconds": round(job["finished"] - job["started"], 1)}
+            "seconds": round(job["finished"] - job["started"], 1)} | ({"identity": job["params"]["identity"]} if "identity" in job["params"] else {})
 
 
 @mcp.tool()
@@ -79,6 +82,7 @@ async def generate_image(
     image_path: str | None = None,
     strength: float | None = None,
     edit_path: str | None = None,
+    avatar: str | None = None,
 ) -> dict:
     """Generate 1-8 images from a text prompt and return their PNG paths.
 
@@ -88,11 +92,15 @@ async def generate_image(
     image_path + strength (0-1): image to image, starting from that local file.
     edit_path: edit that local photo instead; the prompt is the instruction ("change her jacket to a red raincoat")
     and the rest of the photo (person, pose, background) is kept. width/height then follow the photo.
+    avatar: an avatar id or name (see list_avatars): the image shows that same person, the prompt is the scene ("on a
+    beach at sunset, white linen shirt"). The result also has "identity": each image's face match (0-1, >0.5 = same person).
     """
     params = {"prompt": prompt, "width": width or 1024, "height": height or 1024, "count": count,
               "negative_prompt": negative_prompt, "seed": seed}
     if steps:
         params["steps"] = steps
+    if avatar:
+        params["avatar"] = await _avatar_id(avatar)
     if edit_path:
         params["edit_image"] = await _upload(edit_path)
     elif image_path:
@@ -113,21 +121,61 @@ async def generate_video(
     negative_prompt: str = "",
     seed: int | None = None,
     image_path: str | None = None,
+    avatar: str | None = None,
 ) -> dict:
     """Generate a 2-10 s video with sound (MP4) from a prompt, optionally starting from a local image.
 
     width/height: 1280x704 (16:9, the default), 704x1280 (9:16) or 960x960 (1:1). With image_path and no
     width/height the video keeps the start image's shape (a 3:4 photo stays portrait) at about the same pixel count.
     fast=True: one pass, quicker, lower quality.
+    avatar: an avatar id or name (see list_avatars): the video shows that same person. Without image_path a start frame
+    of the avatar in the scene is drawn first (about a minute more).
     """
     fps = 24
     params = {"prompt": prompt, "width": width or 1280, "height": height or 704, "fps": fps, "frames": max(2, min(10, seconds)) * fps + 1,
               "fast": fast, "negative_prompt": negative_prompt, "seed": seed}
+    if avatar:
+        params["avatar"] = await _avatar_id(avatar)
     if image_path:
         params["image"] = await _upload(image_path)
         if width is None and height is None:
             params["shape"] = "original"
     return await _run("video", "ltx-2.5", params, ctx)
+
+
+async def _avatar_id(avatar: str) -> str:
+    found = await asyncio.to_thread(_call, "GET", "/api/avatars")
+    for a in found:
+        if avatar in (a["id"], a["name"]) or avatar.lower() == a["name"].lower():
+            return a["id"]
+    raise ValueError(f"no avatar {avatar!r}; have: {', '.join(a['name'] for a in found) or 'none'}")
+
+
+@mcp.tool()
+async def list_avatars() -> list[dict]:
+    """Avatars: reusable people to put in images and videos (generate_image / generate_video with avatar=...)."""
+    found = await asyncio.to_thread(_call, "GET", "/api/avatars")
+    return [{"id": a["id"], "name": a["name"], "description": a["description"], "state": a["state"], "error": a["error"]} for a in found]
+
+
+@mcp.tool()
+async def create_avatar(name: str, ctx: Context, description: str = "", photo_paths: list[str] | None = None) -> dict:
+    """Create an avatar: a fictional person to reuse in images and videos.
+
+    description: what the person looks like (age, face, hair, eyes, marks); the app draws a front portrait, a side view
+    and a full body (about a minute or two). Or photo_paths: 1-4 local photos of a fictional or consenting person, used as
+    they are. Returns the avatar with its reference picture paths.
+    """
+    body = {"name": name, "description": description}
+    if photo_paths:
+        body["photos"] = [await _upload(p) for p in photo_paths]
+    made = await asyncio.to_thread(_call, "POST", "/api/avatars", body)
+    if made.get("job"):
+        await _run_existing(made["job"], ctx)
+    a = await asyncio.to_thread(_call, "GET", f"/api/avatars/{made['avatar']['id']}")
+    if a["state"] != "ready":
+        raise RuntimeError(a.get("error") or f"avatar {a['state']}")
+    return {"id": a["id"], "name": a["name"], "references": a["files"]}
 
 
 @mcp.tool()

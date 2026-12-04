@@ -1,7 +1,7 @@
 // App state + the server connection. Views read `state` and re-render on `subscribe`.
 
 let promptsCache; // example prompts, loaded once per window
-export const state = { models: [], jobs: new Map(), system: null, history: [], settings: null, updates: null, brand: {} };
+export const state = { models: [], avatars: [], jobs: new Map(), system: null, history: [], settings: null, updates: null, brand: {} };
 // The product's shown name, from brand/brand.json (one file for the whole app; see its _about).
 export const brandName = () => state.brand.name ?? "";
 const listeners = new Set();
@@ -68,7 +68,15 @@ export const api = {
     await api.models();
   },
   applyUpdate: () => call("POST", "/api/updates/apply"),
+  avatars: async () => { state.avatars = await call("GET", "/api/avatars"); emit("avatars"); },
+  createAvatar: (body) => call("POST", "/api/avatars", body).then(async (r) => { if (r.job) setJob(r.job); await api.avatars(); return r; }),
+  patchAvatar: (id, body) => call("PATCH", `/api/avatars/${id}`, body).then(async (r) => { await api.avatars(); return r; }),
+  drawAvatar: (id, body = {}) => call("POST", `/api/avatars/${id}/draw`, body).then(async (r) => { setJob(r.job); await api.avatars(); return r; }),
+  deleteAvatar: (id) => call("DELETE", `/api/avatars/${id}`).then(() => api.avatars()),
 };
+
+function setJob(job) { if (!state.jobs.has(job.id)) { state.jobs.set(job.id, job); emit("jobs"); } }
+export const avatarOf = (id) => state.avatars.find((a) => a.id === id);
 
 export const setting = (key) => state.settings?.values[key];
 
@@ -78,7 +86,7 @@ function applyTheme() {
   else document.documentElement.dataset.theme = theme;
 }
 
-export const screenOf = (kind) => (kind === "upscale" || kind === "remove_background" ? "image" : kind); // these live with their image
+export const screenOf = (kind) => ({ upscale: "image", remove_background: "image", avatar: "avatars" })[kind] || kind; // these live with their image; drawing an avatar with Avatars
 export const jobsOf = (kind) =>
   [...state.jobs.values()].filter((j) => !kind || screenOf(j.kind) === kind).sort((a, b) => b.created - a.created);
 export const activeJob = () => [...state.jobs.values()].find((j) => j.state === "running");
@@ -108,6 +116,7 @@ function connect() {
       state.jobs.set(msg.job.id, msg.job);
       emit("jobs");
       if (before?.state === "running" && msg.job.state !== "running") emit({ finished: msg.job });
+      if (msg.job.kind === "avatar" && before?.state !== msg.job.state) api.avatars().catch(() => {}); // drawn, failed or stopped
     } else if (msg.type === "history") {
       state.history = msg.items;
       state.system = msg.items.at(-1) || null;
@@ -131,7 +140,7 @@ export async function boot() {
   state.brand = await fetch("brand/brand.json").then(r => r.json());
   document.title = state.brand.name;
   document.getElementById("brandName").textContent = state.brand.name;
-  await Promise.all([api.models(), api.jobs(), api.settings(), api.updates()]);
+  await Promise.all([api.models(), api.jobs(), api.settings(), api.updates(), api.avatars()]);
   setInterval(() => api.updates().catch(() => {}), 30 * 60 * 1000); // the server checks on its own; this picks up its results
   connect();
 }

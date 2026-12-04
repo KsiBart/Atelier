@@ -34,6 +34,16 @@ REST
   GET    /api/crash                  what was running when the app last died (null if it ended cleanly or was dismissed)
   POST   /api/crash/dismiss          hide that notice
   GET    /api/info                   {name, version, key_required}: what a phone shows before it connects
+  GET    /api/avatars                newest first; each {id, name, description, state (creating|ready|error), refs, urls,
+                                     job, error, has_embedding}. Pictures at /avatars/<id>/<file>. See docs/AVATARS.md
+  POST   /api/avatars                {name, description, model?, seed?} draws the references (a job of kind "avatar") ->
+                                     {avatar, job}; or {name, photos: [upload names]} uses your photos as they are -> {avatar}
+  GET    /api/avatars/{id}
+  PATCH  /api/avatars/{id}           {name?, description?, photos?: [upload names] (replaces the references)}
+  POST   /api/avatars/{id}/draw      {description?, model?, seed?}: draw the references again -> {avatar, job}
+  DELETE /api/avatars/{id}           the avatar and its pictures (results made with it stay)
+                                     Using one: an image or video job with params.avatar (id); params.face_lock (default
+                                     true) runs FaceFusion over the result; the job's params.identity gets each result's score
 For agents: the running server's address is in <settings folder>/server.json; `atelier-mcp` wraps this API as MCP tools.
 Other devices (Settings → Network, off by default) reach only the routes in _lan_allowed, with the access key if set.
 Requests from a web page of another origin are refused, so a website cannot drive the local API.
@@ -66,7 +76,7 @@ from urllib.parse import parse_qs
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
-from . import config, crashlog, engines, models, monitor, network, updates
+from . import avatars, config, crashlog, engines, models, monitor, network, updates
 from .jobs import Queue
 
 UI = Path(__file__).parent / "ui"
@@ -80,10 +90,12 @@ LOOPBACK = {"127.0.0.1", "::1", "testclient"}
 
 def _lan_allowed(method: str, path: str) -> bool:
     """What another device may do: generate, watch, list, open, delete results. Never settings, updates or the Mac."""
-    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs", "/api/prompts") or path.startswith(("/api/jobs/", "/outputs/", "/uploads/", "/assets/samples/", "/brand/"))):
+    if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs", "/api/prompts", "/api/avatars") or path.startswith(("/api/jobs/", "/api/avatars/", "/outputs/", "/uploads/", "/avatars/", "/assets/samples/", "/brand/"))):
         return True
     return (
-        (method == "POST" and (path == "/api/jobs" or (path.startswith("/api/jobs/") and path.endswith(("/cancel", "/use")))))
+        (method == "POST" and (path in ("/api/jobs", "/api/avatars") or (path.startswith("/api/jobs/") and path.endswith(("/cancel", "/use")))
+                               or (path.startswith("/api/avatars/") and path.endswith("/draw"))))
+        or (method in ("PATCH", "DELETE") and path.startswith("/api/avatars/"))
         or (method == "DELETE" and path.startswith("/api/jobs/"))
         or (method == "PUT" and path.startswith("/api/uploads/"))
         or (method == "POST" and path.startswith("/api/samples/"))
@@ -152,7 +164,7 @@ async def _same_origin_only(request: Request, call_next):
 async def _revalidate_ui(request: Request, call_next):
     """UI files change with every update: make WebKit revalidate them (cheap 304s) instead of serving a stale app."""
     response = await call_next(request)
-    if not request.url.path.startswith(("/outputs/", "/uploads/")):
+    if not request.url.path.startswith(("/outputs/", "/uploads/", "/avatars/")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -190,6 +202,21 @@ def _create_job(body: dict) -> dict:
         raise HTTPException(400, "body: {kind, model, params} with params an object")
     if not isinstance(params.get("prompt", ""), str):
         raise HTTPException(400, "prompt: text")
+    if any(str(k).startswith("_") for k in params):  # _refs etc. are set by avatars.py only
+        raise HTTPException(400, "params: unknown key")
+    if body.get("kind") == "avatar":
+        raise HTTPException(400, "avatars are made with POST /api/avatars")
+    if params.get("avatar") is not None:
+        a = _avatar(params["avatar"])
+        if body.get("kind") not in ("image", "video") or params.get("edit_image"):
+            raise HTTPException(400, "avatar: for image and video jobs, without edit_image")
+        if a["state"] != "ready" or not a["refs"]:
+            raise HTTPException(409, f"{a['name']} is not ready yet")
+        if body.get("kind") == "video" and not params.get("image"):
+            try:
+                avatars.start_model(params)
+            except RuntimeError as e:
+                raise HTTPException(409, str(e))
     for key in ("image", "edit_image", "source", "target"):  # uploaded files must exist in the uploads folder
         if params.get(key) and not isinstance(params[key], str):
             raise HTTPException(400, f"{key}: an upload name")
@@ -345,6 +372,120 @@ def _heic_to_png(path: Path) -> str:
     if done.returncode or not png.exists():
         raise HTTPException(400, "This photo could not be read. Try a JPEG or PNG.")
     return png.name
+
+
+def _avatar(avatar_id) -> dict:
+    try:
+        a = avatars.get(str(avatar_id))
+    except KeyError:
+        raise HTTPException(404, "no such avatar") from None
+    job = queue.jobs.get(a.get("job") or "")
+    if a["state"] == "creating" and (not job or job.state in ("cancelled", "error")):  # its job never ran or was stopped
+        a = avatars.update(a["id"], state="error" if not a["refs"] else "ready", error=job.error if job and job.error else "Stopped before it finished.")
+    return a
+
+
+def _photos(names) -> list[Path]:
+    if not isinstance(names, list) or not 1 <= len(names) <= avatars.MAX_REFS or not all(isinstance(n, str) for n in names):
+        raise HTTPException(400, f"photos: 1 to {avatars.MAX_REFS} upload names")
+    paths = [_upload(n) for n in names]
+    for p in paths:
+        if not p.exists():
+            raise HTTPException(400, "photos: upload not found")
+        _aspect(p)  # 400 unless it is a picture
+    return paths
+
+
+def _name(body: dict, required: bool = True) -> str | None:
+    name = str(body.get("name") or "").strip()[:60]
+    if required and not name:
+        raise HTTPException(400, "name is required")
+    return name or None
+
+
+def _draw(a: dict, body: dict) -> dict:
+    """Queue the job that draws an avatar's references from its description."""
+    model = _model(body.get("model") or next((m for m in ("qwen-image-2.1", "qwen-image-2.1-turbo") if models.is_installed(models.BY_ID[m])), "qwen-image-2.1"))
+    if model.kind != "image" or not models.is_installed(model):
+        raise HTTPException(409, f"{model.name} is not installed yet")
+    job = queue.submit("avatar", model.id, {"avatar": a["id"], "description": a["description"], "seed": body.get("seed"), "prompt": a["name"]})
+    return {"avatar": avatars.public(avatars.update(a["id"], state="creating", job=job.id, error=None)), "job": asdict(job)}
+
+
+@app.get("/api/avatars")
+def list_avatars():
+    for a in avatars.listing():
+        if a["state"] == "creating":
+            _avatar(a["id"])  # settles one whose job was stopped
+    return avatars.listing()
+
+
+@app.get("/api/avatars/{avatar_id}")
+def get_avatar(avatar_id: str):
+    return avatars.public(_avatar(avatar_id))
+
+
+@app.post("/api/avatars")
+async def create_avatar(request: Request):
+    body = await request.json()
+    return await asyncio.to_thread(_create_avatar, body if isinstance(body, dict) else {})
+
+
+def _create_avatar(body: dict) -> dict:
+    name, description = _name(body), str(body.get("description") or "").strip()[:2000]
+    if body.get("photos"):
+        return {"avatar": avatars.public(avatars.create(name, description, _photos(body["photos"])))}
+    if not description:
+        raise HTTPException(400, "describe the person, or give photos")
+    model_ok = body.get("model") is None or (body["model"] in models.BY_ID and models.BY_ID[body["model"]].kind == "image")
+    if not model_ok:
+        raise HTTPException(400, "model: an image model")
+    a = avatars.create(name, description)
+    try:
+        return _draw(a, body)
+    except HTTPException:
+        avatars.delete(a["id"])
+        raise
+
+
+@app.patch("/api/avatars/{avatar_id}")
+async def patch_avatar(avatar_id: str, request: Request):
+    body = await request.json()
+    return await asyncio.to_thread(_patch_avatar, avatar_id, body if isinstance(body, dict) else {})
+
+
+def _patch_avatar(avatar_id: str, body: dict) -> dict:
+    a = _avatar(avatar_id)
+    if a["state"] == "creating":
+        raise HTTPException(409, "still being drawn; wait or cancel its job")
+    photos = _photos(body["photos"]) if body.get("photos") is not None else None
+    desc = body.get("description")
+    a = avatars.update(avatar_id, name=_name(body, required=False), description=None if desc is None else str(desc).strip()[:2000])
+    if photos:
+        a = avatars.set_refs(a, photos)
+    return avatars.public(a)
+
+
+@app.post("/api/avatars/{avatar_id}/draw")
+async def draw_avatar(avatar_id: str, request: Request):
+    body = await request.json() if await request.body() else {}
+    a = _avatar(avatar_id)
+    if a["state"] == "creating":
+        raise HTTPException(409, "already being drawn")
+    if body.get("description"):
+        a = avatars.update(avatar_id, description=str(body["description"]).strip()[:2000])
+    if not a["description"]:
+        raise HTTPException(400, "describe the person first")
+    return _draw(a, body)
+
+
+@app.delete("/api/avatars/{avatar_id}")
+def delete_avatar(avatar_id: str):
+    a = _avatar(avatar_id)
+    if any(j.state in ("queued", "running") and (j.params.get("avatar") == a["id"]) for j in queue.jobs.values()):
+        raise HTTPException(409, "a job is using this avatar; cancel it or wait")
+    avatars.delete(a["id"])
+    return {"ok": True}
 
 
 @app.get("/api/system")
@@ -601,4 +742,5 @@ def _upload(name: str) -> Path:
 
 app.mount("/outputs", StaticFiles(directory=config.OUTPUTS), name="outputs")
 app.mount("/uploads", StaticFiles(directory=config.UPLOADS), name="uploads")
+app.mount("/avatars", StaticFiles(directory=avatars.DIR), name="avatars")
 app.mount("/", StaticFiles(directory=UI, html=True), name="ui")

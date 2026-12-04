@@ -21,7 +21,7 @@ class FakeEngine:
             outs = []
             for i in range(job.params["count"]):
                 time.sleep(0.3)
-                out = engines.output_path(job, "png", i)
+                out = engines.output_path(job, "png", i + job.params.get("_index", 0))
                 out.write_bytes(b"png")
                 outs.append(out)
                 job.outputs.append(str(out.relative_to(config.OUTPUTS)))

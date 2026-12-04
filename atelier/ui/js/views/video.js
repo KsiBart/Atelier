@@ -1,8 +1,9 @@
 import { dropZone, h, slider } from "../ui.js";
-import { aspectOf, fit, generate, modelPicker, promptExamples, restore, studio } from "./studio.js";
+import { aspectOf, avatarPicker, fit, generate, modelPicker, promptExamples, restore, studio } from "./studio.js";
+import { avatarOf } from "../store.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatar: null, face_lock: true };
 // "Original": the start image's shape at the pixel count of the model's default size, on LTX's grid (engines.GRID)
 const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
@@ -11,7 +12,8 @@ export function videoView() {
   const go = h("button", { class: "btn primary" }, "Generate video");
   const controls = h("div", { class: "controls" });
   const build = () => {
-    const prompt = h("textarea", { placeholder: "Describe the scene, the motion and the camera. Mention sounds and speech too." }, form.prompt);
+    const av = avatarOf(form.avatar);
+    const prompt = h("textarea", { placeholder: av ? `Where ${av.name} is and what happens: "walks along the shore at sunset, waves, wind"…` : "Describe the scene, the motion and the camera. Mention sounds and speech too." }, form.prompt);
     prompt.oninput = () => (form.prompt = prompt.value);
     prompt.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.click(); }; // a handler that returns false cancels the key
     const neg = h("input", { type: "text", placeholder: "Things to avoid (optional)", value: form.negative_prompt });
@@ -30,8 +32,9 @@ export function videoView() {
     };
     controls.replaceChildren(...[
       h("h1", {}, "Video"),
-      h("p", { class: "sub" }, "Realistic short clips with sound, from text or a start image."),
+      h("p", { class: "sub" }, av && !form.image ? `${av.name} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Realistic short clips with sound, from text or a start image."),
       modelPicker("video", Object.assign(form, { onModel: build })),
+      avatarPicker(form, build),
       h("div", { class: "field" }, h("label", {}, "Prompt", promptExamples("video", form, SIZES, build), h("output", {}, "⌘↩ to generate")), prompt),
       h("div", { class: "field" }, h("label", {}, "Start image (optional)"),
         dropZone({ label: "Animate an image", value: form.image, onChange: pickImage, examples: "start" })),
@@ -48,14 +51,14 @@ export function videoView() {
     ].filter(Boolean));
   };
   go.onclick = () => {
-    const { prompt, negative_prompt, width, height, seconds, fps, seed, image, fast } = form;
+    const { prompt, negative_prompt, width, height, seconds, fps, seed, image, fast, avatar } = form;
     const shape = image && form.ratio === "Original" ? "original" : null; // the server sizes it from the image
-    generate("video", form, { prompt, negative_prompt, width, height, shape, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast }, go);
+    generate("video", form, { prompt, negative_prompt, width, height, shape, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast, avatar, face_lock: avatar ? form.face_lock : null }, go);
   };
   build();
   return studio("video", controls, {
     onReuse: (job) => {
-      restore(form, { ...job.params, model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
+      restore(form, { avatar: null, ...job.params, model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
       if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
       const img = form.image;
       if (img && !form.aspect) aspectOf(img).then((a) => { if (form.image === img) { form.aspect = a; build(); } }, () => {});
@@ -67,4 +70,11 @@ export function videoView() {
       build();
     },
   });
+}
+
+// Avatars → "Use in Video": a clip of that person (a start frame is drawn first)
+export function useAvatarInVideo(id) {
+  Object.assign(form, { avatar: id, image: null, prompt: "" });
+  if (form.ratio === "Original") { form.ratio = "16:9"; [form.width, form.height] = SIZES["16:9"]; }
+  location.hash = "video";
 }

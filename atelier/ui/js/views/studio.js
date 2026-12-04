@@ -1,7 +1,7 @@
 // The shared two-column layout: a controls column (built by each view) and a canvas showing the
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
-import { api, jobsOf, screenOf, state, subscribe } from "../store.js";
+import { api, avatarOf, jobsOf, screenOf, state, subscribe } from "../store.js";
 import { deleteButton, downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
 
 const EMPTY = {
@@ -182,7 +182,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "",
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           thumb(j.outputs[0]),
-          j.params.edit_image && h("span", { class: "badge" }, "Edited"),
+          badge(j),
           j.kind === "remove_background" && h("span", { class: "badge" }, "Background removed"),
           j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
           busy && h("span", { class: "live" }, pct(j.progress)))];
@@ -211,6 +211,33 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
   const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, strip));
   root.cleanup = () => { off(); document.removeEventListener("keydown", keys); };
   return root;
+}
+
+// The strip's label for a result: Edited, or the avatar in it with its likeness (face match 0-1, >0.5 = same person)
+export function badge(j) {
+  const p = j.params;
+  if (p.edit_image) return h("span", { class: "badge" }, "Edited");
+  if (!p.avatar) return null;
+  const score = (p.identity || []).filter((x) => x != null);
+  return h("span", { class: "badge", title: score.length ? "Face match with the avatar (above 0.5: the same person)" : "" },
+    [avatarOf(p.avatar)?.name || "Avatar", score.length && Math.min(...score).toFixed(2)].filter(Boolean).join(" · "));
+}
+
+// "Avatar": put the same person in the picture (Avatars screen). With FaceFusion installed, its face is locked on afterwards.
+export function avatarPicker(form, rebuild) {
+  const ready = state.avatars.filter((a) => a.state === "ready");
+  if (form.avatar && !ready.some((a) => a.id === form.avatar)) form.avatar = null;
+  if (!ready.length) return h("div", { class: "field" }, h("label", {}, "Avatar"), h("a", { class: "sub", href: "#avatars" }, "Create an avatar to keep the same person in every picture ›"));
+  const chip = (a) => h("button", { class: `chip avatar-chip${(form.avatar ?? null) === (a?.id ?? null) ? " on" : ""}`, title: a?.description || "",
+    onclick: () => { form.avatar = a?.id ?? null; rebuild(); } }, a ? [h("img", { src: a.urls[0], alt: "" }), a.name] : "None");
+  const ff = state.models.find((m) => m.id === "facefusion")?.status.state === "installed";
+  const lock = h("input", { type: "checkbox", checked: form.face_lock !== false });
+  lock.onchange = () => (form.face_lock = lock.checked);
+  return h("div", { class: "avatar-pick" },
+    h("div", { class: "field" },
+      h("label", {}, "Avatar", form.avatar && !ff && h("output", {}, h("a", { href: "#models" }, "Install FaceFusion for the closest likeness"))),
+      h("div", { class: "chips" }, chip(null), ready.map(chip))),
+    form.avatar && ff && h("label", { class: "toggle", title: "FaceFusion puts the avatar's face onto the result: the closest likeness, a few seconds more" }, lock, "Lock the face"));
 }
 
 // "Loading model · 12 of 66 GB": the model is being read from disk (engines.read_ahead) -> 12/66, else null

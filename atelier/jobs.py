@@ -48,6 +48,7 @@ class Queue:
         self._pending: list[str] = []
         self._deleted: set[str] = set()
         self._mine: set[str] = set()  # submitted to this copy  # deleted by this copy: dropped from jobs.jsonl when it is compacted
+        self._using: dict[str, str] = {}  # job id -> the engine its current step runs on (avatar jobs use several)
         self._cv = threading.Condition()
         self._listeners: list = []
         self._load_history()
@@ -59,7 +60,7 @@ class Queue:
 
     # --- public ---------------------------------------------------------------------------------------
     def submit(self, kind: str, model: str, params: dict) -> Job:
-        if model not in BY_ID or BY_ID[model].kind != kind:
+        if model not in BY_ID or BY_ID[model].kind != ("image" if kind == "avatar" else kind):  # an avatar is drawn by an image model
             raise ValueError(f"unknown {kind} model: {model}")
         job = Job(kind=kind, model=model, params=params)
         with self._cv:
@@ -131,7 +132,7 @@ class Queue:
         running = [j for j in self.jobs.values() if j.state == "running"]
         if len(running) >= config.settings()["parallel_jobs"]:
             return None
-        busy = {BY_ID[j.model].engine for j in running}
+        busy = {self._using.get(j.id, BY_ID[j.model].engine) for j in running}
         for job_id in list(self._pending):
             job = self.jobs.get(job_id)
             if job is None:  # deleted while waiting
@@ -144,7 +145,7 @@ class Queue:
         return None
 
     def _busy_engines(self, but: Job) -> set[str]:
-        return {BY_ID[j.model].engine for j in self.jobs.values() if j.state == "running" and j is not but}
+        return {self._using.get(j.id, BY_ID[j.model].engine) for j in self.jobs.values() if j.state == "running" and j is not but}
 
     def _worker(self):
         while True:
@@ -176,13 +177,28 @@ class Queue:
                 self._cv.notify_all()
 
     def _run(self, job: Job) -> list:
-        name = BY_ID[job.model].engine
         progress = lambda frac, stage="": self._progress(job, frac, stage)  # noqa: E731
+        try:
+            if job.kind == "avatar" or job.params.get("avatar"):  # several engines in turn (avatars.py)
+                from . import avatars
+
+                def step(name, model_id, params, prog, outputs):
+                    sub = Job(kind=BY_ID[model_id].kind, model=model_id, params=params, id=job.id, outputs=outputs)
+                    return self._engine_run(job, name, sub, prog)
+
+                return avatars.run(job, step, progress)
+            return self._engine_run(job, BY_ID[job.model].engine, job, progress)
+        finally:
+            self._using.pop(job.id, None)
+
+    def _engine_run(self, job: Job, name: str, work: Job, progress) -> list:
+        """Run `work` (the job, or one step of an avatar job) on engine `name`: wait for memory, then the engine's thread."""
+        self._using[job.id] = name
         if name not in engines._loaded:  # shortcut: a loaded engine swapping models (Turbo, edit) frees its copy first, so it is not checked
-            self._wait_for_memory(job, name, progress)
+            self._wait_for_memory(job, name, progress, BY_ID[work.model])
         try:
             engine = engines.get(name, busy=self._busy_engines(job))
-            return engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)
+            return engines.on_own_thread(name, engine.run, work, BY_ID[work.model], progress)
         except Cancelled:
             raise
         except Exception as e:  # out of memory next to an idle model kept loaded: free it and try once more
@@ -191,12 +207,12 @@ class Queue:
             crashlog.log.warning("job %s ran out of memory; freed idle models, trying again: %s", job.id, e)
             progress(0, "Freeing memory, trying again")
             engine = engines.get(name, busy=self._busy_engines(job))
-            return engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)
+            return engines.on_own_thread(name, engine.run, work, BY_ID[work.model], progress)
 
-    def _wait_for_memory(self, job: Job, name: str, progress) -> None:
+    def _wait_for_memory(self, job: Job, name: str, progress, model=None) -> None:
         """Before a model loads: if its peak does not fit in the memory macOS can hand out, free this copy's idle
         models, then wait (Cancel works) until it fits, or fail after MEMORY_WAIT. Runs on the worker thread."""
-        model = BY_ID[job.model]
+        model = model or BY_ID[job.model]
         need, freed = memory.need(model), False
         deadline = time.monotonic() + MEMORY_WAIT
         while text := memory.shortfall(need):
