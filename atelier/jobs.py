@@ -87,8 +87,9 @@ class Queue:
         if not job:
             return
         with self._cv:
-            if job.id in self._pending:
-                self._pending.remove(job.id)
+            if job.id in self._pending or (job.state == "queued" and job.id not in self._mine):
+                if job.id in self._pending:  # not pending and not ours: left queued by a copy that is gone
+                    self._pending.remove(job.id)
                 job.state = "cancelled"
                 self._finish(job)
             else:

@@ -940,3 +940,13 @@ def test_unloading_an_mlx_engine_gives_its_memory_back(monkeypatch):
     engine._models = {"x": object()}
     engine.unload()
     assert engine._models == {} and cleared  # MLX's cache would otherwise keep the model's buffers
+
+
+def test_cancel_finishes_a_job_left_queued_by_a_copy_that_is_gone():
+    from atelier import server
+    from atelier.jobs import Job
+
+    orphan = Job(kind="image", model="qwen-image-2.1", params={"prompt": "left behind"})
+    server.queue.jobs[orphan.id] = orphan  # loaded from disk as queued, never pending in this copy
+    client.post(f"/api/jobs/{orphan.id}/cancel")
+    assert client.get(f"/api/jobs/{orphan.id}").json()["state"] == "cancelled"

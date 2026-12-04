@@ -91,3 +91,22 @@ def test_second_copy_on_the_same_folder_is_not_a_crash():
         crashlog._shared = False
         (config.LOGS / "running.json").unlink(missing_ok=True)
         sys.excepthook, threading.excepthook = hooks
+
+
+def test_a_restart_waits_for_the_old_copy_to_exit_instead_of_sharing():
+    import json
+    import subprocess
+
+    hooks = sys.excepthook, threading.excepthook
+    old = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5)"])
+    try:
+        _new_process()
+        import psutil
+        (config.LOGS / "running.json").write_text(json.dumps({"pid": old.pid, "started": psutil.Process(old.pid).create_time() + 1, "jobs": {}}))
+        crashlog.start("9.9.9")
+        assert not crashlog.shared()  # the old copy exited within the wait: this copy owns the folder and its jobs
+        crashlog.stop()
+    finally:
+        old.wait()
+        crashlog._shared = False
+        sys.excepthook, threading.excepthook = hooks

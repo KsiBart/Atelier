@@ -77,6 +77,9 @@ def start(version: str):
         prev = json.loads(previous.read_text()) if previous.exists() else None
     except ValueError:
         prev = {}
+    deadline = time.time() + 8  # a restart starts the new copy while the old one is still finishing its shutdown
+    while prev is not None and _alive(prev) and time.time() < deadline:
+        time.sleep(0.25)
     if prev is not None and _alive(prev):
         _shared = True  # e.g. a second launch that will fail on the port: not a crash
         log.warning("another copy (pid %s) is running on this data folder", prev.get("pid"))
@@ -123,7 +126,8 @@ def _on_term(signum, frame):
 def _alive(marker: dict) -> bool:
     """The process that wrote the marker still runs (same pid, started no later than the marker says)."""
     try:
-        return psutil.Process(marker["pid"]).create_time() <= marker.get("started", 0) + 5
+        p = psutil.Process(marker["pid"])
+        return p.create_time() <= marker.get("started", 0) + 5 and p.status() != psutil.STATUS_ZOMBIE  # exited, not yet reaped
     except (KeyError, TypeError, psutil.Error):
         return False
 
