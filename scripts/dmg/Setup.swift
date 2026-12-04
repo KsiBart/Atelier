@@ -15,8 +15,18 @@ let supportRoot = home.appendingPathComponent("Library/Application Support")
 let support = supportRoot.appendingPathComponent(name)
 // A folder under a previous brand name moves to the current one once, with a link left at the old path (the same as
 // config.move_previous_folders, which the app runs for the AI drive too).
+func hasFiles(_ dir: URL) -> Bool {
+    let items = fm.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey])
+    while let item = items?.nextObject() as? URL {
+        if (try? item.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { return true }
+    }
+    return false
+}
 for old in (info["PreviousNames"] as? String ?? "").split(separator: ":").map({ supportRoot.appendingPathComponent(String($0)) }) {
     let isLink = (try? old.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) ?? false
+    if !isLink, fm.fileExists(atPath: old.path), fm.fileExists(atPath: support.path), !hasFiles(support) {
+        try? fm.removeItem(at: support)  // only empty folders, made by anything that ran the app's code before the move
+    }
     if !isLink, fm.fileExists(atPath: old.path), !fm.fileExists(atPath: support.path),
        (try? fm.moveItem(at: old, to: support)) != nil {
         try? fm.createSymbolicLink(at: old, withDestinationURL: support)

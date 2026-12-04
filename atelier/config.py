@@ -17,6 +17,7 @@ or an unplugged drive. Folder resolution, first match wins:
 
 import json
 import os
+import shutil
 import sys
 import tomllib
 from pathlib import Path
@@ -44,6 +45,8 @@ def move_previous_folders(home: Path = Path.home(), volume: Path = Path("/Volume
     for parent in (home / "Library/Application Support", volume):
         for old_name in BRAND.get("previous_names", []):
             old, new = parent / old_name, parent / DISPLAY_NAME
+            if old.is_dir() and not old.is_symlink() and new.is_dir() and not any(f.is_file() for f in new.rglob("*")):
+                shutil.rmtree(new)  # only empty folders: made by anything that imported this module before the move
             if old.is_dir() and not old.is_symlink() and not new.exists():
                 old.rename(new)
                 old.symlink_to(new)

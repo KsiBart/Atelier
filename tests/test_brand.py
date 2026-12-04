@@ -22,6 +22,7 @@ def test_folders_follow_the_brand_and_old_ones_move_once(tmp_path):
         (parent / old / "outputs/a.png").write_text("x")
     (support / old / "settings.json").write_text(json.dumps({"models_dir": str(volume / old / "models"), "theme": "dark"}))
 
+    (volume / config.DISPLAY_NAME / "models" / "hf").mkdir(parents=True)  # empty folders made by an early import
     moved = config.move_previous_folders(home=tmp_path, volume=volume)
     assert len(moved) == 2
     for parent in (support, volume):
