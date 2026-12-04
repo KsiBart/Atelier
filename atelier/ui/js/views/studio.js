@@ -15,15 +15,18 @@ let toOpen = null; // a result the Gallery asked to open here
 // Opens a result in its own screen: shown on the canvas, its prompt and settings filled in on the left.
 let toUse = null; // a result another screen sent here as an input
 
-// Start a new job from a result: it becomes Video's start image, Image's start image (refine), or Face Swap's target.
+// Start a new job from a result: it becomes Video's start image, Image's start image (refine), Image's photo to
+// edit ("edit": an instruction keeps everything else; an edited result can be edited again), or Face Swap's target.
 export async function useIn(kind, job, index = 0) {
   const { name } = await api.useResult(job.id, index);
   const p = job.params;
-  toUse = { kind, input: kind === "faceswap" ? { target: name }
+  const screen = kind === "edit" ? "image" : kind;
+  toUse = { kind: screen, input: kind === "faceswap" ? { target: name }
     : kind === "video" ? { image: name, aspect: (p.width || 1) / (p.height || 1), prompt: "" }
+    : kind === "edit" ? { edit_image: name, image: null, prompt: "" }
     : { image: name, strength: 0.55, prompt: p.prompt || "", width: p.width, height: p.height } };
-  if (location.hash === `#${kind}`) window.dispatchEvent(new HashChangeEvent("hashchange"));
-  else location.hash = kind;
+  if (location.hash === `#${screen}`) window.dispatchEvent(new HashChangeEvent("hashchange"));
+  else location.hash = screen;
 }
 
 // The row of "use this result" buttons; a video result can only be a face swap target.
@@ -44,7 +47,8 @@ export function useButtons(job, index = 0, onGo) {
     !isVideo && h("button", { class: "use", title: "Upscale to twice the size, adding detail", onclick: upscale(2) }, "Upscale ×2"),
     !isVideo && h("button", { class: "use", title: "Upscale to four times the size (long side at most 4096 px)", onclick: upscale(4) }, "×4"),
     !isVideo && h("button", { class: "use", title: "Start a video from this image", onclick: go("video") }, "Animate in Video"),
-    !isVideo && h("button", { class: "use", title: "Use as the start image, with the prompt to extend", onclick: go("image") }, "Refine in Image"),
+    !isVideo && h("button", { class: "use", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", onclick: go("edit") }, "Edit in Image"),
+    !isVideo && h("button", { class: "use", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", onclick: go("image") }, "Refine in Image"),
     h("button", { class: "use", title: "Use as the face swap target", onclick: go("faceswap") }, "Face Swap target"),
   ].filter(Boolean));
 }

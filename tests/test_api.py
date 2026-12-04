@@ -620,6 +620,10 @@ def test_edit_a_photo_validates_the_upload_and_reaches_the_image_engine():
         FakeEngine.run = orig
     assert done["state"] == "done" and done["params"]["edit_image"] == photo  # the Gallery's "Edited" badge reads it
     assert seen == [("mlx_image", photo)]
+    # "Edit in Image" on that result: /use copies it into uploads, and an edited result can be edited again
+    again = client.post(f"/api/jobs/{done['id']}/use").json()["name"]
+    chained = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "now at night", "edit_image": again}}).json()["id"])
+    assert chained["state"] == "done" and chained["params"]["edit_image"] == again != photo
 
 
 def test_edit_runs_the_edit_pipeline_on_the_photo(monkeypatch):

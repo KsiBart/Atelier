@@ -72,6 +72,9 @@ export function imageView() {
   build();
   return studio("image", controls, {
     onReuse: (job) => { restore(form, { edit_image: null, ...job.params, model: job.model }, SIZES); measure(build); build(); },
-    onInput: (p) => { restore(form, { edit_image: null, ...p }, SIZES); measure(build); build(); }, // Refine in Image: image to image again
+    onInput: (p) => { // Refine in Image (image to image again) or Edit in Image (the result as the photo to edit)
+      restore(form, { edit_image: null, ...p }, SIZES); measure(build); build();
+      if (p.edit_image) setTimeout(() => controls.querySelector("textarea")?.focus()); // once on screen: type what to change
+    },
   });
 }
