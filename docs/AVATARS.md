@@ -12,7 +12,7 @@ against **0.45** for a detailed description alone. It needs no training and no e
 image than text to image. Three reference pictures score the same but make Qwen draw **two or three copies of the person**
 in most scenes, so only the first reference anchors the edit. **FaceFusion** afterwards (the "face lock") barely moves
 images that already started from the reference (0.84 → 0.83 mean, worst case 0.67 → 0.71) and cannot rescue
-images that did not (0.45 → 0.60). It is kept as an option, on by default, mainly for video, where frames drift.
+images that did not (0.45 → 0.60). It is on by default because of video: LTX-2.5 drifts away from the start frame's face (0.47 for a 4 s clip), and the lock on every frame brings it back to 0.90.
 A per-avatar **LoRA** is not needed for this bar and cannot be trained with the installed mflux; it stays a later option.
 
 ## What the models offer (checked in the installed code, mflux 0.24.0, 2026-12-04)
@@ -80,9 +80,29 @@ Mean 0.87 (the prompt fix kept every outfit the scene named; where a scene names
 t-shirt, which reads as her own look). Each time includes the ~6 s face lock. The scar and the ponytail are in every
 picture.
 
-**Video:** pending. The first attempt (22:49) ran out of memory: on the branch's older base, an unloaded MLX model did
-not give its memory back (main's 7acb309), so the Qwen start frame and LTX-2.5 stacked. Rebased onto that fix; the face
-lock is now a queue step, so memory is checked before every engine of the pipeline.
+**Video** (LTX-2.5 Quality, 4 s at 1280×704, the start frame drawn from the avatar; `build/avatars/e2e-video-*`):
+"she walks along a beach at sunset, the wind moves her ponytail, she turns to the camera and smiles". Same start frame
+and seed with and without the lock; score = 8 frames sampled, frames without a face (her back) skipped:
+
+| | Likeness (mean) | Per face frame | Time |
+|---|---|---|---|
+| no lock | **0.47** | 0.48, 0.53, 0.33, 0.26, 0.17 | 174 s (start frame ~70 s, LTX ~100 s) |
+| face lock, FaceFusion's default selector | 0.86 | 0.87, 0.85, 0.80, 0.85, 0.16 | 83 s (start frame reused) |
+| **face lock, every frame** (as built) | **0.90** | 0.87, 0.85, 0.81, 0.84, 0.86 | + 17 s for the lock |
+
+LTX keeps the start frame's face for a second, then drifts: after she turns away and back she is a different, younger
+woman (0.17). That is why the lock is on by default and matters for video: it brings every frame back to the avatar.
+FaceFusion's default (`--face-selector-mode reference`) only swaps faces that look like the first frame's, so the
+drifted face was left alone; avatar locks use `one` (the largest face in every frame).
+
+Two problems found on the way, both fixed in the app:
+- **macOS ran out of memory (22:49)** when the Qwen start frame and LTX-2.5 stacked in one job: on the older base an
+  unloaded MLX model kept its memory (fixed on main, 7acb309). The face lock is now a queue step too, so memory is
+  checked before every engine of the pipeline.
+- **FaceFusion could not load hyperswap on Core ML for any video** ("loading model hyperswap_1a_256 failed"; images
+  were fine). A plain onnxruntime Core ML session of the same file loads, so it is inside FaceFusion's video path. This
+  also hits the Face Swap screen's videos. `facefusion.swap` now runs once more on the CPU when a model fails to load:
+  97 frames in 12–17 s. A lock that still fails keeps the result as generated (`params.face_lock_note` says why).
 
 ## Design as built
 
@@ -108,7 +128,7 @@ lock is now a queue step, so memory is checked before every engine of the pipeli
 |---|---|---|
 | kind `avatar` (draw from a description) | mlx_image: front portrait from text → three-quarter view and full body edited from it → embeddings | ~2.5 min |
 | image + `params.avatar` | mlx_image edit (refs[0] as image 1, prompt = scene) → FaceFusion lock (if installed and `face_lock` ≠ false) → score | ~40 s + ~6 s per image |
-| video + `params.avatar` | (no `image`): mlx_image start frame at the video's shape → lock → saved as an upload, `params.image` → ltx_video image to video → FaceFusion on every frame → score (8 sampled frames) | see the end-to-end run |
+| video + `params.avatar` | (no `image`): mlx_image start frame at the video's shape → lock → saved as an upload, `params.image` → ltx_video image to video → FaceFusion on every frame → score (8 sampled frames) | ~3 min for 4 s (start frame ~70 s, LTX ~100 s, lock ~17 s) |
 
 `jobs.Queue._run` hands `avatars.run` a `step(engine, model, params, progress, outputs)`; each step is a normal engine
 run (memory wait for that engine's model, its own thread, Cancel, the out-of-memory retry), and `Queue._using`
