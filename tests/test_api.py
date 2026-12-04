@@ -263,7 +263,8 @@ def test_mcp_tool_generates_through_the_running_server():
     from atelier import mcp_server
 
     server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", port=0, log_level="warning"))
-    threading.Thread(target=server.run, daemon=True).start()
+    runner = threading.Thread(target=server.run, daemon=True)
+    runner.start()
     while not server.started:
         time.sleep(0.02)
     port = server.servers[0].sockets[0].getsockname()[1]
@@ -280,6 +281,7 @@ def test_mcp_tool_generates_through_the_running_server():
         assert Path(result["files"][0]).read_bytes() == b"png" and result["job_id"]
     finally:
         server.should_exit = True
+        runner.join(5)  # its shutdown stops unfinished jobs of the shared queue: let it happen before the next test
 
 
 def test_save_copies_one_or_all_outputs_without_overwriting(monkeypatch, tmp_path):
@@ -524,3 +526,26 @@ def test_upscale_factor_keeps_the_output_within_4096():
     assert factor(1024, 1024, 4, free_bytes=200 * GB) == 4  # plenty of memory: as asked
     f = factor(1360, 768, 2, free_bytes=10 * GB)  # 10 GB fits ~2 MP: lowered to fit
     assert 1.3 < f < 1.4 and (1360 * f) * (768 * f) <= 10 / 5.0 * 1e6
+
+
+def test_a_restart_or_quit_never_loses_or_strands_a_job():
+    from atelier import server
+    from atelier.jobs import Queue
+
+    submit = lambda: client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "slow": True}}).json()  # noqa: E731
+    running, waiting = submit(), submit()
+    wait(running["id"], ("running",))
+    on_disk = config.JOBS_FILE.read_text()
+    assert running["id"] in on_disk and waiting["id"] in on_disk  # queued jobs are written at once
+
+    after_restart = Queue()  # a new run reads what this one left behind
+    for job_id in (running["id"], waiting["id"]):
+        job = after_restart.jobs[job_id]
+        assert job.state == "error" and job.error == f"Stopped: {config.DISPLAY_NAME} restarted" and job.params["prompt"] == "x"
+
+    server.queue.stop_unfinished("Stopped: quit")  # what quitting does to the live queue
+    for job_id in (running["id"], waiting["id"]):
+        job = client.get(f"/api/jobs/{job_id}").json()
+        assert job["state"] == "error" and job["error"] == "Stopped: quit"
+    time.sleep(0.5)  # the engine notices at its next step and must keep the reason, not turn it into "cancelled"
+    assert client.get(f"/api/jobs/{running['id']}").json()["error"] == "Stopped: quit"

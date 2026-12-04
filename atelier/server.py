@@ -399,6 +399,7 @@ def _restart_soon():
     def _exec():
         time.sleep(0.3)  # let the response reach the UI
         network.stop()  # the next run announces itself again
+        queue.stop_unfinished(f"Stopped: {config.DISPLAY_NAME} restarted")
         crashlog.stop()  # exec skips atexit: a restart is a clean end
         os.execv(sys.executable, [sys.executable, "-m", "atelier.app", *sys.argv[1:]])
 
@@ -495,6 +496,12 @@ async def _start_sampler():
     asyncio.create_task(_sample_forever())
     updates.start_background_checks()
     models.start_background_checks()
+
+
+@app.on_event("shutdown")
+def _stop_jobs():
+    """Quit (SIGTERM, Ctrl-C): waiting and running jobs end as stopped, on disk and for every client still listening."""
+    queue.stop_unfinished(f"Stopped: {config.DISPLAY_NAME} quit")
 
 
 @app.websocket("/api/events")

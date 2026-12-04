@@ -72,7 +72,7 @@ Three places, all shown and changeable in **Settings**:
 |---|---|
 | `outputs/YYYY-MM-DD/` | Results, named `<job id>[-n].png|mp4`. |
 | `uploads/` | Files dropped into the app (renamed to random ids). |
-| `jobs.jsonl` | Finished-job history, one JSON object per line. |
+| `jobs.jsonl` | Job history, one JSON object per line, written when a job is queued and again when it ends (the last line of a job wins). A job still queued or running when the app quits or restarts ends as an error "Stopped: … quit/restarted", never lost. |
 | `logs/` | Tracebacks of failed jobs, FaceFusion run logs. |
 
 `<auto>` is `/Volumes/AI/<name>` when a drive named AI is mounted, else `~/Library/Application Support/<name>`, where `<name>` is the brand name from `brand.json`. When the brand changes, the old name goes into `previous_names`: on start (only when no other copy runs) `config.move_previous_folders` renames those folders to the new name and leaves a link at the old path; the DMG setup app does the same for Application Support. `$ATELIER_HOME` overrides everything (settings included) for tests and development. If a chosen folder is missing at launch (drive unplugged), DeNoir Studio starts on the internal disk and shows a warning in Settings. Folder and port changes apply after **Restart now**; DeNoir Studio does not move existing files.

@@ -47,6 +47,7 @@ class Queue:
         self._listeners: list = []
         self._load_history()
         self._record_lost_jobs()
+        self.stop_unfinished(f"Stopped: {config.DISPLAY_NAME} restarted")  # left queued or running by the last run
         for n in range(MAX_WORKERS):
             threading.Thread(target=self._worker, daemon=True, name=f"job-worker-{n}").start()
 
@@ -58,9 +59,20 @@ class Queue:
         with self._cv:
             self.jobs[job.id] = job
             self._pending.append(job.id)
+            self._append(job)  # on disk at once: a restart then shows it as stopped instead of losing it
             self._cv.notify_all()
         self._publish(job)
         return job
+
+    def stop_unfinished(self, reason: str) -> None:
+        """Every queued or running job ends as an error saying why (the app quit or restarted), so no client
+        waits on a job that will never move and the history keeps it."""
+        with self._cv:
+            unfinished = [j for j in self.jobs.values() if j.state in ("queued", "running")]
+            self._pending.clear()
+            for job in unfinished:
+                job.state, job.error, job.cancel_requested = "error", reason, True
+                self._finish(job)
 
     def cancel(self, job_id: str) -> None:
         job = self.jobs.get(job_id)
@@ -129,12 +141,14 @@ class Queue:
                 job.outputs = [str(p.relative_to(config.OUTPUTS)) for p in outputs]
                 job.state, job.progress = "done", 1.0
             except Cancelled:
-                job.state = "cancelled"  # images finished before the cancel stay in job.outputs
+                if job.state != "error":  # an error here: stop_unfinished ended it and recorded why
+                    job.state = "cancelled"  # images finished before the cancel stay in job.outputs
             except Exception as e:
                 job.state, job.error = "error", f"{type(e).__name__}: {e}"
                 (config.LOGS / f"job-{job.id}.log").write_text(traceback.format_exc())
                 crashlog.log.error("job %s failed", job.id, exc_info=True)
-            self._finish(job)
+            if not (job.state == "error" and job.error and job.error.startswith("Stopped: ")):
+                self._finish(job)
             with self._cv:
                 self._cv.notify_all()
 
@@ -148,9 +162,12 @@ class Queue:
         job.finished = time.time()
         crashlog.job_finished(job)
         engines.PREVIEWS.pop(job.id, None)
-        with self._cv, open(config.JOBS_FILE, "a") as f:  # workers finish in parallel
-            f.write(json.dumps(asdict(job)) + "\n")
+        self._append(job)
         self._publish(job)
+
+    def _append(self, job: Job):
+        with self._cv, open(config.JOBS_FILE, "a") as f:  # workers finish in parallel; the last line of a job wins
+            f.write(json.dumps(asdict(job)) + "\n")
 
     def _publish(self, job: Job):
         for fn in list(self._listeners):
@@ -170,14 +187,16 @@ class Queue:
     def _record_lost_jobs(self):
         """Jobs that were running when the app last died show as failed instead of vanishing."""
         for job_id, info in crashlog.lost_jobs().items():
-            if job_id in self.jobs or info.get("model_id") not in BY_ID:
+            known = self.jobs.get(job_id)  # queued jobs are on disk already, with their prompt and settings
+            if (known and known.finished) or info.get("model_id") not in BY_ID:
                 continue
-            job = Job(kind=info["kind"], model=info["model_id"], params={}, id=job_id, state="error", started=info.get("started"),
-                      error=f"{config.DISPLAY_NAME} stopped unexpectedly while running this job. Details: Settings → App → Logs.")
+            job = known or Job(kind=info["kind"], model=info["model_id"], params={}, id=job_id)
+            job.state, job.started = "error", info.get("started")
+            job.error = f"{config.DISPLAY_NAME} stopped unexpectedly while running this job. Details: Settings → App → Logs."
             self.jobs[job_id] = job
             self._finish(job)
         crashlog.mark_recorded()
 
     def _rewrite_history(self):
         with self._cv:
-            config.JOBS_FILE.write_text("".join(json.dumps(asdict(j)) + "\n" for j in self.jobs.values() if j.finished))
+            config.JOBS_FILE.write_text("".join(json.dumps(asdict(j)) + "\n" for j in self.jobs.values()))

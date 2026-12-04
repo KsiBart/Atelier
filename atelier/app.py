@@ -93,7 +93,11 @@ def main():
         background_color="#0c0c0f",
     )
     # ⌘Q ends the process from Cocoa without running Python's atexit: mark a clean end when the window closes
-    window.events.closing += lambda *_: crashlog.stop()
+    def closing(*_):
+        server.queue.stop_unfinished(f"Stopped: {config.DISPLAY_NAME} quit")
+        crashlog.stop()
+
+    window.events.closing += closing
     webview.start()
 
 
