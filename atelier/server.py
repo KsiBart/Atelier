@@ -39,7 +39,8 @@ Other devices (Settings → Network, off by default) reach only the routes in _l
 Requests from a web page of another origin are refused, so a website cannot drive the local API.
 Websocket
   /api/events                        on connect {"type": "history"} and {"type": "jobs", "items": [every job]}; then
-                                     {"type": "job", "job": {...}} on every change and {"type": "system", ...} every second
+                                     {"type": "job", "job": {...}} on every change, {"type": "deleted", "id"} when a job
+                                     is deleted, and {"type": "system", ...} every second
 Static
   /outputs/..., /uploads/..., and the UI at /
 """
@@ -534,7 +535,8 @@ async def events(ws: WebSocket):
     inbox: asyncio.Queue = asyncio.Queue()
 
     def on_job(job: dict):  # called from the worker thread
-        loop.call_soon_threadsafe(inbox.put_nowait, {"type": "job", "job": job})
+        msg = {"type": "deleted", "id": job["id"]} if job["state"] == "deleted" else {"type": "job", "job": job}
+        loop.call_soon_threadsafe(inbox.put_nowait, msg)
 
     queue.listen(on_job)
     _inboxes.add(inbox)

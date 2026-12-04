@@ -102,6 +102,7 @@ function connect() {
     heard = Date.now();
     const msg = JSON.parse(e.data);
     if (msg.type === "jobs") setJobs(msg.items);
+    else if (msg.type === "deleted") { if (state.jobs.delete(msg.id)) emit("jobs"); }
     else if (msg.type === "job") {
       const before = state.jobs.get(msg.job.id);
       state.jobs.set(msg.job.id, msg.job);

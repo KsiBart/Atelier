@@ -114,6 +114,8 @@ class Queue:
         for rel in job.outputs:
             (config.OUTPUTS / rel).unlink(missing_ok=True)
         self._rewrite_history()
+        for fn in list(self._listeners):  # other windows and phones drop it too
+            fn({"id": job_id, "state": "deleted"})
 
     def listen(self, fn) -> None:
         self._listeners.append(fn)
@@ -161,7 +163,13 @@ class Queue:
                 job.state, job.error = "error", f"{type(e).__name__}: {e}"
                 (config.LOGS / f"job-{job.id}.log").write_text(traceback.format_exc())
                 crashlog.log.error("job %s failed", job.id, exc_info=True)
-            if not (job.state == "error" and job.error and job.error.startswith("Stopped: ")):
+            if job.id in self._deleted:  # deleted while it ran: images it saved since go too, and it stays gone
+                for rel in job.outputs:
+                    (config.OUTPUTS / rel).unlink(missing_ok=True)
+                job.finished = time.time()
+                crashlog.job_finished(job)
+                engines.PREVIEWS.pop(job.id, None)
+            elif not (job.state == "error" and job.error and job.error.startswith("Stopped: ")):
                 self._finish(job)
             with self._cv:
                 self._cv.notify_all()

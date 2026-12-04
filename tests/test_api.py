@@ -825,3 +825,28 @@ def test_memory_need_is_the_measured_peak_but_never_more_than_a_quiet_mac_has(mo
     for total, gb in ((256, 72), (64, 16), (32, 0)):
         monkeypatch.setattr(memory.psutil, "virtual_memory", lambda t=total: types.SimpleNamespace(total=t * GB))
         assert real_need(models.BY_ID["ltx-2.5"]) == gb * GB
+
+
+def test_deleting_a_running_job_removes_it_for_good():
+    from atelier.server import queue
+
+    events = []
+    queue.listen(events.append)
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "count": 3}}).json()
+    end = time.time() + 5
+    while time.time() < end and not queue.jobs[job["id"]].outputs:
+        time.sleep(0.02)
+    client.delete(f"/api/jobs/{job['id']}")
+    time.sleep(0.8)  # the worker sees the cancel at its next step and may save one more image first
+    queue.unlisten(events.append)
+    assert events[-1] == {"id": job["id"], "state": "deleted"}  # windows and phones drop it; nothing brings it back
+    assert job["id"] not in queue.jobs and job["id"] not in config.JOBS_FILE.read_text()
+    assert not list(config.OUTPUTS.rglob(job["id"] + "*"))
+    with client.websocket_connect("/api/events") as ws:
+        ws.receive_json(), ws.receive_json()
+        other = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "y"}}).json()
+        wait(other["id"])
+        client.delete(f"/api/jobs/{other['id']}")
+        while (msg := ws.receive_json())["type"] != "deleted":
+            pass
+        assert msg == {"type": "deleted", "id": other["id"]}
