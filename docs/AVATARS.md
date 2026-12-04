@@ -179,9 +179,18 @@ maximum) into one picture or video, including into a photo being edited.
 
 ### 1. Avatars from group photos
 
+**What is wrong today (owner, 2026-12-05).** A photo avatar keeps the photo as it is: an avatar made from a group
+photo (three people and Santa) shows that whole photo on its card, nobody can tell which face it means, and every
+picture made with it starts from the whole group as image 1. An avatar must be one face, shown as a face, and the
+owner accepts it before it is saved.
+
 **Flow.** *Use photos* → drop 1–4 photos → the app finds every face and groups the same person across the photos
 → "Which one is the avatar?" shows one round face crop per person (with how many photos they are in) → pick one →
-references are made from that person only → name it → done.
+the app **draws the avatar from that person**: a front portrait on plain grey, a three-quarter view and a full body,
+the same three pictures a described avatar gets → **preview: Accept · Try again · Choose another person**, with the
+likeness of each drawn picture to the person in the photos → only on Accept is the avatar saved and usable.
+The card then shows the drawn front portrait, never the source photo. The source photos stay in the avatar's folder
+(`sources/`) to measure the likeness against.
 
 **How.**
 - `POST /api/avatars/detect {photos: [upload names]}` → `{people: [{id, crop_url, photos: [{photo, box}], count}]}`.
@@ -190,7 +199,10 @@ references are made from that person only → name it → done.
   joins a group; measured same person 0.66–0.93, different people 0.16–0.22). CPU only, ~0.1 s a face, no GPU lock.
   Face crops are written to a temporary folder in uploads and served like uploads.
 - One person in total: skip the question. A photo where the chosen person is missing: left out, said so.
-- `POST /api/avatars {name, photos, person: <id from detect>}` makes the references from that person: for each photo,
+- `POST /api/avatars {name, photos, person: <id from detect>}` creates the avatar as a **draft** (`state: "draft"`,
+  hidden from the Avatar picker) and queues the job that draws it. `POST /api/avatars/{id}/accept` makes it
+  `ready`; `POST /api/avatars/{id}/draw` is Try again (new seed); deleting a draft is Choose another person. Drawing:
+  for each photo,
   crop around the person (face box widened to head and shoulders, or the whole body when the photo shows it), then
   remove the background with the Remove background engine (BiRefNet, already on main) onto plain light grey, the
   same background the drawn avatars have. This is a job (kind `avatar`, steps: birefnet per photo → embeddings),
@@ -201,6 +213,14 @@ references are made from that person only → name it → done.
   likeness of the result against the chosen person (keep it only at ≥ 0.75, else ask for another photo).
 - **Remove background as its own feature** is already on main (*Remove background* on a result, BiRefNet). Version 2
   only reuses it; a *Remove background* button on any uploaded photo (not only results) is a small separate follow-up.
+- Drawing from the cut-out: Qwen-Image 2.1 edit with the best cut-out (largest, sharpest, most frontal face) as
+  image 1: "Studio headshot photo of the person from image 1, facing the camera, plain light grey background …",
+  then the two views from that portrait (the same prompts as drawn avatars, `avatars.FRONT`/`VIEWS`). Each drawn
+  picture is scored against the person's faces in the photos; below 0.6 the preview says the likeness is weak.
+- Quick fix that can ship first (~1 hour): refuse to make a photo avatar from a picture with more than one face
+  ("This photo shows 3 people. Use a photo of one person, or wait for the people picker"), and show a face crop
+  (not the whole photo) on photo avatars' cards. Existing photo avatars like "Test" keep working; redo them once the
+  picker is in.
 - Rule kept: an avatar is one person. A drawn avatar is already one; a photo avatar now is too.
 
 ### 2. Several avatars in one picture or video
@@ -235,10 +255,13 @@ through the face lock.
 
 ### Time and order
 
-1. Multi-face detection, grouping and the "which one" question, with the BiRefNet cut-out: about half a day.
+0. Quick fix: refuse multi-face photos, face crop on cards: about an hour.
+1. Multi-face detection, grouping and the "which one" question, the BiRefNet cut-out, drawing the avatar from it
+   and the Accept / Try again preview: about a day.
 2. The 2–3 avatar measurement (about an hour of GPU), then the multi-avatar pipeline, per-face lock and UI: about a day.
 3. Photo edit with avatars: a few hours (prompt and field changes on top of 2).
 4. iPhone: the multi-select picker and the person question, through the iPhone session (API only).
 
-[URGENT] for when it is built: avatars made from photos will look different (cut out on grey instead of the original
-photo), and the Avatar row on Image and Video becomes multi-select.
+[URGENT] for when it is built: avatars made from photos will look different (a drawn portrait on grey instead of the
+original photo, accepted by you first), a photo with several people asks which one, and the Avatar row on Image and
+Video becomes multi-select.
