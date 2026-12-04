@@ -52,7 +52,7 @@ class Engine:
         if f < MIN_FACTOR:
             raise RuntimeError(f"Not enough free memory to upscale {w}×{h} right now ({(free or 0) / 2**30:.0f} GB free). "
                                "Unload models or close other apps, then try again.")
-        progress(0.3, f"Upscaling ×{f:g} to {int(w * f)}×{int(h * f)}")
+        progress(0.3, f"Upscaling ×{round(f, 2):g} to about {int(w * f)}×{int(h * f)}")  # the model rounds the size a little
         result = self._model.generate_image(seed=random.randrange(2**31), image_path=str(src), resolution=ScaleFactor(f))
         out = output_path(job, "png")
         result.image.save(out)
