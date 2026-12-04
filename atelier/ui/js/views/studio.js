@@ -108,6 +108,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
   liveImg.onload = () => liveImg.classList.add("ready");
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
+  let shown = null; // the result on the canvas, kept across renders: a playing video must not restart on every progress tick
   const hasLive = (job) => job?.kind === "image" && job.state === "running" && loading(job) == null; // step previews, once the model is loaded
   const slides = (job) => (job?.outputs.length || 0) + (hasLive(job) ? 1 : 0);
   const flip = (d) => {
@@ -144,7 +145,8 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
       if (liveImg.dataset.src !== previewUrl(sel)) { liveImg.dataset.src = liveImg.src = previewUrl(sel); }
       stage.append(liveImg);
     } else if (sel?.outputs?.length) {
-      const m = media(sel.outputs[at], { controls: true, autoplay: true });
+      if (shown?.path !== sel.outputs[at]) shown = { path: sel.outputs[at], el: media(sel.outputs[at], { controls: true, autoplay: true }) };
+      const m = shown.el;
       m.classList.add("result");
       if (sel.kind === "remove_background") m.classList.add("cutout");
       m.ondblclick = () => lightbox(sel, { onReuse, index: at });
