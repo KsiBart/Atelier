@@ -62,9 +62,27 @@ Base model (40 steps) timings: 65 s for a 896×1152 portrait from text, 39 s for
 **Prompt fix for leaking clothes.** B's prompt now ends with "Their clothing, pose and background follow this
 description, not image 1. One person." (`avatars.scene_prompt`). The end-to-end run below uses it.
 
-## End-to-end run (the app, Qwen-Image 2.1 base, LTX-2.5)
+## End-to-end run (the app's API, Qwen-Image 2.1 base, 40 steps, face lock on)
 
-See the section at the end: filled in from the real run through the API.
+A new fictional avatar, Elena, drawn from one description (long black ponytail, scar through the right eyebrow, gap
+between the front teeth): 146 s for the three references. Then five scenes at 896×1152, one job each
+(`build/avatars/e2e-images.jpg`):
+
+| Scene | Likeness | Time |
+|---|---|---|
+| cycling along an Amsterdam canal, yellow raincoat, full body | 0.87 | 44 s |
+| barista behind a coffee bar, brown apron | 0.88 | 42 s |
+| bouldering wall, looking down over the shoulder | 0.81 | 41 s |
+| candlelit dinner, green evening dress, close-up | 0.91 | 42 s |
+| train window at golden hour, headphones | 0.85 | 41 s |
+
+Mean 0.87 (the prompt fix kept every outfit the scene named; where a scene names none, she keeps the reference's black
+t-shirt, which reads as her own look). Each time includes the ~6 s face lock. The scar and the ponytail are in every
+picture.
+
+**Video:** pending. The first attempt (22:49) ran out of memory: on the branch's older base, an unloaded MLX model did
+not give its memory back (main's 7acb309), so the Qwen start frame and LTX-2.5 stacked. Rebased onto that fix; the face
+lock is now a queue step, so memory is checked before every engine of the pipeline.
 
 ## Design as built
 
