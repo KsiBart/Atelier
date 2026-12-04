@@ -21,6 +21,7 @@ ENGINES = {
     "ltx_video": "atelier.engines.ltx_video",
     "facefusion": "atelier.engines.facefusion",
     "mlx_upscale": "atelier.engines.mlx_upscale",
+    "birefnet": "atelier.engines.birefnet",
 }
 
 Progress = Callable[..., None]  # progress(fraction_0_to_1, stage_text=""); raises jobs.Cancelled when cancelled

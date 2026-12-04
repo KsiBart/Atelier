@@ -41,6 +41,7 @@ DeNoir Studio is a simple app for the **current** generation of open image and v
 | **Image** | Text to image, image to image, 1–8 images per run, aspect presets up to 2K, seed, steps, guidance, negative prompt |
 | **Video** | Text to video and image to video, with generated sound, 2–10 s, 16:9 / 9:16 / 1:1. Quality (two-stage) or Fast: 5 s of 1280×704 in about a minute on an M5 Ultra |
 | **Upscale** | ×2 or ×4 on any image result with SeedVR2 7B: real added detail, up to 4096 px |
+| **Remove background** | On any image result with BiRefNet: a transparent PNG at full size, hair included |
 | **Face Swap** | Swap a face into a photo or a whole video, optional face enhancer |
 | **Example prompts** | An Examples menu above the prompt on Image and Video; add your own in a JSON file (Settings → App → Example prompts) |
 | **Gallery** | Every result with its prompt and settings; click one to open it with its prompt and settings filled in, ready to tweak and run again; hover for a Download button (save anywhere, Downloads first) |

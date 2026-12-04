@@ -12,6 +12,7 @@ const VIEWS = { image: imageView, video: videoView, faceswap: faceswapView, gall
 const main = document.getElementById("view");
 
 const KINDS = { image: "Image", video: "Video", faceswap: "Face swap" };
+const label = (kind) => ({ upscale: "Upscale", remove_background: "Remove background" })[kind] || KINDS[kind] || kind;
 const unseen = new Map(); // kind -> "done" | "error": finished while you were on another screen
 let current;
 
@@ -44,7 +45,7 @@ function onFinished(job) {
   if (job.state === "error") unseen.set(screen, "error");
   else if (job.state === "done" || job.outputs.length) unseen.set(screen, "done");
   else return;
-  const what = job.kind === "upscale" ? "Upscale" : KINDS[screen];
+  const what = label(job.kind);
   toast(job.state === "error" ? `${what} failed` : `${what} ready`, job.state === "error");
 }
 
@@ -74,11 +75,11 @@ function miniMonitor() {
     meter("RAM", s.ram_used / s.ram_total, `${short(s.ram_used)}/${short(s.ram_total)}G`),
     meter("CPU", (s.cpu_percent ?? 0) / 100, `${Math.round(s.cpu_percent ?? 0)}%`),
     ...running.map((j) => h("a", { class: "mm-job", href: `#${screenOf(j.kind)}`, title: j.params.prompt || "" },
-      h("div", { class: "top" }, h("b", {}, j.kind === "upscale" ? "Upscale" : KINDS[j.kind] || j.kind), h("span", {}, pct(j.progress))),
+      h("div", { class: "top" }, h("b", {}, label(j.kind)), h("span", {}, pct(j.progress))),
       h("div", { class: "bar" }, h("i", { style: `width:${pct(j.progress)}` })),
       h("small", {}, `${j.stage || "Starting"} · ${duration(j)}${left(j)}`))),
     waiting.length > 0 && h("div", { class: "mm-queue" }, h("b", {}, `${waiting.length} waiting`),
-      waiting.slice(0, 3).map((j, n) => h("a", { href: `#${screenOf(j.kind)}`, title: j.params.prompt || "" }, `${n + 1}. ${j.kind === "upscale" ? "Upscale" : KINDS[j.kind] || j.kind}`)),
+      waiting.slice(0, 3).map((j, n) => h("a", { href: `#${screenOf(j.kind)}`, title: j.params.prompt || "" }, `${n + 1}. ${label(j.kind)}`)),
       waiting.length > 3 && h("small", {}, `+${waiting.length - 3} more`)),
   ].filter(Boolean)); // replaceChildren would print false as text
 }
@@ -103,7 +104,7 @@ subscribe((w) => {
   if (w === "jobs" || w?.finished) activity();
 });
 // After a crash: what was running when the app last died (the log has the details). Stays until dismissed.
-const WHAT = { image: "an image", video: "a video", faceswap: "a face swap", upscale: "an upscale" };
+const WHAT = { image: "an image", video: "a video", faceswap: "a face swap", upscale: "an upscale", remove_background: "a background removal" };
 async function crashNotice() {
   const c = await api.crash().catch(() => null);
   const el = document.getElementById("crash");

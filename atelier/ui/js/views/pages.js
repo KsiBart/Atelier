@@ -15,8 +15,8 @@ export function galleryView() {
     grid.replaceChildren(...(done.length
       ? done.map((j) => {  // one tile per run; a run of several images is a stack that opens as a carousel
           const n = j.outputs.length, all = n > 1 ? null : 0;
-          return h("div", { class: `thumb${n > 1 ? " stack" : ""}`, title: j.params.prompt || "", onclick: () => openInStudio(j, 0) },
-            media(j.outputs[0]), (j.kind !== "image" || j.params.edit_image) && h("span", { class: "badge" }, { image: "Edited", video: "Video", faceswap: "Face swap", upscale: `Upscaled ×${j.params.scale_used || j.params.scale}` }[j.kind]),
+          return h("div", { class: `thumb${n > 1 ? " stack" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "", onclick: () => openInStudio(j, 0) },
+            media(j.outputs[0]), (j.kind !== "image" || j.params.edit_image) && h("span", { class: "badge" }, { image: "Edited", video: "Video", faceswap: "Face swap", upscale: `Upscaled ×${j.params.scale_used || j.params.scale}`, remove_background: "Background removed" }[j.kind]),
             n > 1 && h("span", { class: "count" }, n),
             downloadButton(j, { index: all }), deleteButton(j, { index: all, title: n > 1 ? `Delete all ${n} images from the app and the disk` : undefined }));
         })
@@ -42,7 +42,7 @@ export function modelsView() {
     return h("div", { class: "card" },
       h("h3", {}, m.name, h("span", { class: `tag ${cls}` }, label), update && h("span", { class: "tag warn" }, "Update")),
       h("p", {}, m.description),
-      h("div", { class: "meta" }, h("span", { class: "tag" }, m.kind), h("span", {}, `${m.size_gb} GB`), m.repo && h("span", {}, m.repo)),
+      h("div", { class: "meta" }, h("span", { class: "tag" }, m.kind.replace("_", " ")), h("span", {}, `${m.size_gb} GB`), m.repo && h("span", {}, m.repo)),
       update && h("p", { style: "font-size:12.5px" }, "The publisher updated these weights. ", h("a", { href: update.url, target: "_blank" }, "What changed")),
       progress != null && h("div", { class: "bar" }, h("i", { style: `width:${pct(progress)}` })),
       s.error && h("p", { class: "err-text" }, s.error),
@@ -176,7 +176,7 @@ function dashboard() {
     timeline.replaceChildren(...jobs.map((j) => {
       const width = (took(j) / longest) * 100;
       return h("div", { class: "row" },
-        h("span", {}, j.kind === "faceswap" ? "Face swap" : j.kind[0].toUpperCase() + j.kind.slice(1)),
+        h("span", {}, j.kind === "faceswap" ? "Face swap" : (j.kind[0].toUpperCase() + j.kind.slice(1)).replace("_", " ")),
         h("div", { class: "lane", title: j.params.prompt || "" }, h("b", { class: j.state === "error" ? "err" : "", style: `left:0;width:${width}%` })),
         h("span", { style: "text-align:right;color:var(--muted)" }, j.state === "running" ? pct(j.progress) : duration(j)));
     }));

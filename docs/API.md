@@ -31,7 +31,7 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 
 | Call | |
 |---|---|
-| `POST /api/jobs` `{kind, model, params}` | queue a job; `kind` is `image`, `video` or `faceswap` |
+| `POST /api/jobs` `{kind, model, params}` | queue a job; `kind` is `image`, `video`, `faceswap`, `upscale` or `remove_background` |
 | `GET /api/jobs/{id}?wait=S` | the job, waiting up to S seconds (max 600) for it to finish; `files` = absolute output paths |
 | `POST /api/jobs/{id}/cancel` | cancel (an image run keeps the images it finished: `state` is `cancelled`, `outputs` not empty) |
 | `GET /api/jobs/{id}/preview` | live step preview of a running image job (JPEG, a quarter of the final size, refreshed a few times a second; 404 before the first step and after the end) |
@@ -44,6 +44,8 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 While an image run is going, `outputs` grows as each image finishes, so a client can show the first one before the run ends. Jobs wait in a queue; by default one runs at a time (Settings → Jobs at once).
 
 Upscale: `kind: "upscale"`, `model: "seedvr2-7b"`, params `image` (an upload, e.g. from `/use`) and `scale` (2 or 4).
+
+Remove background: `kind: "remove_background"`, `model: "birefnet"`, params `image` (an upload, e.g. from `/use`). The result is a PNG with transparency at the picture's full size (any size; a 4K picture stays 4K); the job's `width`/`height` are set to it. About a second per picture once the model is loaded (4K included).
 
 Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength, edit_image`. `edit_image` (an upload, not together with `image`) edits that photo: the prompt is the instruction ("change her jacket to a red raincoat"), the person, pose and background stay; the output follows the photo's shape at about 1 MP (`width`/`height` are ignored and set to the real size). HEIC photos are converted with `sips`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image, shape`.
 

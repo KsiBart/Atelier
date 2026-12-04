@@ -44,9 +44,11 @@ sys.modules["fake_engine"] = fake
 engines.ENGINES["mlx_image"] = "fake_engine"
 engines.ENGINES["ltx_video"] = "fake_engine"
 engines.ENGINES["mlx_upscale"] = "fake_engine"
+engines.ENGINES["birefnet"] = "fake_engine"
 (config.MODELS / "qwen-image-2.1.installed").write_text("test")
 (config.MODELS / "ltx-2.5.installed").write_text("test")
 (config.MODELS / "seedvr2-7b.installed").write_text("test")
+(config.MODELS / "birefnet.installed").write_text("test")
 
 from atelier.engines import memory  # noqa: E402
 
@@ -521,6 +523,17 @@ def test_upscale_a_result():
     assert client.post("/api/jobs", json={"kind": "image", "model": "seedvr2-7b", "params": {"prompt": "x"}}).status_code == 400  # not an image model
     up = client.post("/api/jobs", json={"kind": "upscale", "model": "seedvr2-7b", "params": {"image": name, "scale": 2, "prompt": "small"}}).json()
     assert wait(up["id"])["state"] == "done"
+
+
+def test_remove_background_of_a_result():
+    src = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a vase"}}).json()["id"])
+    name = client.post(f"/api/jobs/{src['id']}/use").json()["name"]
+    assert client.post("/api/jobs", json={"kind": "remove_background", "model": "birefnet", "params": {}}).status_code == 400  # needs an image
+    assert client.post("/api/jobs", json={"kind": "remove_background", "model": "birefnet", "params": {"image": "nope.png"}}).status_code == 400
+    assert client.post("/api/jobs", json={"kind": "remove_background", "model": "seedvr2-7b", "params": {"image": name}}).status_code == 400  # not its model
+    job = client.post("/api/jobs", json={"kind": "remove_background", "model": "birefnet", "params": {"image": name, "prompt": "a vase"}}).json()
+    done = wait(job["id"])
+    assert done["state"] == "done" and done["outputs"][0].endswith(".png")
 
 
 def test_upscale_factor_keeps_the_output_within_4096():
