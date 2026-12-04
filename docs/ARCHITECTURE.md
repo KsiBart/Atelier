@@ -137,6 +137,10 @@ Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, r
 * No telemetry. The only network traffic is model downloads you start from the Models screen.
 * FaceFusion runs unmodified, including its content filter.
 
+## Logs and crashes
+
+`atelier/crashlog.py`, started first thing in `app.main`. `logs/app-YYYY-MM-DD.log` (14 days) has runs, jobs (model, size, time, result) and memory every 5 s while a job runs, plus any Python error from any thread; no prompts. `logs/crash.log` gets every thread's stack on a hard crash (faulthandler). `logs/running.json` exists only while the app runs: if it is still there at the next start (and its process is gone), the last run died; the UI shows a banner (`GET /api/crash`, `POST /api/crash/dismiss`) and the job that was running is recorded as failed. A clean quit, SIGTERM and Restart remove the marker.
+
 ## Brand
 
 The product name, short name, repository, website and logo live only in `atelier/ui/brand/` (`brand.json` + `logo.svg`). The Python code reads them through `config.BRAND` / `config.DISPLAY_NAME`, the UI through `brand/brand.json`; `tests/test_brand.py` fails if the name is typed anywhere else under `atelier/`. After changing the logo, `scripts/apply_brand.sh` regenerates the app icon, the Dock icon, `marketing/icon-1024.png` and the DMG background. The codename **Atelier** stays in the Python package, data folders, `ATELIER_HOME`, the bundle id and Bonjour (`_atelier._tcp`), so old installs and the iPhone app keep working. The website lives in its own repository, KsiBart/denoir-site.

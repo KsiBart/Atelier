@@ -181,6 +181,8 @@ export function settingsView() {
         row("Monitor layout", null, segmented("monitor_layout")),
         row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as atelier/prompts.json.",
           h("button", { class: "btn", onclick: () => api.open("prompts") }, "Show file")),
+        row("Logs", "What the app did and why it stopped, kept 14 days on this Mac. No prompts or pictures; nothing is sent anywhere.",
+          h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs folder")),
         row("Port", "0 picks the first free port from 7860, so each copy of the app keeps its own.", (() => {
           const el = h("input", { type: "number", min: 0, max: 65535, value: s.values.port });
           el.onchange = () => save({ port: Number(el.value) });
@@ -192,7 +194,7 @@ export function settingsView() {
       updatesCard(),
 
       h("div", { class: "card" }, h("h3", {}, "About"),
-        row(`${brandName()} ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings), h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs"),
+        row(`${brandName()} ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings),
           h("a", { class: "btn", href: `https://github.com/${state.brand.repo}`, target: "_blank" }, "GitHub")))));
   };
   const off = subscribe((w) => (w === "settings" || w === "updates") && render());

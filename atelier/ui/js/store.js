@@ -52,6 +52,8 @@ export const api = {
   },
   pickFolder: () => call("POST", "/api/pick-folder").then((r) => r.path),
   open: (what) => call("POST", `/api/open/${what}`),
+  crash: () => call("GET", "/api/crash"),
+  dismissCrash: () => call("POST", "/api/crash/dismiss"),
   restart: () => call("POST", "/api/restart"),
   unload: () => call("POST", "/api/engines/unload"),
   hf: () => call("GET", "/api/hf"),

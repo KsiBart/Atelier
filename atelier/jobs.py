@@ -11,7 +11,7 @@ import traceback
 import uuid
 from dataclasses import asdict, dataclass, field
 
-from . import config, engines
+from . import config, crashlog, engines
 from .models import BY_ID
 
 
@@ -46,6 +46,7 @@ class Queue:
         self._cv = threading.Condition()
         self._listeners: list = []
         self._load_history()
+        self._record_lost_jobs()
         for n in range(MAX_WORKERS):
             threading.Thread(target=self._worker, daemon=True, name=f"job-worker-{n}").start()
 
@@ -119,6 +120,7 @@ class Queue:
                 while not (job := self._next()):
                     self._cv.wait(timeout=2)  # also picks up a changed parallel_jobs setting
             self._publish(job)
+            crashlog.job_started(job, BY_ID[job.model])
             try:
                 name = BY_ID[job.model].engine
                 engine = engines.get(name, busy=self._busy_engines(job))
@@ -131,6 +133,7 @@ class Queue:
             except Exception as e:
                 job.state, job.error = "error", f"{type(e).__name__}: {e}"
                 (config.LOGS / f"job-{job.id}.log").write_text(traceback.format_exc())
+                crashlog.log.error("job %s failed", job.id, exc_info=True)
             self._finish(job)
             with self._cv:
                 self._cv.notify_all()
@@ -143,6 +146,7 @@ class Queue:
 
     def _finish(self, job: Job):
         job.finished = time.time()
+        crashlog.job_finished(job)
         engines.PREVIEWS.pop(job.id, None)
         with self._cv, open(config.JOBS_FILE, "a") as f:  # workers finish in parallel
             f.write(json.dumps(asdict(job)) + "\n")
@@ -162,6 +166,17 @@ class Queue:
             except (ValueError, TypeError):
                 continue
             self.jobs[job.id] = job
+
+    def _record_lost_jobs(self):
+        """Jobs that were running when the app last died show as failed instead of vanishing."""
+        for job_id, info in crashlog.lost_jobs().items():
+            if job_id in self.jobs or info.get("model_id") not in BY_ID:
+                continue
+            job = Job(kind=info["kind"], model=info["model_id"], params={}, id=job_id, state="error", started=info.get("started"),
+                      error=f"{config.DISPLAY_NAME} stopped unexpectedly while running this job. Details: Settings → App → Logs.")
+            self.jobs[job_id] = job
+            self._finish(job)
+        crashlog.mark_recorded()
 
     def _rewrite_history(self):
         with self._cv:

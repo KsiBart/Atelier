@@ -267,6 +267,9 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 .timeline .lane b.err { background: var(--err); }
 .engine-row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
 
+.crash { position: fixed; top: 16px; left: calc(50% + 110px); transform: translateX(-50%); z-index: 30; background: var(--panel-2); box-shadow: 0 10px 30px rgba(0,0,0,.35); max-width: min(720px, calc(100vw - 280px)); }
+.crash[hidden] { display: none; }
+.crash .acts { display: flex; gap: 8px; flex: none; }
 .toast { position: fixed; right: 20px; bottom: 20px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 11px 15px; opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; max-width: 420px; z-index: 20; }
 .toast.show { opacity: 1; transform: none; }
 .toast.err { border-color: var(--err); }

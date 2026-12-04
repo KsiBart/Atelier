@@ -14,7 +14,7 @@ from pathlib import Path
 
 import uvicorn
 
-from . import config, network  # config sets HF_HUB_CACHE before any engine imports
+from . import config, crashlog, network, updates  # config sets HF_HUB_CACHE before any engine imports
 
 
 def _serve(port: int) -> uvicorn.Server:
@@ -54,6 +54,7 @@ def _announce(port: int):
 
 
 def main():
+    crashlog.start(updates.current())
     port = config.settings()["port"]
     port = port or network.free_port()
     if "--server" in sys.argv:

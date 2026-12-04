@@ -26,6 +26,8 @@ REST
   GET    /api/updates                {app: release status, models: new weights + new publisher releases}
   POST   /api/updates/check          check both now
   POST   /api/updates/apply          update the app to the latest release, then restart
+  GET    /api/crash                  what was running when the app last died (null if it ended cleanly or was dismissed)
+  POST   /api/crash/dismiss          hide that notice
   GET    /api/info                   {name, version, key_required}: what a phone shows before it connects
 For agents: the running server's address is in <settings folder>/server.json; `atelier-mcp` wraps this API as MCP tools.
 Other devices (Settings → Network, off by default) reach only the routes in _lan_allowed, with the access key if set.
@@ -57,7 +59,7 @@ from urllib.parse import parse_qs
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
-from . import config, engines, models, monitor, network, updates
+from . import config, crashlog, engines, models, monitor, network, updates
 from .jobs import Queue
 
 UI = Path(__file__).parent / "ui"
@@ -112,6 +114,17 @@ class LanGuard:
 
 
 app.add_middleware(LanGuard)
+
+
+@app.get("/api/crash")
+def get_crash():
+    return crashlog.last_crash()
+
+
+@app.post("/api/crash/dismiss")
+def dismiss_crash():
+    crashlog.dismiss()
+    return {"ok": True}
 
 
 @app.get("/api/info")
@@ -373,6 +386,7 @@ def _restart_soon():
     def _exec():
         time.sleep(0.3)  # let the response reach the UI
         network.stop()  # the next run announces itself again
+        crashlog.stop()  # exec skips atexit: a restart is a clean end
         os.execv(sys.executable, [sys.executable, "-m", "atelier.app", *sys.argv[1:]])
 
     threading.Thread(target=_exec, daemon=True).start()

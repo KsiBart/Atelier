@@ -1,6 +1,6 @@
 // Router + the always-visible mini monitor in the sidebar.
 
-import { boot, brandName, jobsOf, screenOf, state, subscribe } from "./store.js";
+import { api, boot, brandName, jobsOf, screenOf, state, subscribe } from "./store.js";
 import { duration, h, pct, toast } from "./ui.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
@@ -102,4 +102,19 @@ subscribe((w) => {
   if (w?.finished) onFinished(w.finished);
   if (w === "jobs" || w?.finished) activity();
 });
-boot().then(() => { route(); badges(); });
+// After a crash: what was running when the app last died (the log has the details). Stays until dismissed.
+const WHAT = { image: "an image", video: "a video", faceswap: "a face swap", upscale: "an upscale" };
+async function crashNotice() {
+  const c = await api.crash().catch(() => null);
+  const el = document.getElementById("crash");
+  if (!c) return;
+  const jobs = c.jobs.map((j) => `${WHAT[j.kind] || j.kind} (${[j.model, j.fast && "Fast", j.size].filter(Boolean).join(", ")})`);
+  el.replaceChildren(
+    h("span", {}, `${brandName()} stopped unexpectedly last time${jobs.length ? ` while making ${jobs.join(" and ")}` : ""}.`),
+    h("span", { class: "acts" },
+      h("button", { class: "btn", onclick: () => api.open("logs") }, "Show log"),
+      h("button", { class: "btn", onclick: () => { el.hidden = true; api.dismissCrash(); } }, "Dismiss")));
+  el.hidden = false;
+}
+
+boot().then(() => { route(); badges(); crashNotice(); });
