@@ -50,3 +50,5 @@ NAME=$(.venv/bin/python -c "from atelier import config; print(config.DISPLAY_NAM
 gh release create "v$NEW" -R "$REPO" --title "$NAME $NEW" --notes-file "$NOTES"
 scripts/build_dmg.sh "v$NEW"
 gh release upload "v$NEW" -R "$REPO" "dist/${NAME// /-}.dmg"
+# The iPhone app's version follows this one (owner, 2026-12-04): its next build needs MARKETING_VERSION = $NEW
+echo "iPhone app: set MARKETING_VERSION to $NEW in DeNoir-Studio-iOS project.yml before its next TestFlight build"
