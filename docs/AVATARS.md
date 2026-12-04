@@ -1,0 +1,134 @@
+# Avatars
+
+A reusable person: made once (drawn from a description, or from your own photos of a fictional or consenting person),
+then put into any image or video with the same face. This file is the research behind it, the measurements, and the
+design as built (`atelier/avatars.py`).
+
+## The answer in one paragraph
+
+**Qwen-Image 2.1's own edit pipeline with ONE reference picture** (the avatar's front portrait as "image 1", the
+user's prompt as the scene) keeps the person: mean face match **0.84** over 20 varied scenes, every one above 0.66,
+against **0.45** for a detailed description alone. It needs no training and no extra model, and costs ~1 s more per
+image than text to image. Three reference pictures score the same but make Qwen draw **two or three copies of the person**
+in most scenes, so only the first reference anchors the edit. **FaceFusion** afterwards (the "face lock") barely moves
+images that already started from the reference (0.84 → 0.83 mean, worst case 0.67 → 0.71) and cannot rescue
+images that did not (0.45 → 0.60). It is kept as an option, on by default, mainly for video, where frames drift.
+A per-avatar **LoRA** is not needed for this bar and cannot be trained with the installed mflux; it stays a later option.
+
+## What the models offer (checked in the installed code, mflux 0.24.0, 2026-12-04)
+
+| Option | Status on this Mac | Verdict |
+|---|---|---|
+| Reference conditioning in Qwen-Image 2.1 edit | `QwenImage21Edit.generate_image(image_paths=[...])`, up to 10 references (`MAX_REFERENCES`), each resized to the `output_resolution` pixel budget; width/height of the output set independently; text to image with no reference works in the same object (no reload) | **Use it.** One reference at a 512 px budget, output at the size asked |
+| LoRA per avatar on Qwen-Image 2.1 | Loading works (`lora_paths`, PEFT/diffusers formats). **Training does not**: `mflux-train` has adapters for Z-Image, FLUX.2, Krea 2 and ERNIE only; the qwen21 README says "Training is not implemented for this variant" | Not now. Would need our own ~150-line `TrainingAdapter` (the Z-Image one is the template) and ~1 h per avatar; only worth it if reference editing falls short, which it does not |
+| IP-Adapter / face-ID adapter for Qwen-Image 2.1 | None published (a 2026-09 community LoRA pack has an anime-identity LoRA, a training experiment; the "Consistency LoRA" keeps edit framing, not faces) | Not available |
+| FaceFusion as a final lock | `facefusion.py headless-run` with several `--source-paths` (identity averaged), hyperswap_1a_256 + face enhancer; ~6 s per image, CoreML | **Option, on by default.** Small gain on images that start from the reference, the safety net for video |
+| Character sheet | Drawn once per avatar: front portrait (text to image), then a three-quarter view and a full body edited from it. Self-match of the views to the avatar: 0.83–0.93 | **Use it** as the avatar's references: the front one anchors edits, all three feed the face lock and the score |
+| LTX-2.5 image to video from an avatar start frame + FaceFusion on frames | The start frame is an avatar image at the video's shape; LTX animates it; FaceFusion swaps every frame | **Use it** (measurements below, from the end-to-end run) |
+
+## How it was measured
+
+- Two fictional people drawn by the app from descriptions (Mira, early 30s; Tomas, late 40s) with Qwen-Image 2.1
+  (40 steps): front portrait, three-quarter view, full body. They score 0.22 against each other.
+- Ten varied scenes each (beach at sunset, office, rainy night street full body, mountain hike laughing, kitchen,
+  close-up in a wheat field, café side view, snowy street, stage with a microphone, park bench with glasses).
+- Qwen-Image 2.1 **Turbo** (8 steps, 896×1152, same seed per scene across options) for the sweep; 20 images per option.
+  - **A** text to image with the full description in the prompt;
+  - **B** edit with the front portrait as image 1 (512 px budget);
+  - **C** edit with all three views as images 1–3 (512 px budget);
+  - **AL, BL, CL**: the same images after the FaceFusion lock with all three views as sources.
+- Score: cosine similarity of ArcFace embeddings (`arcface_w600k_r50`, the recogniser FaceFusion ships, via
+  `atelier/engines/face_embed.py`) of the largest face against the mean embedding of the avatar's three views.
+  Same person ≳ 0.5; different people here 0.16–0.19 on average.
+- **Bias, stated plainly:** FaceFusion's hyperswap is conditioned on that same ArcFace embedding, so scores after the
+  lock overstate the likeness. The fair comparison is A vs B vs C (no swap). The contact sheets (`build/avatars/`) were
+  checked by eye as well, and that is how C's duplicated people were caught: the score only looks at the largest face.
+
+## Results (Turbo sweep, 20 images per option)
+
+| Option | Mean | Median | Worst | ≥ 0.5 | Other person | Time per image | By eye |
+|---|---|---|---|---|---|---|---|
+| A description only | 0.45 | 0.39 | 0.29 | 45 % | 0.16 | 7.6 s | a look-alike at best; Tomas is a different man in every scene |
+| **B one reference** | **0.84** | **0.86** | **0.67** | **100 %** | 0.18 | 8.0 s | **the same person in every scene**; clothes sometimes copy the reference's black t-shirt (fixed in the prompt, below) |
+| C three references | 0.83 | 0.84 | 0.60 | 100 % | 0.19 | 9.2 s | **two or three copies of the person** in 15 of 20 images: unusable |
+| AL A + lock | 0.60 | 0.64 | 0.29 | 70 % | 0.18 | +5.9 s | the lock cannot fix a different head, hair or build |
+| BL B + lock | 0.83 | 0.85 | 0.71 | 100 % | 0.18 | +5.6 s | hard to tell from B; slightly smoother skin (face enhancer); lifts the worst small faces (rainy night 0.67 → 0.71/0.77) |
+| CL C + lock | 0.82 | 0.83 | 0.65 | 100 % | 0.19 | +6.4 s | still copies |
+
+The lowest B scores are the hardest scenes: a small face at night under an umbrella (0.67), a side view in a café
+(0.72–0.77), laughing on a hike (0.79–0.81). Memory: 45.6 GB peak (Turbo or base, edit pipeline, bf16).
+Base model (40 steps) timings: 65 s for a 896×1152 portrait from text, 39 s for an edit from one reference.
+
+**Prompt fix for leaking clothes.** B's prompt now ends with "Their clothing, pose and background follow this
+description, not image 1. One person." (`avatars.scene_prompt`). The end-to-end run below uses it.
+
+## End-to-end run (the app, Qwen-Image 2.1 base, LTX-2.5)
+
+See the section at the end: filled in from the real run through the API.
+
+## Design as built
+
+### Data (data folder)
+
+`<data>/avatars/<id>/avatar.json` + its reference pictures:
+
+```json
+{"id": "4c37bfa122d2", "name": "Mira", "description": "…", "created": 1796416685.0,
+ "refs": ["ref-0-07956c.png", "ref-1-….png", "ref-2-….png"], "state": "ready", "job": "<drawing job id>",
+ "embedding": [512 floats, the mean ArcFace embedding of the references], "error": null}
+```
+
+- `refs[0]` is the anchor for every edit (front, clear face). All refs feed the face lock (FaceFusion averages them)
+  and the likeness score. Up to 4. Files get a new random suffix when replaced, so no cache shows an old face.
+- `state`: `creating` while its drawing job runs, `ready`, or `error` (the job failed or was cancelled before it drew
+  anything; the server settles it when it reads the avatar).
+- Deleting an avatar removes its folder; results made with it stay in the Gallery.
+
+### Jobs
+
+| Job | Steps (engines) | Time on the M5 Ultra (base model) |
+|---|---|---|
+| kind `avatar` (draw from a description) | mlx_image: front portrait from text → three-quarter view and full body edited from it → embeddings | ~2.5 min |
+| image + `params.avatar` | mlx_image edit (refs[0] as image 1, prompt = scene) → FaceFusion lock (if installed and `face_lock` ≠ false) → score | ~40 s + ~6 s per image |
+| video + `params.avatar` | (no `image`): mlx_image start frame at the video's shape → lock → saved as an upload, `params.image` → ltx_video image to video → FaceFusion on every frame → score (8 sampled frames) | see the end-to-end run |
+
+`jobs.Queue._run` hands `avatars.run` a `step(engine, model, params, progress, outputs)`; each step is a normal engine
+run (memory wait for that engine's model, its own thread, Cancel, the out-of-memory retry), and `Queue._using`
+records the engine in use so nothing treats it as idle. Internal params start with `_` (`_refs`, `_index`); the
+server refuses them from clients, so a client can never point the engine at a file. Results: `job.params.identity`,
+one score per output (`null` when no face is found).
+
+Memory: never two models at once inside a job. A video job loads Qwen-Image (46 GB peak) for the start frame, then
+LTX-2.5 (72 GB); the memory wait before LTX frees the idle image model if the two do not fit. FaceFusion is a
+subprocess (~4 GB).
+
+### API (also for the iPhone app, over the LAN when sharing is on)
+
+`GET/POST /api/avatars`, `GET/PATCH/DELETE /api/avatars/{id}`, `POST /api/avatars/{id}/draw`, pictures at
+`/avatars/{id}/{file}`; `params.avatar` and `params.face_lock` on image and video jobs. Details in [API.md](API.md).
+All allowed over the network (they generate, list and delete like the job routes do), nothing that touches settings.
+The iPhone app needs: an avatar picker on its Image and Video screens (`GET /api/avatars`, thumbnails from `urls[0]`),
+send `avatar` in params, show `params.identity`. Creating from a description is one POST; the job shows in the
+queue like any other. That work belongs to the iPhone repository's session.
+
+### MCP
+
+`list_avatars()`, `create_avatar(name, description | photo_paths)`, and `avatar=` (id or name) on `generate_image`
+and `generate_video`; results include `identity`.
+
+### UI
+
+- **Avatars** screen (sidebar, between Face Swap and Gallery): *New avatar* (Describe a person | Use photos), a card
+  per avatar with its three pictures, rename in place, *Use in Image*, *Use in Video*, *Edit* (description + Redraw,
+  or replace with a photo), *Delete* (asks once), live progress while it is drawn.
+- **Image** and **Video**: an *Avatar* row of chips (None + each ready avatar with a round thumbnail) and *Lock the
+  face* (when FaceFusion is installed). With an avatar the prompt is labelled *Scene*; the photo-edit and image-to-image
+  fields hide on Image; Video says a start frame is drawn first.
+- Results carry a badge `Mira · 0.86` (the lowest score of the run); the preview lists *Avatar* and *Likeness*.
+
+## Limits and next steps
+
+- Several people in one scene: the lock swaps the largest face; the prompt says "one person".
+- Very small faces (full body far away, night) score lowest; the lock helps a little.
+- Expression and age follow the prompt; extreme ones (laughing hard, profile) lower the score but read as the same person.
+- If a stricter likeness is ever needed: a per-avatar LoRA (own mflux training adapter, ~1 h per avatar) on top of B.

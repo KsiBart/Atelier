@@ -59,8 +59,8 @@ def test_image_job_with_avatar_uses_its_references(seen):
     done = wait(job["id"])
     assert done["state"] == "done" and len(done["outputs"]) == 2 and done["params"]["identity"] == [None, None]
     _, p = seen[-1]
-    assert len(p["_refs"]) == 3 and all(r.startswith(str(avatars.DIR)) for r in p["_refs"])
-    assert "on a beach at sunset" in p["prompt"] and "images 1, 2 and 3" in p["prompt"]
+    assert p["_refs"] == [str(avatars.DIR / a["id"] / a["refs"][0])]  # only the first: three made Qwen draw copies of the person
+    assert "on a beach at sunset" in p["prompt"] and "image 1" in p["prompt"]
     assert p["width"] == 992 and p["height"] == 992  # the edit pipeline's 32 px grid
 
 

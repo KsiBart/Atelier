@@ -15,6 +15,10 @@ Other agents: add an MCP server with the command `uv --directory <path to this r
 | `generate_image(prompt, width, height, count, negative_prompt, seed, steps, model, image_path, strength, edit_path)` | 1–8 PNGs; `image_path` = image to image from a local file (without width/height: in that file's shape); `edit_path` = edit that local photo by instruction (the prompt), keeping the rest of it |
 | `generate_video(prompt, seconds, width, height, fast, negative_prompt, seed, image_path)` | 2–10 s MP4 with sound; `image_path` = start image (without width/height the video keeps its shape: a 3:4 photo stays portrait) |
 | `list_models()` | what is installed |
+| `list_avatars()` | avatars: reusable people (`id, name, description, state`) |
+| `create_avatar(name, description, photo_paths)` | a new avatar, drawn from the description (front portrait, side view, full body; 1–2 min) or made from 1–4 local photos of a fictional or consenting person; returns its reference picture paths |
+
+`generate_image` and `generate_video` take `avatar` (an id or a name): the result shows that same person, the prompt is the scene. Their result then also has `identity`: each output's face match with the avatar (0–1; above 0.5 is the same person). See [AVATARS.md](AVATARS.md).
 
 Each call waits for the result, reports progress, and returns `{job_id, files, seed, seconds}` with absolute paths. If the agent cancels the call, the job is cancelled too.
 
@@ -40,6 +44,11 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 | `POST /api/samples/{file}` | use an example input (`/assets/samples/index.json` lists them): returns `{name}` like an upload |
 | `PUT /api/uploads/{name}` (raw body) | upload an input file, returns `{name}` to use as `params.image` / `source` / `target` |
 | `GET /api/models` | catalog and install state |
+| `GET /api/avatars`, `GET /api/avatars/{id}` | avatars, newest first: `{id, name, description, state (creating, ready, error), refs, urls, files, job, error, has_embedding}`; pictures at `/avatars/{id}/{file}` |
+| `POST /api/avatars` | `{name, description, model?, seed?}` draws the references (a job of kind `avatar`, shown in the queue) → `{avatar, job}`; or `{name, photos: [upload names]}` (1–4) → `{avatar}`, ready at once |
+| `PATCH /api/avatars/{id}` | `{name?, description?, photos?}`: rename, edit the description, or replace the references with photos |
+| `POST /api/avatars/{id}/draw` | `{description?, model?, seed?}`: draw the references again → `{avatar, job}` |
+| `DELETE /api/avatars/{id}` | the avatar and its pictures (409 while a job uses it); results made with it stay |
 
 While an image run is going, `outputs` grows as each image finishes, so a client can show the first one before the run ends. Jobs wait in a queue; by default one runs at a time (Settings → Jobs at once).
 
@@ -49,13 +58,15 @@ Remove background: `kind: "remove_background"`, `model: "birefnet"`, params `ima
 
 Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength, edit_image`. `edit_image` (an upload, not together with `image`) edits that photo: the prompt is the instruction ("change her jacket to a red raincoat"), the person, pose and background stay; the output follows the photo's shape at about 1 MP (`width`/`height` are ignored and set to the real size). HEIC photos are converted with `sips`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image, shape`.
 
+`avatar: "<id>"` (image or video job, not with `edit_image`): the result shows that avatar; the prompt is the scene ("on a beach at sunset, white linen shirt, waist-up"). An image runs Qwen-Image 2.1's edit pipeline with the avatar's references; a video without `image` first draws a start frame of the avatar in the scene at the video's shape (with Qwen-Image 2.1, or `image_model`), saved as an upload and written back to `params.image`, then animates it. `face_lock` (default true; needs FaceFusion) puts the avatar's face onto every image or video frame afterwards. When done, `params.identity` lists each output's face match (`null`: no face found). Params whose name starts with `_` are refused.
+
 `shape: "original"` (image or video job, with `image`): the result keeps the start image's aspect ratio (after its EXIF rotation, so a phone photo taken upright stays portrait) at the model's default pixel count: about 1280×704 for video, snapped to multiples of 64 within 256–1920 (a 3:4 photo gives 832×1088), and about 1024×1024 for images, multiples of 16 within 256–2048 (880×1184). The server computes `width`/`height`, overwrites whatever was sent and returns them in the job. Without `shape`, `width`/`height` are used as sent. The full route list is at the top of `atelier/server.py`.
 
 ## From other devices (iPhone app)
 
 Off by default. With **Settings → Network → Share on local network** on (and a restart), DeNoir Studio also listens on the Wi-Fi and announces itself with Bonjour as `_atelier._tcp` (TXT `name=<app name>`, `key=yes|no`), so the iPhone app lists every running DeNoir Studio by name and port. Without discovery, use `http://<mac>.local:<port>` as shown in Settings.
 
-Other devices reach `GET /api/info` (`{name, version, key_required}`, always open), `GET /api/models`, `GET /api/system`, the job routes (`GET/POST /api/jobs`, `GET/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`), `PUT /api/uploads/{name}`, the example inputs (`GET /assets/samples/...`, `POST /api/samples/{file}`), `GET /outputs/...`, `GET /uploads/...` and the `/api/events` websocket. Everything else answers 403. With an access key set, send `Authorization: Bearer <key>` (or `?key=<key>` for media URLs); a wrong or missing key answers 401.
+Other devices reach `GET /api/info` (`{name, version, key_required}`, always open), `GET /api/models`, `GET /api/system`, the job routes (`GET/POST /api/jobs`, `GET/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`), `PUT /api/uploads/{name}`, the example inputs (`GET /assets/samples/...`, `POST /api/samples/{file}`), `GET /outputs/...`, `GET /uploads/...`, the avatar routes (`GET/POST /api/avatars`, `GET/PATCH/DELETE /api/avatars/{id}`, `POST /api/avatars/{id}/draw`, `GET /avatars/...`) and the `/api/events` websocket. Everything else answers 403. With an access key set, send `Authorization: Bearer <key>` (or `?key=<key>` for media URLs); a wrong or missing key answers 401.
 
 ## Security
 

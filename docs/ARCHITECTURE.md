@@ -35,6 +35,8 @@ DeNoir Studio is one Python process with three layers. The UI never talks to a m
 | `atelier/jobs.py` | `Job` record and `Queue`: submit, cancel, delete, history in `jobs.jsonl`, events to the UI. |
 | `atelier/models.py` | `CATALOG` of models, install state, the downloader (keeps only the weight shards a repo's index uses; plain HTTP, not Xet, which hung with no error; a stalled file resumes and retries; progress moves inside big files). |
 | `atelier/monitor.py` | Snapshot of machine stats, read once a second by the websocket. |
+| `atelier/avatars.py` | Avatars: the store (`<data>/avatars/<id>/`), face embeddings and likeness scores, and the multi-step avatar jobs (references → Qwen-Image edit → FaceFusion lock → score). See [AVATARS.md](AVATARS.md). |
+| `atelier/engines/face_embed.py` | ArcFace face embeddings, run with FaceFusion's own Python (its venv has onnxruntime and the models). |
 | `atelier/mcp_server.py` | MCP server for agents (`atelier-mcp`): image and video tools over the REST API. See [API.md](API.md). |
 | `atelier/network.py` | Sharing on the local network (off by default): bind address, first free port from 7860, Bonjour announcement (`_atelier._tcp`). |
 | (iPhone app) | Moved to its own private repository, KsiBart/DeNoir-Studio-iOS (with its history). It talks to DeNoir Studio only through the REST API below and bundles a copy of `atelier/prompts.json` (refreshed by its `scripts/update-prompts.sh`). |
@@ -73,6 +75,7 @@ Three places, all shown and changeable in **Settings**:
 |---|---|
 | `outputs/YYYY-MM-DD/` | Results, named `<job id>[-n].png|mp4`. |
 | `uploads/` | Files dropped into the app (renamed to random ids). |
+| `avatars/<id>/` | One avatar: `avatar.json` (name, description, state, reference file names, mean face embedding) and its reference pictures. |
 | `jobs.jsonl` | Job history, one JSON object per line, written when a job is queued and again when it ends (the last line of a job wins). A job still queued or running when the app quits or restarts ends as an error "Stopped: … quit/restarted", never lost. |
 | `logs/` | Tracebacks of failed jobs, FaceFusion run logs. |
 
@@ -112,6 +115,8 @@ By default one job runs at a time: the GPU and unified memory are shared, and ot
 **Edit a photo.** An image job with `params.edit_image` (an upload: *Start from a photo* on the Image screen, `edit_path` in the MCP tool) runs mflux's Qwen-Image 2.1 edit pipeline (`QwenImage21Edit`) in `engines/mlx_image.py` instead of text to image: the prompt is an instruction and the rest of the photo is kept. It uses the same installed weights (Qwen-Image 2.1 or Turbo are one model for generation and editing, Apache 2.0), so there is no extra download. The edit pipeline is a separate model object with the vision tower, so the engine keeps one of the two loaded and swaps on a mode change (a reload from disk, not twice the memory). Output: the photo's aspect ratio at ~1 MP (`EDIT_RESOLUTION`), `width`/`height` overwritten with the real size; HEIC uploads become PNG at upload (macOS `sips`), so every engine and the Original shape read them. The UI marks these results *Edited* in the strip and the Gallery.
 
 **Original shape.** A video or image to image job with `params.shape: "original"` keeps its start image's aspect ratio: `server._create_job` reads the picture's size (EXIF rotation included) and sets `width`/`height` with `engines.fit` at the model's default pixel count, on the engine's grid (`engines.GRID`, which the engines' `_snap` use too). The UI offers it as the *Original* shape chip when a start image is set and shows the same size before you generate (`fit` in `views/studio.js`, a copy of the rule).
+
+**Avatars.** A job of kind `avatar`, or an image or video job with `params.avatar`, runs several engines in turn: `jobs.Queue._run` hands `avatars.run` a `step(engine, model, params, progress, outputs)` that runs one engine the usual way (memory wait, the engine's own thread, Cancel, the out-of-memory retry). `Queue._using` records which engine a job's current step uses, so the scheduler and `unload_idle` never treat it as idle. Internal step params start with `_` (`_refs`: an avatar's reference paths for the edit pipeline; `_index`: output file numbering); the server refuses such keys from clients. The FaceFusion lock writes the swapped file over the generated one (the raw file is removed), so `job.outputs` only ever lists locked results. Full design and measurements: [AVATARS.md](AVATARS.md).
 
 **Upscale.** `engines/mlx_upscale.py` runs SeedVR2 7B through mflux (one diffusion step, tiled decode) on an upload, usually a result copied with `POST /api/jobs/{id}/use`. Jobs have `kind: "upscale"`, params `image` and `scale` (2 or 4); the output's long side is capped at 4096 px (the factor is lowered, `scale_used` records it). The UI files upscale jobs under the Image screen (`screenOf` in `store.js`).
 

@@ -32,7 +32,7 @@ from .engines import facefusion, output_path
 DIR = config.HOME / "avatars"
 DIR.mkdir(exist_ok=True)
 EMBED = Path(__file__).parent / "engines/face_embed.py"
-MAX_REFS = 4  # Qwen-Image 2.1 edit takes up to 10; more references than this dilute the scene and slow every step
+MAX_REFS = 4  # the first anchors the edit; all of them feed the face lock and the likeness score
 NAME = re.compile(r"[0-9a-f]{12}")
 _lock = threading.Lock()
 
@@ -47,10 +47,12 @@ VIEWS = [
 ]
 
 
-def scene_prompt(scene: str, refs: int) -> str:
-    who = "image 1" if refs == 1 else "images " + ", ".join(str(i + 1) for i in range(refs - 1)) + f" and {refs}"
-    return (f"A photo of the same person shown in {who}: {scene.strip().rstrip('.')}. Keep the face, identity and hair exactly "
-            f"the same as in the reference {'image' if refs == 1 else 'images'}. Realistic photograph.")
+def scene_prompt(scene: str) -> str:
+    """Image 1 is the avatar's first reference. Only one: with three, Qwen-Image drew two or three copies of the person in
+    most scenes (docs/AVATARS.md). Clothes and background are freed explicitly, or the reference's t-shirt comes along."""
+    return (f"A photo of the person from image 1, {scene.strip().rstrip('.')}. Keep the face, identity and hair exactly the "
+            "same as in image 1. Their clothing, pose and background follow this description, not image 1. One person. "
+            "Realistic photograph.")
 
 
 # --- the store --------------------------------------------------------------------------------------------------------
@@ -197,7 +199,7 @@ def _lock_faces(a: dict, files: list[Path], progress, start: float, span: float,
 
 
 def _image_params(a: dict, p: dict, width: int, height: int, count: int) -> dict:
-    params = {"prompt": scene_prompt(p["prompt"], len(a["refs"])), "_refs": [str(r) for r in refs(a)], "width": width,
+    params = {"prompt": scene_prompt(p["prompt"]), "_refs": [str(refs(a)[0])], "width": width,
               "height": height, "count": count, "seed": p.get("seed"), "steps": p.get("steps"), "negative_prompt": p.get("negative_prompt")}
     return {k: v for k, v in params.items() if v not in (None, "")}
 
