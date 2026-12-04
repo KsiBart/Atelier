@@ -23,7 +23,7 @@
     },
     {
       "label": "Poster with text",
-      "prompt": "A vintage travel poster for a coastal town, bold headline text \"VISIT ATELIER BAY\", a lighthouse on a cliff, sailboats, flat illustration style, warm orange and teal palette",
+      "prompt": "A vintage travel poster for a coastal town, bold headline text \"VISIT SEAGLASS BAY\", a lighthouse on a cliff, sailboats, flat illustration style, warm orange and teal palette",
       "params": { "width": 880, "height": 1184 }
     },
     {
