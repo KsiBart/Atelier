@@ -1,6 +1,6 @@
 # Architecture
 
-Atelier is one Python process with three layers. The UI never talks to a model directly; it talks to a small local API, and the API hands work to a single job queue that runs engines.
+DeNoir Studio is one Python process with three layers. The UI never talks to a model directly; it talks to a small local API, and the API hands work to a single job queue that runs engines.
 
 ```
  ┌──────────── native window (pywebview / WebKit) ────────────┐
@@ -36,7 +36,7 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 | `atelier/monitor.py` | Snapshot of machine stats, read once a second by the websocket. |
 | `atelier/mcp_server.py` | MCP server for agents (`atelier-mcp`): image and video tools over the REST API. See [API.md](API.md). |
 | `atelier/network.py` | Sharing on the local network (off by default): bind address, first free port from 7860, Bonjour announcement (`_atelier._tcp`). |
-| (iPhone app) | Moved to its own private repository, KsiBart/Atelier-iOS (with its history). It talks to Atelier only through the REST API below and bundles a copy of `atelier/prompts.json` (refreshed by its `scripts/update-prompts.sh`). |
+| (iPhone app) | Moved to its own private repository, KsiBart/DeNoir-Studio-iOS (with its history). It talks to DeNoir Studio only through the REST API below and bundles a copy of `atelier/prompts.json` (refreshed by its `scripts/update-prompts.sh`). |
 | `atelier/updates.py` | App updates from GitHub releases: check, and fast-forward + `uv sync` + restart. |
 | `atelier/engines/__init__.py` | Engine registry, lazy loading, `output_path()`. |
 | `atelier/engines/*.py` | One file per engine. |
@@ -45,7 +45,7 @@ Atelier is one Python process with three layers. The UI never talks to a model d
 | `atelier/ui/js/ui.js` | DOM helpers: `h()`, drop zones, sliders, lightbox, toast. |
 | `atelier/ui/js/views/*.js` | One file per screen. `studio.js` is the shared create layout. |
 | `atelier/ui/assets/` | App icon (SVG). |
-| `Install Atelier.command` | Double-click installer: `uv sync`, build, copy to /Applications, open. |
+| `Install DeNoir Studio.command` | Double-click installer: `uv sync`, build, copy to /Applications, open. |
 | `scripts/` | Build the macOS `.app` (`build_app.sh`), publish a release (`release.sh`), render icons and marketing images. `build_icons.sh --from-png` skips the Chrome render. |
 | `marketing/` | Icon renders, banner, screenshots for the README and releases. |
 | `tests/` | API and queue tests that run without any model. |
@@ -75,7 +75,7 @@ Three places, all shown and changeable in **Settings**:
 | `jobs.jsonl` | Finished-job history, one JSON object per line. |
 | `logs/` | Tracebacks of failed jobs, FaceFusion run logs. |
 
-`<auto>` is `/Volumes/AI/Atelier` when a drive named AI is mounted, else `~/Library/Application Support/Atelier`. The folder name is `APP_NAME`, made from the package name in `pyproject.toml` (`atelier` → `Atelier`): a copy of the app under another package name keeps its own settings folder, data folder and `server.json`, while the automatic models folder stays `<…>/Atelier/models` for every copy. `$ATELIER_HOME` overrides everything (settings included) for tests and development. If a chosen folder is missing at launch (drive unplugged), Atelier starts on the internal disk and shows a warning in Settings. Folder and port changes apply after **Restart now**; Atelier does not move existing files.
+`<auto>` is `/Volumes/AI/Atelier` when a drive named AI is mounted, else `~/Library/Application Support/Atelier`. The folder name is `APP_NAME`, the codename made from the package name in `pyproject.toml` (`atelier` → `Atelier`), not the product name, so a rename never moves data. The shown name and logo come from `atelier/ui/brand/` (see Brand below). A copy of the app under another package name keeps its own settings folder, data folder and `server.json`, while the automatic models folder stays `<…>/Atelier/models` for every copy. `$ATELIER_HOME` overrides everything (settings included) for tests and development. If a chosen folder is missing at launch (drive unplugged), DeNoir Studio starts on the internal disk and shows a warning in Settings. Folder and port changes apply after **Restart now**; DeNoir Studio does not move existing files.
 
 ## Settings
 
@@ -112,7 +112,7 @@ By default one job runs at a time: the GPU and unified memory are shared, and ot
 
 **Example prompts.** `atelier/prompts.json` lists ready-made prompts per screen (`image`, `video`): each has a `label`, a `prompt`, an optional `negative_prompt` and `params` (any of the screen's settings: `width`, `height`, `count`, `steps`, `seconds`, `fast`, …). Your own file, `<settings folder>/prompts.json` (Settings → App → Example prompts → Show file), has the same shape; its entries come first and survive updates. `GET /api/prompts` merges both, skips invalid entries, and reports a broken file in `error` instead of failing. The Mac and the iPhone show them in the **Examples…** menu above the prompt (the iPhone app also ships a copy for offline mode, so a change here reaches it on its next release).
 
-**Example inputs** live in `atelier/ui/assets/samples/` (listed in `index.json`, each tagged `face`, `target` or `start`), all generated with Atelier and showing fictional people. `POST /api/samples/<file>` copies one into `uploads/`, so jobs still only read uploads.
+**Example inputs** live in `atelier/ui/assets/samples/` (listed in `index.json`, each tagged `face`, `target` or `start`), all generated with DeNoir Studio and showing fictional people. `POST /api/samples/<file>` copies one into `uploads/`, so jobs still only read uploads.
 
 ## Memory
 
@@ -137,13 +137,13 @@ Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, r
 * No telemetry. The only network traffic is model downloads you start from the Models screen.
 * FaceFusion runs unmodified, including its content filter.
 
-## Homepage (`site/`)
+## Brand
 
-A static page with no build step: `site/index.html`, `style.css`, `demo.js` and compressed images in `site/assets/` (all generated by Atelier; all people fictional). `demo.js` drives an HTML replica of the app — typing, step-by-step denoising, face swap reveal, monitor gauges — as a labelled time-lapse of real runs. It honours `prefers-reduced-motion` (finished states, no autoplay). Preview with `python3 -m http.server -d site`; deploy the `site` folder as-is to any static host.
+The product name, short name, repository, website and logo live only in `atelier/ui/brand/` (`brand.json` + `logo.svg`). The Python code reads them through `config.BRAND` / `config.DISPLAY_NAME`, the UI through `brand/brand.json`; `tests/test_brand.py` fails if the name is typed anywhere else under `atelier/`. After changing the logo, `scripts/apply_brand.sh` regenerates the app icon, the Dock icon, `marketing/icon-1024.png` and the DMG background. The codename **Atelier** stays in the Python package, data folders, `ATELIER_HOME`, the bundle id and Bonjour (`_atelier._tcp`), so old installs and the iPhone app keep working. The website lives in its own repository, KsiBart/denoir-site.
 
 ## Updates
 
-**The app.** `atelier/updates.py` asks GitHub for the latest release of `KsiBart/Atelier` on launch and every 6 hours (Settings → Updates; off with `check_updates`). A release is newer when its tag `vX.Y.Z` is above the version in `pyproject.toml`. **Update** runs `git fetch --tags`, `git merge --ff-only <tag>`, `uv sync --frozen`, rebuilds the launcher app (`scripts/build_app.sh`, with `--install` when an app in /Applications runs this checkout, so a new icon or name arrives too), then restarts. Each copy follows its own repository's releases (`REPO` in `updates.py`). It refuses a checkout with local edits or commits the release lacks, so a developer's working copy is never overwritten.
+**The app.** `atelier/updates.py` asks GitHub for the latest release of `KsiBart/DeNoir-Studio` on launch and every 6 hours (Settings → Updates; off with `check_updates`). A release is newer when its tag `vX.Y.Z` is above the version in `pyproject.toml`. **Update** runs `git fetch --tags`, `git merge --ff-only <tag>`, `uv sync --frozen`, rebuilds the launcher app (`scripts/build_app.sh`, with `--install` when an app in /Applications runs this checkout, so a new icon or name arrives too), then restarts. Each copy follows its own repository's releases (`REPO` in `updates.py`). It refuses a checkout with local edits or commits the release lacks, so a developer's working copy is never overwritten.
 
 **Models.** `models.check_updates()` runs every 12 hours (`check_model_updates`):
 * installed weights: the Hugging Face commit recorded in `<models>/<id>.installed` vs the repo's current commit; **Update** downloads the new commit and deletes the old revision's files;
@@ -153,4 +153,4 @@ Results are cached in `~/Library/Application Support/Atelier/model-updates.json`
 
 ## Releasing
 
-`scripts/release.sh <patch|minor|major>` is a dry run: it checks main is clean and pushed, runs the tests and lists the commits since the last tag. With `--publish NOTES.md` it bumps `version` in `pyproject.toml`, runs `uv lock`, commits, tags `vX.Y.Z`, pushes and creates the GitHub release with those notes (shown to users in Settings → Updates). patch = fixes, minor = new features, major = breaking change. Every Atelier that checks for updates offers it within 6 hours. Agents: the `atelier-release` skill (Claude Code and Strata) asks the bump, drafts the notes and publishes only on the owner's yes. If FaceFusion moved, bump `VERSION` in `engines/facefusion.py` first.
+`scripts/release.sh <patch|minor|major>` is a dry run: it checks main is clean and pushed, runs the tests and lists the commits since the last tag. With `--publish NOTES.md` it bumps `version` in `pyproject.toml`, runs `uv lock`, commits, tags `vX.Y.Z`, pushes and creates the GitHub release with those notes (shown to users in Settings → Updates). patch = fixes, minor = new features, major = breaking change. Every DeNoir Studio that checks for updates offers it within 6 hours. Agents: the `atelier-release` skill (Claude Code and Strata) asks the bump, drafts the notes and publishes only on the owner's yes. If FaceFusion moved, bump `VERSION` in `engines/facefusion.py` first.

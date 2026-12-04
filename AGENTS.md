@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Guide for AI coding agents (and humans in a hurry) working on Atelier.
+Guide for AI coding agents (and humans in a hurry) working on DeNoir Studio.
 
 ## What this is
 
@@ -15,10 +15,12 @@ uv sync                                  # Python 3.13 env in .venv
 uv run atelier                           # the app (native window)
 uv run python -m atelier.app --server    # server only, UI at http://127.0.0.1:7860
 uv run pytest                            # tests, no models needed
-./scripts/build_app.sh                   # dist/Atelier.app
+./scripts/build_app.sh                   # dist/DeNoir Studio.app
 ```
 
 Data (models, outputs) goes to `$ATELIER_HOME`, else `/Volumes/AI/Atelier`, else `~/Library/Application Support/Atelier`. Set `ATELIER_HOME=/tmp/atelier-dev` to work against an empty folder.
+
+The product is **DeNoir Studio**; **Atelier** is the internal codename (package, data folders, env vars, bundle id, Bonjour). The shown name and logo come only from `atelier/ui/brand/`: never type the product name in code.
 
 ## Rules
 

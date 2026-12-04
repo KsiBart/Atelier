@@ -1,14 +1,14 @@
-# Contributing to Atelier
+# Contributing to DeNoir Studio
 
-Thanks for helping. Atelier aims to be the easiest way to run the best open image and video models on a Mac, fully offline.
+Thanks for helping. DeNoir Studio aims to be the easiest way to run the best open image and video models on a Mac, fully offline.
 
 ## Set up
 
 Requirements: an Apple Silicon Mac (M1 or newer, 64 GB+ unified memory recommended for the large models), macOS 14+, [uv](https://docs.astral.sh/uv/), git.
 
 ```bash
-git clone https://github.com/KsiBart/Atelier.git
-cd Atelier
+git clone https://github.com/KsiBart/DeNoir-Studio.git
+cd DeNoir-Studio
 uv sync
 uv run python -m atelier.app --server   # open http://127.0.0.1:7860 in a browser while you work
 ```
@@ -39,7 +39,7 @@ Code style: Python formatted with `ruff format` (line length 120); JavaScript is
 
 ## Licences
 
-Atelier's code is under the PolyForm Noncommercial License 1.0.0 (LICENSE.md); by contributing you agree your contribution is licensed the same way. Models and FaceFusion keep their own licences (NOTICE.md). Do not commit model weights.
+DeNoir Studio's code is under the PolyForm Noncommercial License 1.0.0 (LICENSE.md); by contributing you agree your contribution is licensed the same way. Models and FaceFusion keep their own licences (NOTICE.md). Do not commit model weights.
 
 ## Conduct
 

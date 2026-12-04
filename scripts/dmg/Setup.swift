@@ -1,6 +1,6 @@
 // The app inside the DMG (named after the brand; folders use the codename AppID from Info.plist). On first launch (or when this app is newer than the installed code) it shows a
 // setup window while scripts/dmg/setup.sh unpacks the bundled source into ~/Library/Application Support/<name>/app
-// and lets uv download Python and the engines. After that it starts Atelier straight away on every launch.
+// and lets uv download Python and the engines. After that it starts the app straight away on every launch.
 // Built by scripts/build_dmg.sh: swiftc -O Setup.swift -o Atelier
 import AppKit
 

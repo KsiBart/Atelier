@@ -1,6 +1,6 @@
 # Status and handoff
 
-Where Atelier stands, what is open, and what was learned the hard way. Read this after [AGENTS.md](../AGENTS.md) (rules) and [ARCHITECTURE.md](ARCHITECTURE.md) (every file and folder). Last updated 2026-12-03.
+Where DeNoir Studio stands, what is open, and what was learned the hard way. Read this after [AGENTS.md](../AGENTS.md) (rules) and [ARCHITECTURE.md](ARCHITECTURE.md) (every file and folder). Last updated 2026-12-04.
 
 ## Build, run, test
 
@@ -9,13 +9,12 @@ uv sync                                   # Python 3.13 env in .venv (torch, mfl
 uv run atelier                            # the app in a native window
 uv run python -m atelier.app --server     # server only: UI at http://127.0.0.1:7860 (UI work in a browser)
 uv run pytest                             # 24 tests, no models needed, ~3 s
-./scripts/build_app.sh --install          # dist/Atelier.app → /Applications (a launcher that runs this checkout)
-./scripts/build_icons.sh                  # atelier/ui/assets/icon.svg → marketing/icon-1024.png + build/Atelier.icns
+./scripts/build_app.sh --install          # dist/DeNoir Studio.app → /Applications (a launcher that runs this checkout)
+./scripts/build_icons.sh                  # atelier/ui/brand/logo.svg → marketing/icon-1024.png + build/AppIcon.icns (scripts/apply_brand.sh does all brand files)
 ./scripts/build_marketing.sh              # needs the --server running and Google Chrome: screenshots + banners
-python3 -m http.server 4173 -d site       # preview the homepage
 ```
 
-The installed app is a launcher pointing at this checkout's `.venv`: after a code change, quit and reopen Atelier (no rebuild needed unless the icon or Info.plist changed). UI files are served with `Cache-Control: no-cache`, so a reload shows changes.
+The installed app is a launcher pointing at this checkout's `.venv`: after a code change, quit and reopen DeNoir Studio (no rebuild needed unless the icon or Info.plist changed). UI files are served with `Cache-Control: no-cache`, so a reload shows changes.
 
 Data lives outside the repo: Settings → Storage, default `/Volumes/AI/Atelier` when a drive named AI is mounted (models in `models/`, results in `outputs/`). Settings file: `~/Library/Application Support/Atelier/settings.json` (only values the user changed; everything else follows the hardware tier).
 
@@ -29,16 +28,14 @@ Data lives outside the repo: Settings → Storage, default `/Volumes/AI/Atelier`
 | Monitor (graphs + dashboard), Gallery, Models, Settings, tier auto-tuning | | |
 | App updates from GitHub releases; model update / new-release checks | | |
 | MCP server + REST API for agents (docs/API.md) | | |
-| Homepage in `site/` | static | not deployed |
+| Website (own repo KsiBart/denoir-site, Vercel) | static | live |
 
 ## Open items
 
-- **Homepage not deployed.** `site/` is ready for any static host (Vercel: deploy the `site` folder as-is). Deploying is public: ask the owner first.
-- **Video mode in the homepage demo**: the demo shows image, face swap and monitor; a real video clip could be added.
 - **Roadmap** (README): image editing with Qwen-Image 2.1 Edit, SeedVR2 upscaling, more mflux models (FLUX.2/3, Z-Image, Krea 2), LoRA library, signed self-contained DMG.
 - **Not exercised end to end:** `video_cpu_offload` (for Macs under 128 GB), image precision 8/4-bit, the Base/Plus tiers on real smaller Macs, the update flow against a real GitHub release (the git fast-forward itself is tested).
 - **Warnings to clean up:** FastAPI `on_event` deprecation (move to lifespan), Starlette TestClient httpx deprecation.
-- **ComfyUI** is still installed on the author's Mac (`~/ComfyUI-Installs`, models in `~/ComfyUI-Shared`, ~330 GB). Atelier does not use it. Deleting it is the owner's call.
+- **ComfyUI** is still installed on the author's Mac (`~/ComfyUI-Installs`, models in `~/ComfyUI-Shared`, ~330 GB). DeNoir Studio does not use it. Deleting it is the owner's call.
 
 ## Hard-won lessons (read before touching an engine)
 
@@ -53,4 +50,4 @@ Data lives outside the repo: Settings → Storage, default `/Volumes/AI/Atelier`
 
 ## Licence
 
-PolyForm Noncommercial 1.0.0 for Atelier's code; each model and FaceFusion under its own licence (NOTICE.md). Qwen-Image 2.1 is research and evaluation only.
+PolyForm Noncommercial 1.0.0 for DeNoir Studio's code; each model and FaceFusion under its own licence (NOTICE.md). Qwen-Image 2.1 is research and evaluation only.

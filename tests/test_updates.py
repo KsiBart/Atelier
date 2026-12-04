@@ -8,7 +8,7 @@ def test_replace_code_keeps_venv_and_marker(tmp_path, monkeypatch):
     (root / ".venv/bin").mkdir(parents=True)
     (root / ".venv/bin/python").write_text("venv")
     (root / ".installed-version").write_text("0.4.1")
-    (root / ".repo").write_text("KsiBart/Atelier")
+    (root / ".repo").write_text("KsiBart/DeNoir-Studio")
     (root / "atelier").mkdir()
     (root / "atelier/old.py").write_text("old")
     (root / "pyproject.toml").write_text("old")
@@ -21,7 +21,7 @@ def test_replace_code_keeps_venv_and_marker(tmp_path, monkeypatch):
 
     assert (root / ".venv/bin/python").read_text() == "venv"
     assert (root / ".installed-version").read_text() == "0.4.1"
-    assert (root / ".repo").read_text() == "KsiBart/Atelier"
+    assert (root / ".repo").read_text() == "KsiBart/DeNoir-Studio"
     assert (root / "atelier/new.py").exists() and not (root / "atelier/old.py").exists()
     assert (root / "pyproject.toml").read_text() == "new"
 

@@ -1,10 +1,10 @@
 # Notices and third-party licences
 
-Atelier's own code is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free for personal use, research, hobby projects, education and non-profit organisations; **not for commercial use**.
+DeNoir Studio's own code is licensed under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free for personal use, research, hobby projects, education and non-profit organisations; **not for commercial use**.
 
-Required Notice: Copyright (c) 2026 KsiBart (https://github.com/KsiBart/Atelier)
+Required Notice: Copyright (c) 2026 KsiBart (https://github.com/KsiBart/DeNoir-Studio)
 
-Atelier does not ship any model weights or third-party engines. They are downloaded by you, from their original publishers, when you install them in the Models screen, and each stays under its own licence. You must follow those licences too. The most restrictive one decides what you may do with a result.
+DeNoir Studio does not ship any model weights or third-party engines. They are downloaded by you, from their original publishers, when you install them in the Models screen, and each stays under its own licence. You must follow those licences too. The most restrictive one decides what you may do with a result.
 
 ## Models
 
@@ -19,16 +19,16 @@ Qwen is licensed under the Qwen RESEARCH LICENSE AGREEMENT, Copyright (c) 2026 H
 
 ## Libraries
 
-Atelier uses these open-source libraries, each under its own licence: [mflux](https://github.com/filipstrand/mflux) (MIT), [MLX](https://github.com/ml-explore/mlx) (MIT), [diffusers](https://github.com/huggingface/diffusers) (Apache-2.0), [PyTorch](https://github.com/pytorch/pytorch) (BSD-3-Clause), [transformers](https://github.com/huggingface/transformers) (Apache-2.0), [huggingface_hub](https://github.com/huggingface/huggingface_hub) (Apache-2.0), [FastAPI](https://github.com/fastapi/fastapi) (MIT), [Uvicorn](https://github.com/encode/uvicorn) (BSD-3-Clause), [pywebview](https://github.com/r0x0r/pywebview) (BSD-3-Clause), [psutil](https://github.com/giampaolo/psutil) (BSD-3-Clause), [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU), [PyAV](https://github.com/PyAV-Org/PyAV) (BSD-3-Clause).
+DeNoir Studio uses these open-source libraries, each under its own licence: [mflux](https://github.com/filipstrand/mflux) (MIT), [MLX](https://github.com/ml-explore/mlx) (MIT), [diffusers](https://github.com/huggingface/diffusers) (Apache-2.0), [PyTorch](https://github.com/pytorch/pytorch) (BSD-3-Clause), [transformers](https://github.com/huggingface/transformers) (Apache-2.0), [huggingface_hub](https://github.com/huggingface/huggingface_hub) (Apache-2.0), [FastAPI](https://github.com/fastapi/fastapi) (MIT), [Uvicorn](https://github.com/encode/uvicorn) (BSD-3-Clause), [pywebview](https://github.com/r0x0r/pywebview) (BSD-3-Clause), [psutil](https://github.com/giampaolo/psutil) (BSD-3-Clause), [Pillow](https://github.com/python-pillow/Pillow) (MIT-CMU), [PyAV](https://github.com/PyAV-Org/PyAV) (BSD-3-Clause).
 
 ## Bundled in the DMG
 
-Atelier.dmg includes [uv](https://github.com/astral-sh/uv) by Astral (MIT or Apache-2.0) to install Python and the engines on first launch.
+DeNoir-Studio.dmg includes [uv](https://github.com/astral-sh/uv) by Astral (MIT or Apache-2.0) to install Python and the engines on first launch.
 
 ## Trademarks
 
-Product and model names belong to their owners and are used only to describe compatibility. Atelier is not affiliated with or endorsed by any of them.
+Product and model names belong to their owners and are used only to describe compatibility. DeNoir Studio is not affiliated with or endorsed by any of them.
 
 ## Example inputs
 
-The example images in `atelier/ui/assets/samples/` (offered under the Face Swap, Video and image-to-image drop areas) were generated with Atelier using Qwen-Image 2.1 Turbo. Every person in them is fictional. They are provided for trying the app and fall under the same terms as other Qwen-Image 2.1 output (NOTICE above).
+The example images in `atelier/ui/assets/samples/` (offered under the Face Swap, Video and image-to-image drop areas) were generated with DeNoir Studio using Qwen-Image 2.1 Turbo. Every person in them is fictional. They are provided for trying the app and fall under the same terms as other Qwen-Image 2.1 output (NOTICE above).

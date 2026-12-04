@@ -1,11 +1,11 @@
-# Using Atelier from agents and scripts
+# Using DeNoir Studio from agents and scripts
 
-Atelier's local API is open to any program on this Mac: an AI agent, a script, a shortcut. Jobs go into the same queue as the app's, show live in the app, land in the Gallery, and run one at a time. Atelier (or `uv run python -m atelier.app --server`) must be running.
+DeNoir Studio's local API is open to any program on this Mac: an AI agent, a script, a shortcut. Jobs go into the same queue as the app's, show live in the app, land in the Gallery, and run one at a time. DeNoir Studio (or `uv run python -m atelier.app --server`) must be running.
 
 ## MCP: for Claude Code, Codex, Cursor and other agents
 
 ```bash
-claude mcp add --scope user atelier -- uv --directory ~/Documents/Atelier run atelier-mcp
+claude mcp add --scope user atelier -- uv --directory ~/DeNoir-Studio run atelier-mcp
 ```
 
 Other agents: add an MCP server with the command `uv --directory <path to this repo> run atelier-mcp` (stdio).
@@ -20,7 +20,7 @@ Each call waits for the result, reports progress, and returns `{job_id, files, s
 
 ## REST
 
-The address is in `~/Library/Application Support/Atelier/server.json` (`{"url": "http://127.0.0.1:<port>"}`), written at every start; each copy of Atelier takes the first free port from 7860 unless Settings → App → Port is set.
+The address is in `~/Library/Application Support/Atelier/server.json` (`{"url": "http://127.0.0.1:<port>"}`), written at every start; each copy of DeNoir Studio takes the first free port from 7860 unless Settings → App → Port is set.
 
 ```bash
 URL=$(python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/Library/Application Support/Atelier/server.json")))["url"])')
@@ -49,7 +49,7 @@ Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guida
 
 ## From other devices (iPhone app)
 
-Off by default. With **Settings → Network → Share on local network** on (and a restart), Atelier also listens on the Wi-Fi and announces itself with Bonjour as `_atelier._tcp` (TXT `name=<app name>`, `key=yes|no`), so the iPhone app lists every running Atelier by name and port. Without discovery, use `http://<mac>.local:<port>` as shown in Settings.
+Off by default. With **Settings → Network → Share on local network** on (and a restart), DeNoir Studio also listens on the Wi-Fi and announces itself with Bonjour as `_atelier._tcp` (TXT `name=<app name>`, `key=yes|no`), so the iPhone app lists every running DeNoir Studio by name and port. Without discovery, use `http://<mac>.local:<port>` as shown in Settings.
 
 Other devices reach `GET /api/info` (`{name, version, key_required}`, always open), `GET /api/models`, `GET /api/system`, the job routes (`GET/POST /api/jobs`, `GET/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/cancel`), `PUT /api/uploads/{name}`, the example inputs (`GET /assets/samples/...`, `POST /api/samples/{file}`), `GET /outputs/...`, `GET /uploads/...` and the `/api/events` websocket. Everything else answers 403. With an access key set, send `Authorization: Bearer <key>` (or `?key=<key>` for media URLs); a wrong or missing key answers 401.
 

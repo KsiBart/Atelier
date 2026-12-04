@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="marketing/icon-1024.png" width="128" alt="Atelier icon">
+  <img src="marketing/icon-1024.png" width="128" alt="DeNoir Studio icon">
 </p>
 
-<h1 align="center">Atelier</h1>
+<h1 align="center">DeNoir Studio</h1>
 
 <p align="center">
   <b>The best open image and video models, running natively on your Mac.</b><br>
@@ -18,19 +18,19 @@
 </p>
 
 <p align="center">
-  <img src="marketing/banner.png" alt="Atelier screenshot" width="900">
+  <img src="marketing/banner.png" alt="DeNoir Studio screenshot" width="900">
 </p>
 
-## Why Atelier
+## Why DeNoir Studio
 
-Atelier is a simple app for the **current** generation of open image and video models, built for Apple Silicon from the ground up:
+DeNoir Studio is a simple app for the **current** generation of open image and video models, built for Apple Silicon from the ground up:
 
-* **Tuned for your Mac.** Atelier reads your chip and memory and picks the best quality your Mac can run. Change anything in Settings; one click goes back to the recommendation.
+* **Tuned for your Mac.** DeNoir Studio reads your chip and memory and picks the best quality your Mac can run. Change anything in Settings; one click goes back to the recommendation.
 * **Native speed.** Images run on [MLX](https://github.com/ml-explore/mlx) through [mflux](https://github.com/filipstrand/mflux), Apple's own ML framework. Video runs on PyTorch Metal. No node graphs, no Python to touch.
 * **Top models.** Qwen-Image 2.1 (sharp text, photoreal, long prompts), LTX-2.5 (realistic video with sound), FaceFusion 3.9 (face swap for photos and video).
 * **Your prompt goes straight to the model.** No cloud filter in between. Everything stays on your disk.
 * **A real monitor.** GPU load, GPU memory, RAM, CPU and the job queue, live, so you can see what your Mac is doing.
-* **Updates itself.** New Atelier releases install from Settings with one click; the Models screen tells you when a publisher updates weights or releases a new model.
+* **Updates itself.** New DeNoir Studio releases install from Settings with one click; the Models screen tells you when a publisher updates weights or releases a new model.
 * **Agents welcome.** An MCP server and a small REST API let Claude Code, Codex or your own scripts generate images and video, with every job showing up live in the app ([docs/API.md](docs/API.md)).
 * **Made to be changed.** Small, documented codebase: one file per engine, models are data, the UI is plain HTML/JS without a build step.
 
@@ -46,7 +46,7 @@ Atelier is a simple app for the **current** generation of open image and video m
 | **Gallery** | Every result with its prompt and settings; click one to open it with its prompt and settings filled in, ready to tweak and run again; hover for a Download button (save anywhere, Downloads first) |
 | **Models** | One-click install from Hugging Face, progress, licences, stored on the drive you choose |
 | **Monitor** | Two layouts: live graphs, or a dashboard with gauges, a unified-memory breakdown, loaded models (with Unload) and a job timeline |
-| **iPhone app** | Native SwiftUI app: finds every Atelier on your Wi-Fi, generates images and video, browses, saves and deletes results, shows the monitor, and can make images on the phone itself (offline mode). Turn on Settings → Network → Share on local network. It lives in its own private repository, KsiBart/Atelier-iOS |
+| **iPhone app** | Native SwiftUI app: finds every DeNoir Studio on your Wi-Fi, generates images and video, browses, saves and deletes results, shows the monitor, and can make images on the phone itself (offline mode). Turn on Settings → Network → Share on local network. It lives in its own private repository, KsiBart/DeNoir-Studio-iOS |
 | **Agents & API** | MCP tools `generate_image`, `generate_video`, `list_models`; REST API with wait-for-result ([docs/API.md](docs/API.md)) |
 | **Settings** | Models and data folders, keep models loaded, image precision (bf16 / 8-bit / 4-bit), video memory saver, face swap model and device, Hugging Face sign-in, theme, start screen, port |
 
@@ -63,7 +63,7 @@ Atelier is a simple app for the **current** generation of open image and video m
 | ![Settings with automatic hardware tuning](marketing/screen-settings.png) | ![Models screen with one-click installs](marketing/screen-models.png) |
 | **Settings**: tuned for your Mac, all of it changeable | **Models**: install from the publisher in one click |
 
-All people in these screenshots are fictional and were generated with Atelier.
+All people in these screenshots are fictional and were generated with DeNoir Studio.
 
 ## Requirements
 
@@ -74,15 +74,15 @@ All people in these screenshots are fictional and were generated with Atelier.
 
 ## Install
 
-Download **Atelier.dmg** from the [latest release](https://github.com/KsiBart/Atelier/releases/latest), open it and drag Atelier to Applications. On first launch it downloads Python and the engines (a few GB, once). The app is not notarized yet: the first time, confirm it in System Settings → Privacy & Security → Open Anyway.
+Download **DeNoir-Studio.dmg** from the [latest release](https://github.com/KsiBart/DeNoir-Studio/releases/latest), open it and drag DeNoir Studio to Applications. On first launch it downloads Python and the engines (a few GB, once). The app is not notarized yet: the first time, confirm it in System Settings → Privacy & Security → Open Anyway.
 
 From source instead:
 
 ```bash
-git clone https://github.com/KsiBart/Atelier.git ~/Atelier
+git clone https://github.com/KsiBart/DeNoir-Studio.git ~/DeNoir-Studio
 ```
 
-Then double-click **`Install Atelier.command`** in that folder. It sets up Python, puts **Atelier** in Applications and opens it. Go to **Models** and install what you want.
+Then double-click **`Install DeNoir Studio.command`** in that folder. It sets up Python, puts **DeNoir Studio** in Applications and opens it. Go to **Models** and install what you want.
 
 Updates install from inside the app: **Settings → Updates** shows each new release and installs it with one click (code, packages and the app itself), then restarts.
 
@@ -95,7 +95,7 @@ Pick both folders in **Settings → Storage**:
 * **Models folder**: weights and engines, tens to hundreds of GB. Put it on your fastest drive.
 * **Data folder**: results (`outputs/<date>/`), history and logs.
 
-By default both go to `/Volumes/AI/Atelier` if a drive named **AI** is mounted, otherwise `~/Library/Application Support/Atelier`. Nothing is uploaded anywhere. A copy of Atelier built under another name keeps its own results and settings and shares the models.
+By default both go to `/Volumes/AI/Atelier` if a drive named **AI** is mounted, otherwise `~/Library/Application Support/Atelier`. Nothing is uploaded anywhere. A copy of DeNoir Studio built under another name keeps its own results and settings and shares the models.
 
 ## Run from source
 
@@ -117,7 +117,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for every file and folder, how 
 
 ## Responsible use
 
-Atelier gives you uncensored local models. FaceFusion's own content filter stays on, and face swap is meant for your own face, people who agreed, or fictional characters. Do not use it to deceive, harass, or make sexual or defamatory content of real people. You are responsible for what you make and for following each model's licence.
+DeNoir Studio gives you uncensored local models. FaceFusion's own content filter stays on, and face swap is meant for your own face, people who agreed, or fictional characters. Do not use it to deceive, harass, or make sexual or defamatory content of real people. You are responsible for what you make and for following each model's licence.
 
 ## Roadmap
 
@@ -137,8 +137,8 @@ Built on [mflux](https://github.com/filipstrand/mflux) and [MLX](https://github.
 
 ## License
 
-Atelier is **source-available for non-commercial use** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free for personal projects, research, education and non-profits; not for commercial use.
+DeNoir Studio is **source-available for non-commercial use** under the [PolyForm Noncommercial License 1.0.0](LICENSE.md): free for personal projects, research, education and non-profits; not for commercial use.
 
-This matches the models it runs. Qwen-Image 2.1 is under the Qwen Research License (research and evaluation only). LTX-2.5 and FaceFusion have their own terms. Atelier ships no weights: you download each model from its publisher and must follow its licence. The strictest licence involved decides what you may do with a result. See [NOTICE.md](NOTICE.md) for every licence and attribution.
+This matches the models it runs. Qwen-Image 2.1 is under the Qwen Research License (research and evaluation only). LTX-2.5 and FaceFusion have their own terms. DeNoir Studio ships no weights: you download each model from its publisher and must follow its licence. The strictest licence involved decides what you may do with a result. See [NOTICE.md](NOTICE.md) for every licence and attribution.
 
-Atelier is an independent project, not affiliated with or endorsed by any model publisher.
+DeNoir Studio is an independent project, not affiliated with or endorsed by any model publisher.
