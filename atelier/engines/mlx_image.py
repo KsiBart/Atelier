@@ -7,6 +7,8 @@ raincoat") and Qwen-Image 2.1's edit pipeline keeps the rest of the photo. Same 
 the output follows the photo's aspect ratio at about 1 megapixel, and width/height are ignored.
 _refs (set by avatars.py only, never by a client: absolute paths of an avatar's reference pictures, maybe none) runs
 the same edit pipeline with those pictures as images 1..n at width x height; _index offsets the output file numbers.
+extend ({"shape": "16:9" | ... | "margin"}, with image an upload) outpaints that picture to the shape with the same
+edit pipeline and a mask (engines/outpaint.py); the prompt, optional, says what the new area shows.
 """
 
 import io
@@ -26,7 +28,7 @@ from mflux.models.qwen21.variants.txt2img.qwen_image_21 import QwenImage21
 from mflux.utils.exif_orientation import open_oriented
 
 from .. import config
-from . import GRID, PREVIEWS, output_path, read_ahead
+from . import GRID, PREVIEWS, outpaint, output_path, read_ahead
 from ..models import BY_ID
 from .memory import cap_mlx, release_mlx
 
@@ -98,7 +100,7 @@ class Engine:
         return self._models[key]
 
     def run(self, job, model, progress):
-        if job.params.get("edit_image") or "_refs" in job.params:
+        if job.params.get("edit_image") or job.params.get("extend") or "_refs" in job.params:
             return self._edit(job, model, progress)
         p = job.params
         d = model.defaults
@@ -136,9 +138,18 @@ class Engine:
     def _edit(self, job, model, progress):
         """Edit an uploaded photo by instruction; like run(), each result lands in job.outputs as soon as it is saved."""
         p, d = job.params, model.defaults
+        prompt, mask, src = p.get("prompt", ""), None, None
         if "_refs" in p:  # an avatar: its references at a small budget (bigger ones pull the picture towards them)
             photos, budget = [Path(r) for r in p["_refs"]], AVATAR_REF_RESOLUTION
             width, height = int(p["width"]), int(p["height"])
+        elif p.get("extend"):  # outpaint: the picture on a padded canvas, the model paints only the borders
+            with open_oriented(_readable(config.UPLOADS / p["image"])) as im:
+                src = im.convert("RGB")
+            box = outpaint.canvas(src.width, src.height, p["extend"]["shape"])
+            width, height = QwenImage21LatentCreator.dimensions(EDIT_RESOLUTION, box[0] / box[1])
+            pad, mask = outpaint.work_canvas(src, box, (width, height))
+            photos, budget, prompt = [pad], EDIT_RESOLUTION, outpaint.instruction(prompt)
+            job.params["width"], job.params["height"] = box[:2]  # the result's real size: the original stays at its own
         else:
             photos, budget = [_readable(config.UPLOADS / p["edit_image"])], EDIT_RESOLUTION
             with open_oriented(photos[0]) as im:
@@ -156,19 +167,21 @@ class Engine:
             try:
                 result = qwen.generate_image(
                     seed=seed + i,
-                    prompt=p["prompt"],
+                    prompt=prompt,
                     negative_prompt=(p.get("negative_prompt") or "") if guidance > 1 else None,  # the edit pipeline needs one for guidance
                     num_inference_steps=int(p.get("steps", d["steps"])),
                     guidance=guidance,
                     width=width,
                     height=height,
-                    image_paths=[str(f) for f in photos],
+                    image_paths=[str(f) if isinstance(f, Path) else f for f in photos],  # the extend canvas is in memory
                     output_resolution=budget,
+                    mask_image=mask,
                 )
             finally:
                 qwen.callbacks.in_loop.remove(cb)
             out = output_path(job, "png", i + int(p.get("_index", 0)))
-            result.image.convert("RGB").save(out)  # the edit pipeline returns RGBA; a photo stays opaque
+            image = result.image.convert("RGB")  # the edit pipeline returns RGBA; a photo stays opaque
+            (outpaint.composite(src, image, box) if src else image).save(out)
             outputs.append(out)
             job.outputs.append(str(out.relative_to(config.OUTPUTS)))
             progress((i + 1) / count, f"Edit {i + 1} of {count} ready")

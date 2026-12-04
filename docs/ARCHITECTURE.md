@@ -43,10 +43,11 @@ DeNoir Studio is one Python process with three layers. The UI never talks to a m
 | `atelier/updates.py` | App updates from GitHub releases: check, and fast-forward + `uv sync` + restart. |
 | `atelier/engines/__init__.py` | Engine registry, lazy loading, `output_path()`. |
 | `atelier/engines/*.py` | One file per engine. |
+| `atelier/engines/outpaint.py` | Extend: canvas geometry, the padded canvas and mask, the composite that restores the original's pixels (Pillow/numpy only). |
 | `atelier/ui/index.html`, `style.css` | Shell and design tokens (colours, radius, fonts at the top of the CSS). |
 | `atelier/ui/js/store.js` | App state, API calls, websocket. |
 | `atelier/ui/js/ui.js` | DOM helpers: `h()`, drop zones, sliders, lightbox, toast. |
-| `atelier/ui/js/views/*.js` | One file per screen. `studio.js` is the shared create layout. |
+| `atelier/ui/js/views/*.js` | One file per screen. `studio.js` is the shared create layout; `extend.js` is the *Extend…* menu on image results. |
 | `atelier/ui/assets/` | App icon (SVG). |
 | `Install DeNoir Studio.command` | Double-click installer: `uv sync`, build, copy to /Applications, open. |
 | `scripts/` | Build the macOS `.app` (`build_app.sh`), publish a release (`release.sh`), render icons and marketing images. `build_icons.sh --from-png` skips the Chrome render. |
@@ -117,6 +118,8 @@ By default one job runs at a time: the GPU and unified memory are shared, and ot
 **Original shape.** A video or image to image job with `params.shape: "original"` keeps its start image's aspect ratio: `server._create_job` reads the picture's size (EXIF rotation included) and sets `width`/`height` with `engines.fit` at the model's default pixel count, on the engine's grid (`engines.GRID`, which the engines' `_snap` use too). The UI offers it as the *Original* shape chip when a start image is set and shows the same size before you generate (`fit` in `views/studio.js`, a copy of the rule).
 
 **Avatars.** A job of kind `avatar`, or an image or video job with `params.avatar`, runs several engines in turn: `jobs.Queue._run` hands `avatars.run` a `step(engine, model, params, progress, outputs)` that runs one engine the usual way (memory wait, the engine's own thread, Cancel, the out-of-memory retry). `Queue._using` records which engine a job's current step uses, so the scheduler and `unload_idle` never treat it as idle. Internal step params start with `_` (`_refs`: an avatar's reference paths for the edit pipeline; `_index`: output file numbering); the server refuses such keys from clients. The FaceFusion lock writes the swapped file over the generated one (the raw file is removed), so `job.outputs` only ever lists locked results. Full design and measurements: [AVATARS.md](AVATARS.md).
+
+**Extend (outpaint).** An image job with `params.image` and `params.extend` (`{"shape": "16:9"|…|"margin"}`) runs the same Qwen-Image 2.1 edit pipeline as *Edit a photo*, with mflux's own mask (`mask_image`: white = paint; masked latents follow the source each step and unmasked pixels are composited back). `engines/outpaint.py` computes the canvas around the picture at its own pixel scale, builds a ~1 MP padded canvas (white borders, the instruction asks to fill them; the optional prompt says what goes there) with a mask that fades a little into the original (≥ one 16 px latent tile) so the model blends across the seam, then scales the painted canvas up to full size and pastes the original's own pixels back over the centre, blended only in a band of 2 % of its shorter side. No second model (FLUX Fill is non-commercial). Results carry the badge *Extended*; *Extend…* on any image result picks the shape. Status: WIP.
 
 **Upscale.** `engines/mlx_upscale.py` runs SeedVR2 7B through mflux (one diffusion step, tiled decode) on an upload, usually a result copied with `POST /api/jobs/{id}/use`. Jobs have `kind: "upscale"`, params `image` and `scale` (2 or 4); the output's long side is capped at 4096 px (the factor is lowered, `scale_used` records it). The UI files upscale jobs under the Image screen (`screenOf` in `store.js`).
 
