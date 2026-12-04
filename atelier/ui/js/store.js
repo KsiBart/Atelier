@@ -36,7 +36,7 @@ export const api = {
   remove: async (id, index) => {
     await call("DELETE", `/api/jobs/${id}${index == null ? "" : `?index=${index}`}`);
     const job = state.jobs.get(id);
-    if (index != null && job?.outputs.length > 1) job.outputs.splice(index, 1);
+    if (index != null && (job?.outputs.length > 1 || job?.state === "running")) job.outputs.splice(index, 1);
     else state.jobs.delete(id);
     emit("jobs");
   },

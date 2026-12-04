@@ -99,7 +99,7 @@ class Queue:
         job = self.jobs.get(job_id)
         if not job:
             return
-        if index is not None and len(job.outputs) > 1:
+        if index is not None and (len(job.outputs) > 1 or job.state == "running"):  # a run still rendering keeps going
             (config.OUTPUTS / job.outputs.pop(index)).unlink(missing_ok=True)
             self._rewrite_history()
             self._publish(job)
@@ -154,7 +154,7 @@ class Queue:
             crashlog.job_started(job, BY_ID[job.model])
             try:
                 outputs = self._run(job)
-                job.outputs = [str(p.relative_to(config.OUTPUTS)) for p in outputs]
+                job.outputs = [rel for p in outputs if (config.OUTPUTS / (rel := str(p.relative_to(config.OUTPUTS)))).exists()]  # not images deleted meanwhile
                 job.state, job.progress = "done", 1.0
             except Cancelled:
                 if job.state != "error":  # an error here: stop_unfinished ended it and recorded why

@@ -850,3 +850,17 @@ def test_deleting_a_running_job_removes_it_for_good():
         while (msg := ws.receive_json())["type"] != "deleted":
             pass
         assert msg == {"type": "deleted", "id": other["id"]}
+
+
+def test_deleting_one_image_of_a_running_run_keeps_it_deleted():
+    from atelier.server import queue
+
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "count": 3}}).json()
+    end = time.time() + 5
+    while time.time() < end and not queue.jobs[job["id"]].outputs:
+        time.sleep(0.02)
+    first = queue.jobs[job["id"]].outputs[0]
+    assert client.delete(f"/api/jobs/{job['id']}?index=0").status_code == 200
+    done = wait(job["id"])
+    assert first not in done["outputs"] and len(done["outputs"]) == 2
+    assert all((config.OUTPUTS / rel).exists() for rel in done["outputs"])
