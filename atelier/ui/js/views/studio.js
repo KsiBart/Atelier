@@ -109,6 +109,8 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
   let shown = null; // the result on the canvas, kept across renders: a playing video must not restart on every progress tick
+  const thumbs = new Map(); // strip pictures by path, kept across renders for the same reason
+  const thumb = (path) => thumbs.get(path) || thumbs.set(path, media(path)).get(path);
   const hasLive = (job) => job?.kind === "image" && job.state === "running" && loading(job) == null; // step previews, once the model is loaded
   const slides = (job) => (job?.outputs.length || 0) + (hasLive(job) ? 1 : 0);
   const flip = (d) => {
@@ -175,7 +177,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "",
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
-          media(j.outputs[0]),
+          thumb(j.outputs[0]),
           j.params.edit_image && h("span", { class: "badge" }, "Edited"),
           j.kind === "remove_background" && h("span", { class: "badge" }, "Background removed"),
           j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),

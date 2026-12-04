@@ -10,8 +10,12 @@ export function galleryView() {
   const chips = ["", "image", "video", "faceswap"].map((k) =>
     h("button", { class: `chip${k === filter ? " on" : ""}`, onclick: (e) => { filter = k; chips.forEach((c) => c.classList.toggle("on", c === e.currentTarget)); render(); } },
       { "": "All", image: "Images", video: "Videos", faceswap: "Face swaps" }[k]));
+  let shown; // what the grid shows: a running job's progress ticks leave it alone (they rebuilt every tile, videos too)
   const render = () => {
     const done = jobsOf(filter).filter((j) => (j.state === "done" || j.state === "cancelled") && j.outputs.length); // stopped early: keeps its images
+    const key = done.map((j) => j.outputs.join()).join("|");
+    if (key === shown) return;
+    shown = key;
     grid.replaceChildren(...(done.length
       ? done.map((j) => {  // one tile per run; a run of several images is a stack that opens as a carousel
           const n = j.outputs.length, all = n > 1 ? null : 0;
