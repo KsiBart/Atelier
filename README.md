@@ -74,7 +74,7 @@ All people in these screenshots are fictional and were generated with DeNoir Stu
 
 ## Install
 
-Download **DeNoir-Studio.dmg** from the [latest release](https://github.com/KsiBart/DeNoir-Studio/releases/latest), open it and drag DeNoir Studio to Applications. On first launch it downloads Python and the engines (a few GB, once). The app is not notarized yet: the first time, confirm it in System Settings → Privacy & Security → Open Anyway.
+Download **DeNoir-Studio.dmg** from the [latest release](https://github.com/KsiBart/DeNoir-Studio/releases/latest), open it and drag DeNoir Studio to Applications. On first launch it downloads Python and the engines (a few GB, once). The app is signed and notarized by Apple, so it opens without warnings.
 
 From source instead:
 
