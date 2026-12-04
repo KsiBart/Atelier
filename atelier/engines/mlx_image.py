@@ -181,7 +181,8 @@ def _readable(path: Path) -> Path:
         return path
     png = path.with_suffix(".png")
     if not png.exists():
-        subprocess.run(["sips", "-s", "format", "png", str(path), "--out", str(png)], check=True, capture_output=True, timeout=120)
+        if subprocess.run(["sips", "-s", "format", "png", str(path), "--out", str(png)], capture_output=True, timeout=120).returncode:
+            raise ValueError("This photo could not be read. Try a JPEG or PNG.")
     return png
 
 

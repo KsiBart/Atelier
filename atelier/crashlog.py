@@ -98,6 +98,11 @@ def start(version: str):
     threading.Thread(target=_sample, daemon=True, name="memory-log").start()
 
 
+def shared() -> bool:
+    """Another copy of the app runs on this data folder (it owns the marker and its jobs)."""
+    return _shared
+
+
 def stop():
     if _stopped.is_set():
         return

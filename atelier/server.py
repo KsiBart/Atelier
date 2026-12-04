@@ -179,6 +179,8 @@ async def create_job(request: Request):
 def _create_job(body: dict) -> dict:
     params = body.get("params") or {}
     for key in ("image", "edit_image", "source", "target"):  # uploaded files must exist in the uploads folder
+        if params.get(key) and not isinstance(params[key], str):
+            raise HTTPException(400, f"{key}: an upload name")
         if params.get(key) and not _upload(params[key]).exists():
             raise HTTPException(400, f"{key}: upload not found")
     if params.get("edit_image") and (params.get("image") or body.get("kind") != "image"):
@@ -317,7 +319,7 @@ async def upload(name: str, request: Request):
 def system():
     # the sampler's snapshot of the last second: one ioreg call per second however many devices ask (it took
     # up to 1.4 s each while a model loaded)
-    if history and time.time() - history[-1]["at"] < 2:
+    if history and time.time() - history[-1]["at"] < 3:  # the sampler takes up to ~1.5 s plus its 1 s sleep
         return {k: v for k, v in history[-1].items() if k not in ("type", "at")}
     return monitor.snapshot()
 

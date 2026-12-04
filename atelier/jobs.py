@@ -43,11 +43,14 @@ class Queue:
     def __init__(self):
         self.jobs: dict[str, Job] = {}
         self._pending: list[str] = []
+        self._deleted: set[str] = set()
+        self._mine: set[str] = set()  # submitted to this copy  # deleted by this copy: dropped from jobs.jsonl when it is compacted
         self._cv = threading.Condition()
         self._listeners: list = []
         self._load_history()
         self._record_lost_jobs()
-        self.stop_unfinished(f"Stopped: {config.DISPLAY_NAME} restarted")  # left queued or running by the last run
+        if not crashlog.shared():  # another copy running on this data folder still owns its queued and running jobs
+            self.stop_unfinished(f"Stopped: {config.DISPLAY_NAME} restarted")  # left queued or running by the last run
         for n in range(MAX_WORKERS):
             threading.Thread(target=self._worker, daemon=True, name=f"job-worker-{n}").start()
 
@@ -58,6 +61,7 @@ class Queue:
         job = Job(kind=kind, model=model, params=params)
         with self._cv:
             self.jobs[job.id] = job
+            self._mine.add(job.id)
             self._pending.append(job.id)
             self._append(job)  # on disk at once: a restart then shows it as stopped instead of losing it
             self._cv.notify_all()
@@ -68,7 +72,8 @@ class Queue:
         """Every queued or running job ends as an error saying why (the app quit or restarted), so no client
         waits on a job that will never move and the history keeps it."""
         with self._cv:
-            unfinished = [j for j in self.jobs.values() if j.state in ("queued", "running")]
+            unfinished = [j for j in self.jobs.values() if j.state in ("queued", "running")
+                          and (j.id in self._mine or not crashlog.shared())]  # never another copy's jobs
             self._pending.clear()
             for job in unfinished:
                 job.state, job.error, job.cancel_requested = "error", reason, True
@@ -96,7 +101,13 @@ class Queue:
             self._rewrite_history()
             self._publish(job)
             return
-        del self.jobs[job_id]
+        if job.state in ("queued", "running"):
+            self.cancel(job_id)
+        with self._cv:
+            if job_id in self._pending:
+                self._pending.remove(job_id)
+            self.jobs.pop(job_id, None)
+            self._deleted.add(job_id)
         for rel in job.outputs:
             (config.OUTPUTS / rel).unlink(missing_ok=True)
         self._rewrite_history()
@@ -115,8 +126,11 @@ class Queue:
         if len(running) >= config.settings()["parallel_jobs"]:
             return None
         busy = {BY_ID[j.model].engine for j in running}
-        for job_id in self._pending:
-            job = self.jobs[job_id]
+        for job_id in list(self._pending):
+            job = self.jobs.get(job_id)
+            if job is None:  # deleted while waiting
+                self._pending.remove(job_id)
+                continue
             if BY_ID[job.model].engine not in busy:
                 self._pending.remove(job_id)
                 job.state, job.started = "running", time.time()
@@ -158,7 +172,7 @@ class Queue:
         except Cancelled:
             raise
         except Exception as e:  # out of memory next to an idle model kept loaded: free it and try once more
-            if "out of memory" not in str(e).lower() or not engines.unload_idle(name, self._busy_engines(job)):
+            if not any(s in str(e).lower() for s in ("out of memory", "not enough memory")) or not engines.unload_idle(name, self._busy_engines(job)):
                 raise
             crashlog.log.warning("job %s ran out of memory; freed idle models, trying again", job.id)
             progress(0, "Freeing memory, trying again")
@@ -190,7 +204,11 @@ class Queue:
     def _load_history(self):
         if not config.JOBS_FILE.exists():
             return
-        for line in config.JOBS_FILE.read_text().splitlines():
+        text = config.JOBS_FILE.read_text()
+        if text and not text.endswith("\n"):  # the last write was cut short by a crash: start the next record on a new line
+            with open(config.JOBS_FILE, "a") as f:
+                f.write("\n")
+        for line in text.splitlines():
             try:
                 job = Job(**json.loads(line))
             except (ValueError, TypeError):
@@ -211,5 +229,20 @@ class Queue:
         crashlog.mark_recorded()
 
     def _rewrite_history(self):
+        """Compact jobs.jsonl to one line per job. Starts from the file, not only this copy's memory, so jobs another
+        copy on the same data folder added since are kept; only jobs this copy deleted are dropped."""
         with self._cv:
-            config.JOBS_FILE.write_text("".join(json.dumps(asdict(j)) + "\n" for j in self.jobs.values()))
+            on_disk: dict[str, dict] = {}
+            for line in config.JOBS_FILE.read_text().splitlines() if config.JOBS_FILE.exists() else []:
+                try:
+                    j = json.loads(line)
+                    on_disk[j["id"]] = j
+                except (ValueError, TypeError, KeyError):
+                    continue
+            for job_id in list(on_disk):
+                if job_id in self._deleted:
+                    del on_disk[job_id]
+            on_disk.update({j.id: asdict(j) for j in self.jobs.values()})
+            tmp = config.JOBS_FILE.with_suffix(".tmp")
+            tmp.write_text("".join(json.dumps(j) + "\n" for j in on_disk.values()))
+            tmp.replace(config.JOBS_FILE)

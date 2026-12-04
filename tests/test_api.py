@@ -648,3 +648,33 @@ def test_edit_runs_the_edit_pipeline_on_the_photo(monkeypatch):
     assert (kw["width"], kw["height"]) == (job.params["width"], job.params["height"]) and kw["width"] < kw["height"]
     assert kw["width"] % 32 == 0 and kw["height"] % 32 == 0 and kw["width"] * kw["height"] <= 1.1 * 1024**2
     assert len(engine._models) == 1 and Image.open(out[0]).mode == "RGB"
+
+
+def test_deleting_a_queued_job_never_stalls_the_queue():
+    slow = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "slow": True}}).json()
+    queued = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "b"}}).json()
+    assert client.delete(f"/api/jobs/{queued['id']}").status_code in (200, 204)
+    client.post(f"/api/jobs/{slow['id']}/cancel")
+    after = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "c"}}).json()["id"])
+    assert after["state"] == "done"
+
+
+def test_history_survives_a_cut_line_and_keeps_another_copys_jobs():
+    import json
+
+    from atelier.jobs import Queue
+
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "kept"}}).json()["id"])
+    with open(config.JOBS_FILE, "a") as f:
+        f.write('{"kind": "image", "id": "cut')  # a crash mid-write
+    q = Queue.__new__(Queue)
+    q.jobs, q._listeners, q._cv, q._pending, q._deleted, q._mine = {}, [], __import__("threading").Condition(), [], set(), set()
+    q._load_history()
+    other = dict(json.loads(config.JOBS_FILE.read_text().splitlines()[0]), id="othercopy001")
+    with open(config.JOBS_FILE, "a") as f:
+        f.write(json.dumps(other) + "\n")  # lands on its own line after the cut one
+    q.jobs.pop(job["id"])
+    q._deleted.add(job["id"])
+    q._rewrite_history()
+    ids = [json.loads(line)["id"] for line in config.JOBS_FILE.read_text().splitlines()]
+    assert "othercopy001" in ids and job["id"] not in ids
