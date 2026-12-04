@@ -326,7 +326,18 @@ async def upload(name: str, request: Request):
         (config.UPLOADS / stored).unlink(missing_ok=True)
         raise
     f.close()
+    if suffix in (".heic", ".heif"):  # iPhone photos: Pillow (start-image shape, video, refine, upscale) cannot read them
+        stored = await asyncio.to_thread(_heic_to_png, config.UPLOADS / stored)
     return {"name": stored}
+
+
+def _heic_to_png(path: Path) -> str:
+    png = path.with_suffix(".png")
+    done = subprocess.run(["sips", "-s", "format", "png", str(path), "--out", str(png)], capture_output=True, timeout=120)
+    path.unlink(missing_ok=True)
+    if done.returncode or not png.exists():
+        raise HTTPException(400, "This photo could not be read. Try a JPEG or PNG.")
+    return png.name
 
 
 @app.get("/api/system")

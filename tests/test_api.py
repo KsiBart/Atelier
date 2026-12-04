@@ -864,3 +864,18 @@ def test_deleting_one_image_of_a_running_run_keeps_it_deleted():
     done = wait(job["id"])
     assert first not in done["outputs"] and len(done["outputs"]) == 2
     assert all((config.OUTPUTS / rel).exists() for rel in done["outputs"])
+
+
+def test_heic_upload_becomes_a_png_every_engine_reads(tmp_path):
+    import subprocess
+
+    from PIL import Image
+
+    Image.new("RGB", (300, 200), "red").save(tmp_path / "p.png")
+    subprocess.run(["sips", "-s", "format", "heic", str(tmp_path / "p.png"), "--out", str(tmp_path / "p.heic")], check=True, capture_output=True)
+    name = client.put("/api/uploads/IMG_1.HEIC", content=(tmp_path / "p.heic").read_bytes()).json()["name"]
+    assert name.endswith(".png") and Image.open(config.UPLOADS / name).size == (300, 200)
+    assert not list(config.UPLOADS.glob("*.heic"))
+    job = client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "x", "image": name, "shape": "original"}})
+    assert job.status_code == 200 and job.json()["params"]["width"] > job.json()["params"]["height"]
+    assert client.put("/api/uploads/broken.heic", content=b"not a photo").status_code == 400
