@@ -1,8 +1,11 @@
 import { dropZone, h, slider } from "../ui.js";
-import { generate, modelPicker, promptExamples, restore, studio } from "./studio.js";
+import { aspectOf, fit, generate, modelPicker, promptExamples, restore, studio } from "./studio.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, fast: false };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false };
+// "Original": the start image's shape at the pixel count of the model's default size, on LTX's grid (engines.GRID)
+const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
+const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
 
 export function videoView() {
   const go = h("button", { class: "btn primary" }, "Generate video");
@@ -15,15 +18,23 @@ export function videoView() {
     neg.oninput = () => (form.negative_prompt = neg.value);
     const seed = h("input", { type: "number", placeholder: "Random", value: form.seed });
     seed.oninput = () => (form.seed = seed.value);
-    const ratios = Object.keys(SIZES).map((r) =>
-      h("button", { class: `chip${r === form.ratio ? " on" : ""}`, onclick: () => { form.ratio = r; [form.width, form.height] = SIZES[r]; build(); } }, r));
+    const ratios = [form.image && form.aspect && "Original", ...Object.keys(SIZES)].filter(Boolean).map((r) =>
+      h("button", { class: `chip${r === form.ratio ? " on" : ""}`, title: r === "Original" ? "The start image's own shape" : null,
+        onclick: () => { if (r === "Original") original(); else { form.ratio = r; [form.width, form.height] = SIZES[r]; } build(); } }, r));
+    // a new start image switches to its own shape; removing it brings back 16:9 if Original was on
+    const pickImage = async (n) => {
+      form.image = n;
+      if (!n && form.ratio === "Original") { form.ratio = "16:9"; [form.width, form.height] = SIZES["16:9"]; }
+      if (n) try { form.aspect = await aspectOf(n); original(); } catch { form.aspect = null; } // unreadable here: keep the shape
+      if (form.image === n) build();
+    };
     controls.replaceChildren(...[
       h("h1", {}, "Video"),
       h("p", { class: "sub" }, "Realistic short clips with sound, from text or a start image."),
       modelPicker("video", Object.assign(form, { onModel: build })),
       h("div", { class: "field" }, h("label", {}, "Prompt", promptExamples("video", form, SIZES, build), h("output", {}, "⌘↩ to generate")), prompt),
       h("div", { class: "field" }, h("label", {}, "Start image (optional)"),
-        dropZone({ label: "Animate an image", value: form.image, onChange: (n) => (form.image = n), examples: "start" })),
+        dropZone({ label: "Animate an image", value: form.image, onChange: pickImage, examples: "start" })),
       h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
       slider("Length", form, "seconds", { min: 2, max: 10, fmt: (v) => `${v} s` }),
       h("div", { class: "field" }, h("label", {}, "Mode", h("output", {}, form.fast ? "one pass at full size" : "draft, upscale, refine")),
@@ -38,14 +49,21 @@ export function videoView() {
   };
   go.onclick = () => {
     const { prompt, negative_prompt, width, height, seconds, fps, seed, image, fast } = form;
-    generate("video", form, { prompt, negative_prompt, width, height, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast }, go);
+    const shape = image && form.ratio === "Original" ? "original" : null; // the server sizes it from the image
+    generate("video", form, { prompt, negative_prompt, width, height, shape, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast }, go);
   };
   build();
   return studio("video", controls, {
-    onReuse: (job) => { restore(form, { ...job.params, model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES); build(); },
-    onInput: (p) => {  // a start image from another screen: the shape closest to its aspect ratio
-      const ratio = Object.keys(SIZES).reduce((a, b) => (Math.abs(SIZES[a][0] / SIZES[a][1] - p.aspect) <= Math.abs(SIZES[b][0] / SIZES[b][1] - p.aspect) ? a : b));
-      Object.assign(form, { image: p.image, ratio, width: SIZES[ratio][0], height: SIZES[ratio][1] });
+    onReuse: (job) => {
+      restore(form, { ...job.params, model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
+      if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
+      const img = form.image;
+      if (img && !form.aspect) aspectOf(img).then((a) => { if (form.image === img) { form.aspect = a; build(); } }, () => {});
+      build();
+    },
+    onInput: (p) => {  // a start image from another screen keeps its own shape
+      Object.assign(form, { image: p.image, aspect: p.aspect });
+      original();
       build();
     },
   });

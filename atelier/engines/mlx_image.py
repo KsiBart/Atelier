@@ -24,7 +24,7 @@ from mflux.models.qwen21.variants.txt2img.qwen_image_21 import QwenImage21
 from mflux.utils.exif_orientation import open_oriented
 
 from .. import config
-from . import PREVIEWS, output_path, read_ahead
+from . import GRID, PREVIEWS, output_path, read_ahead
 from ..models import BY_ID
 from .memory import cap_mlx
 
@@ -188,7 +188,8 @@ def _readable(path: Path) -> Path:
 
 def _snap(px) -> int:
     """Qwen-Image 2.1 works on 16 px tiles; round to the nearest multiple of 16 within 256..2048."""
-    return max(256, min(2048, round(int(px) / 16) * 16))
+    step, lo, hi = GRID["mlx_image"]
+    return max(lo, min(hi, round(int(px) / step) * step))
 
 
 def _snapshot(repo: str) -> Path | None:

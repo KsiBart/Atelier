@@ -69,8 +69,8 @@ async def _run(kind: str, model: str, params: dict, ctx: Context) -> dict:
 async def generate_image(
     prompt: str,
     ctx: Context,
-    width: int = 1024,
-    height: int = 1024,
+    width: int | None = None,
+    height: int | None = None,
     count: int = 1,
     negative_prompt: str = "",
     seed: int | None = None,
@@ -82,13 +82,14 @@ async def generate_image(
 ) -> dict:
     """Generate 1-8 images from a text prompt and return their PNG paths.
 
-    width/height: up to ~2048, snapped to the model's grid (e.g. 1360x768 for 16:9).
+    width/height: up to ~2048, snapped to the model's grid (e.g. 1360x768 for 16:9); default 1024x1024, or with
+    image_path the start image's own shape at about 1 MP.
     model: "qwen-image-2.1" (best) or "qwen-image-2.1-turbo" (fast, 8 steps); see list_models.
     image_path + strength (0-1): image to image, starting from that local file.
     edit_path: edit that local photo instead; the prompt is the instruction ("change her jacket to a red raincoat")
     and the rest of the photo (person, pose, background) is kept. width/height then follow the photo.
     """
-    params = {"prompt": prompt, "width": width, "height": height, "count": count,
+    params = {"prompt": prompt, "width": width or 1024, "height": height or 1024, "count": count,
               "negative_prompt": negative_prompt, "seed": seed}
     if steps:
         params["steps"] = steps
@@ -96,6 +97,8 @@ async def generate_image(
         params["edit_image"] = await _upload(edit_path)
     elif image_path:
         params |= {"image": await _upload(image_path), "strength": strength if strength is not None else 0.6}
+        if width is None and height is None:
+            params["shape"] = "original"
     return await _run("image", model, params, ctx)
 
 
@@ -104,8 +107,8 @@ async def generate_video(
     prompt: str,
     ctx: Context,
     seconds: int = 5,
-    width: int = 1280,
-    height: int = 704,
+    width: int | None = None,
+    height: int | None = None,
     fast: bool = False,
     negative_prompt: str = "",
     seed: int | None = None,
@@ -113,13 +116,17 @@ async def generate_video(
 ) -> dict:
     """Generate a 2-10 s video with sound (MP4) from a prompt, optionally starting from a local image.
 
-    width/height: 1280x704 (16:9), 704x1280 (9:16) or 960x960 (1:1). fast=True: one pass, quicker, lower quality.
+    width/height: 1280x704 (16:9, the default), 704x1280 (9:16) or 960x960 (1:1). With image_path and no
+    width/height the video keeps the start image's shape (a 3:4 photo stays portrait) at about the same pixel count.
+    fast=True: one pass, quicker, lower quality.
     """
     fps = 24
-    params = {"prompt": prompt, "width": width, "height": height, "fps": fps, "frames": max(2, min(10, seconds)) * fps + 1,
+    params = {"prompt": prompt, "width": width or 1280, "height": height or 704, "fps": fps, "frames": max(2, min(10, seconds)) * fps + 1,
               "fast": fast, "negative_prompt": negative_prompt, "seed": seed}
     if image_path:
         params["image"] = await _upload(image_path)
+        if width is None and height is None:
+            params["shape"] = "original"
     return await _run("video", "ltx-2.5", params, ctx)
 
 

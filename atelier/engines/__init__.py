@@ -25,6 +25,19 @@ ENGINES = {
 
 Progress = Callable[..., None]  # progress(fraction_0_to_1, stage_text=""); raises jobs.Cancelled when cancelled
 
+# Sizes each engine accepts: (multiple, smallest side, largest side). Its _snap rounds to these.
+GRID = {"ltx_video": (64, 256, 1920), "mlx_image": (16, 256, 2048)}
+
+
+def fit(aspect: float, pixels: int, engine: str) -> tuple[int, int]:
+    """Width and height with this aspect ratio (width / height) and about `pixels` pixels, on the engine's grid
+    and within its limits. A start image's shape ("Original"): a 3:4 photo stays portrait.
+    The UI shows the same rule before you press Generate (`fit` in ui/js/views/studio.js): change both together."""
+    step, lo, hi = GRID[engine]
+    w, h = (pixels * aspect) ** 0.5, (pixels / aspect) ** 0.5
+    k = min(hi / max(w, h), max(lo / min(w, h), 1))  # very wide or tall: shrink to fit hi first, then grow to lo
+    return tuple(max(lo, min(hi, int(v * k / step + 0.5) * step)) for v in (w, h))
+
 
 class Engine(Protocol):
     def run(self, job, model, progress: Progress) -> list[Path]:

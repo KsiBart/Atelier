@@ -270,7 +270,7 @@ def test_mcp_tool_generates_through_the_running_server():
     port = server.servers[0].sockets[0].getsockname()[1]
     (config.APP_DIR / "server.json").write_text(f'{{"url": "http://127.0.0.1:{port}"}}')
     face = config.UPLOADS.parent / "start.png"
-    face.write_bytes(b"png")
+    _picture(face, 600, 800)
 
     async def go():
         async with Client(mcp_server.mcp) as c:
@@ -279,6 +279,8 @@ def test_mcp_tool_generates_through_the_running_server():
     try:
         result = __import__("json").loads(asyncio.run(go()).content[0].text)
         assert Path(result["files"][0]).read_bytes() == b"png" and result["job_id"]
+        job = client.get(f"/api/jobs/{result['job_id']}").json()
+        assert (job["params"]["width"], job["params"]["height"]) == (880, 1184)  # no size given: the 3:4 start image's shape
     finally:
         server.should_exit = True
         runner.join(5)  # its shutdown stops unfinished jobs of the shared queue: let it happen before the next test
@@ -678,3 +680,51 @@ def test_history_survives_a_cut_line_and_keeps_another_copys_jobs():
     q._rewrite_history()
     ids = [json.loads(line)["id"] for line in config.JOBS_FILE.read_text().splitlines()]
     assert "othercopy001" in ids and job["id"] not in ids
+
+
+def _picture(path, width, height, orientation=None):
+    from PIL import Image
+
+    exif = Image.Exif()
+    if orientation:
+        exif[0x0112] = orientation
+    Image.new("RGB", (width, height)).save(path, exif=exif)
+    return path
+
+
+def test_original_shape_follows_the_picture_on_the_engines_grid():
+    from atelier.engines import GRID, fit
+
+    video, image = 1280 * 704, 1024 * 1024
+    assert fit(3 / 4, video, "ltx_video") == (832, 1088)  # portrait stays portrait, about the same pixel count
+    assert fit(4 / 3, video, "ltx_video") == (1088, 832)
+    assert fit(16 / 9, video, "ltx_video") == (1280, 704)  # the 16:9 preset itself
+    assert fit(1, video, "ltx_video") == (960, 960)
+    assert fit(3 / 4, image, "mlx_image") == (880, 1184)
+    for aspect in (0.1, 9 / 21, 0.6123, 1, 1.333, 2.35, 10):
+        for engine, pixels in (("ltx_video", video), ("mlx_image", image)):
+            step, lo, hi = GRID[engine]
+            w, h = fit(aspect, pixels, engine)
+            assert w % step == 0 and h % step == 0 and lo <= min(w, h) and max(w, h) <= hi
+            assert (w >= h) == (aspect >= 1)  # never turns a portrait into a landscape
+            stretch = max(aspect, 1 / aspect)
+            if (pixels * stretch) ** 0.5 <= hi and (pixels / stretch) ** 0.5 >= lo:  # within the limits: shape and size hold
+                assert abs(w / h - aspect) / aspect < 0.1 and abs(w * h - pixels) / pixels < 0.1
+    assert fit(10, video, "ltx_video") == (1920, 256)  # a panorama: capped at the longest side, the short side at the floor
+
+
+def test_original_shape_sizes_the_job_from_the_start_image():
+    put = lambda name, *size: client.put(f"/api/uploads/{name}", content=_picture(config.UPLOADS.parent / name, *size).read_bytes()).json()["name"]
+    portrait, phone = put("p.png", 600, 800), put("phone.jpg", 800, 600, 6)  # 6: stored sideways, shown upright
+    video = {"kind": "video", "model": "ltx-2.5", "params": {"prompt": "waves", "width": 1280, "height": 704}}
+    for start in (portrait, phone):
+        job = client.post("/api/jobs", json=video | {"params": video["params"] | {"image": start, "shape": "original"}}).json()
+        assert (job["params"]["width"], job["params"]["height"], job["params"]["shape"]) == (832, 1088, "original")
+    job = client.post("/api/jobs", json=video | {"params": video["params"] | {"image": portrait}}).json()
+    assert (job["params"]["width"], job["params"]["height"]) == (1280, 704)  # no shape: the size sent is kept
+    image = {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "image": portrait, "shape": "original"}}
+    assert (lambda p: (p["width"], p["height"]))(client.post("/api/jobs", json=image).json()["params"]) == (880, 1184)
+    junk = client.put("/api/uploads/junk.png", content=b"not a picture").json()["name"]
+    assert client.post("/api/jobs", json=video | {"params": {"prompt": "x", "shape": "original"}}).status_code == 400  # no image
+    assert client.post("/api/jobs", json=video | {"params": {"prompt": "x", "image": junk, "shape": "original"}}).status_code == 400
+    assert client.post("/api/jobs", json=video | {"params": {"prompt": "x", "image": portrait, "shape": "square"}}).status_code == 400

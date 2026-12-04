@@ -12,8 +12,8 @@ Other agents: add an MCP server with the command `uv --directory <path to this r
 
 | Tool | Does |
 |---|---|
-| `generate_image(prompt, width, height, count, negative_prompt, seed, steps, model, image_path, strength, edit_path)` | 1–8 PNGs; `image_path` = image to image from a local file; `edit_path` = edit that local photo by instruction (the prompt), keeping the rest of it |
-| `generate_video(prompt, seconds, width, height, fast, negative_prompt, seed, image_path)` | 2–10 s MP4 with sound; `image_path` = start image |
+| `generate_image(prompt, width, height, count, negative_prompt, seed, steps, model, image_path, strength, edit_path)` | 1–8 PNGs; `image_path` = image to image from a local file (without width/height: in that file's shape); `edit_path` = edit that local photo by instruction (the prompt), keeping the rest of it |
+| `generate_video(prompt, seconds, width, height, fast, negative_prompt, seed, image_path)` | 2–10 s MP4 with sound; `image_path` = start image (without width/height the video keeps its shape: a 3:4 photo stays portrait) |
 | `list_models()` | what is installed |
 
 Each call waits for the result, reports progress, and returns `{job_id, files, seed, seconds}` with absolute paths. If the agent cancels the call, the job is cancelled too.
@@ -45,7 +45,9 @@ While an image run is going, `outputs` grows as each image finishes, so a client
 
 Upscale: `kind: "upscale"`, `model: "seedvr2-7b"`, params `image` (an upload, e.g. from `/use`) and `scale` (2 or 4).
 
-Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength, edit_image`. `edit_image` (an upload, not together with `image`) edits that photo: the prompt is the instruction ("change her jacket to a red raincoat"), the person, pose and background stay; the output follows the photo's shape at about 1 MP (`width`/`height` are ignored and set to the real size). HEIC photos are converted with `sips`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image`. The full route list is at the top of `atelier/server.py`.
+Image params: `prompt, negative_prompt, width, height, count (1-8), steps, guidance, seed, image, strength, edit_image`. `edit_image` (an upload, not together with `image`) edits that photo: the prompt is the instruction ("change her jacket to a red raincoat"), the person, pose and background stay; the output follows the photo's shape at about 1 MP (`width`/`height` are ignored and set to the real size). HEIC photos are converted with `sips`. Video params: `prompt, negative_prompt, width, height, fps, frames (seconds × fps + 1), fast, seed, image, shape`.
+
+`shape: "original"` (image or video job, with `image`): the result keeps the start image's aspect ratio (after its EXIF rotation, so a phone photo taken upright stays portrait) at the model's default pixel count: about 1280×704 for video, snapped to multiples of 64 within 256–1920 (a 3:4 photo gives 832×1088), and about 1024×1024 for images, multiples of 16 within 256–2048 (880×1184). The server computes `width`/`height`, overwrites whatever was sent and returns them in the job. Without `shape`, `width`/`height` are used as sent. The full route list is at the top of `atelier/server.py`.
 
 ## From other devices (iPhone app)
 

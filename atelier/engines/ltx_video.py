@@ -25,7 +25,7 @@ from diffusers.utils import encode_video, load_image
 from huggingface_hub import try_to_load_from_cache
 
 from .. import config
-from . import MEMORY, output_path, read_ahead
+from . import GRID, MEMORY, output_path, read_ahead
 from .memory import cap_torch
 
 # The snapshot folders the pipeline and the upsampler load (others in the repo, like diffusion_decoder, are unused).
@@ -143,4 +143,5 @@ class Engine:
 
 def _snap(px) -> int:
     """64 px blocks: quality mode drafts at half size, and LTX needs multiples of 32 there."""
-    return max(256, min(1920, round(int(px) / 64) * 64))
+    step, lo, hi = GRID["ltx_video"]
+    return max(lo, min(hi, round(int(px) / step) * step))

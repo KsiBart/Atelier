@@ -54,11 +54,31 @@ export function openInStudio(job, index = 0) {
   location.hash = screenOf(job.kind);
 }
 
+// "Original" shape: the start image's aspect ratio at about `pixels`, on the engine's grid [multiple, min side, max side].
+// Only shows the size: the server computes it again (engines.fit) when a job has shape "original". Keep both alike.
+export function fit(aspect, pixels, [step, lo, hi]) {
+  const w = Math.sqrt(pixels * aspect), h = Math.sqrt(pixels / aspect);
+  const k = Math.min(hi / Math.max(w, h), Math.max(lo / Math.min(w, h), 1));
+  return [w, h].map((v) => Math.max(lo, Math.min(hi, Math.round((v * k) / step) * step)));
+}
+
+// Width / height of an uploaded picture as shown (WebKit applies the EXIF rotation of phone photos).
+export const aspectOf = (name) => new Promise((ok, fail) => {
+  const img = new Image();
+  img.onload = () => ok(img.naturalWidth / img.naturalHeight);
+  img.onerror = fail;
+  img.src = `/uploads/${encodeURIComponent(name)}`;
+});
+
 // Copies a finished job's settings into a view's form. A missing value (no start image) clears the field;
-// a missing number keeps the form's own value. sizes: the view's shape presets, to light the right chip.
+// a missing number keeps the form's own value. sizes: the view's shape presets, to light the right chip (or Original).
 export function restore(form, params, sizes = {}) {
   for (const [k, v] of Object.entries(params)) if (k in form && (v != null || typeof form[k] !== "number")) form[k] = v ?? (k === "seed" ? "" : v);
-  if ("ratio" in form) form.ratio = Object.keys(sizes).find((r) => sizes[r][0] === form.width && sizes[r][1] === form.height) || "";
+  if (!("ratio" in form)) return;
+  if (form.image && (params.shape === "original" || (form.ratio === "Original" && params.width == null))) {  // an example without a size keeps Original
+    if (params.shape === "original") form.aspect = form.width / form.height; // the job's size already follows its image
+    form.ratio = "Original";
+  } else form.ratio = Object.keys(sizes).find((r) => sizes[r][0] === form.width && sizes[r][1] === form.height) || "";
 }
 
 export function studio(kind, controls, { onReuse, onInput } = {}) {

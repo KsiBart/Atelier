@@ -5,7 +5,9 @@ REST
   POST   /api/models/{id}/install    start a download / install
   GET    /api/jobs                   all jobs, newest first
   POST   /api/jobs                   {kind, model, params} -> job. An image job with params.edit_image (an upload)
-                                     edits that photo: the prompt is the instruction, the rest of the photo is kept
+                                     edits that photo: the prompt is the instruction, the rest of the photo is kept.
+                                     params.shape "original" (image or video job with params.image): width/height
+                                     follow the start image's aspect ratio at the model's default pixel count
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
   POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
@@ -192,6 +194,13 @@ def _create_job(body: dict) -> dict:
     model = _model(body.get("model", ""))
     if not models.is_installed(model):
         raise HTTPException(409, f"{model.name} is not installed yet")
+    if params.get("shape") not in (None, "original"):
+        raise HTTPException(400, 'shape: "original" or none')
+    if params.get("shape") == "original":  # follow the start image's aspect ratio at the model's usual pixel count
+        if not params.get("image") or model.engine not in engines.GRID:
+            raise HTTPException(400, 'shape "original" needs a start image (params.image)')
+        d = model.defaults
+        params["width"], params["height"] = engines.fit(_aspect(_upload(params["image"])), d["width"] * d["height"], model.engine)
     try:
         return asdict(queue.submit(body.get("kind"), model.id, params))
     except ValueError as e:
@@ -543,6 +552,19 @@ def _model(model_id: str):
     if model_id not in models.BY_ID:
         raise HTTPException(404, f"unknown model {model_id}")
     return models.BY_ID[model_id]
+
+
+def _aspect(path: Path) -> float:
+    """Width / height of an uploaded picture as it is shown, after its EXIF rotation (phone photos)."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as im:
+            w, h = im.size
+            turned = im.getexif().get(0x0112) in (5, 6, 7, 8)  # Orientation: rotated a quarter turn
+    except Exception:
+        raise HTTPException(400, "image: not a picture this app can read") from None
+    return h / w if turned else w / h
 
 
 def _upload(name: str) -> Path:
