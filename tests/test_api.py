@@ -917,3 +917,13 @@ def test_malformed_job_requests_get_a_400_not_a_500():
     for body in ([1], {"kind": "image", "model": "qwen-image-2.1", "params": "x"},
                  {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": ["a"]}}):
         assert client.post("/api/jobs", json=body).status_code == 400
+
+
+def test_quitting_the_server_ends_the_bonjour_announcement(monkeypatch):
+    from atelier import network
+
+    stopped = []
+    monkeypatch.setattr(network, "stop", lambda: stopped.append(True))
+    with TestClient(app):  # startup, then shutdown as on SIGTERM (uvicorn then re-raises it and atexit never runs)
+        pass
+    assert stopped

@@ -544,6 +544,7 @@ async def _start_sampler():
 def _stop_jobs():
     """Quit (SIGTERM, Ctrl-C): waiting and running jobs end as stopped, on disk and for every client still listening."""
     queue.stop_unfinished(f"Stopped: {config.DISPLAY_NAME} quit")
+    network.stop()  # uvicorn re-raises SIGTERM after this, which skips atexit: phones would list a Mac that is gone
 
 
 @app.websocket("/api/events")

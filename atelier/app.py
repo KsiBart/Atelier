@@ -95,6 +95,7 @@ def main():
     # ⌘Q ends the process from Cocoa without running Python's atexit: mark a clean end when the window closes
     def closing(*_):
         server.queue.stop_unfinished(f"Stopped: {config.DISPLAY_NAME} quit")
+        network.stop()  # the Bonjour announcement too: phones would keep listing this Mac
         crashlog.stop()
 
     window.events.closing += closing
