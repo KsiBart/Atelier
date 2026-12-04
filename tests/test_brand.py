@@ -13,9 +13,23 @@ def test_brand_file_drives_the_shown_name():
     assert (ROOT / "ui/brand/logo.svg").exists() and (ROOT / "ui/brand/logo.png").exists()
 
 
-def test_data_folder_follows_the_codename_not_the_brand():
-    assert config.APP_NAME == config.BRAND["codename"]
-    assert config.DISPLAY_NAME not in str(config.APP_DIR) or config.DISPLAY_NAME == config.APP_NAME
+def test_folders_follow_the_brand_and_old_ones_move_once(tmp_path):
+    import json
+    support, volume = tmp_path / "Library/Application Support", tmp_path / "AI"
+    old = config.BRAND["previous_names"][0]
+    for parent in (support, volume):
+        (parent / old / "outputs").mkdir(parents=True)
+        (parent / old / "outputs/a.png").write_text("x")
+    (support / old / "settings.json").write_text(json.dumps({"models_dir": str(volume / old / "models"), "theme": "dark"}))
+
+    moved = config.move_previous_folders(home=tmp_path, volume=volume)
+    assert len(moved) == 2
+    for parent in (support, volume):
+        assert (parent / config.DISPLAY_NAME / "outputs/a.png").read_text() == "x"
+        assert (parent / old).is_symlink() and (parent / old / "outputs/a.png").exists()  # old paths keep working
+    s = json.loads((support / config.DISPLAY_NAME / "settings.json").read_text())
+    assert s == {"models_dir": str(volume / config.DISPLAY_NAME / "models"), "theme": "dark"}
+    assert config.move_previous_folders(home=tmp_path, volume=volume) == []  # once only
 
 
 def test_no_file_hard_codes_the_brand_name():

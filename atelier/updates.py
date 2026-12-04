@@ -75,7 +75,7 @@ def _git(*args: str) -> subprocess.CompletedProcess:
 def _fetch_latest() -> dict | None:
     req = urllib.request.Request(
         f"https://api.github.com/repos/{REPO}/releases/latest",
-        headers={"Accept": "application/vnd.github+json", "User-Agent": f"{config.APP_NAME}-updater"},
+        headers={"Accept": "application/vnd.github+json", "User-Agent": f"{config.BRAND['short_name']}-updater"},
     )
     try:
         with urllib.request.urlopen(req, timeout=10) as r:
@@ -145,7 +145,7 @@ def _replace_code(src: Path) -> None:
 def _download_release(tag: str) -> None:
     """Download the release's source tarball from GitHub and put it in place of the current code."""
     url = f"https://github.com/{REPO}/archive/refs/tags/{tag}.tar.gz"
-    req = urllib.request.Request(url, headers={"User-Agent": f"{config.APP_NAME}-updater"})
+    req = urllib.request.Request(url, headers={"User-Agent": f"{config.BRAND['short_name']}-updater"})
     with tempfile.TemporaryDirectory() as tmp:
         archive = Path(tmp) / "release.tar.gz"
         with urllib.request.urlopen(req, timeout=60) as r, open(archive, "wb") as f:

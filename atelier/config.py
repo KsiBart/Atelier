@@ -1,4 +1,4 @@
-"""Where Atelier keeps things, and the user's settings.
+"""Where the app keeps things, and the user's settings.
 
 Two folders, both changeable in Settings (applied after a restart):
   models folder  weights (hf/), engines (engines/facefusion) and install markers. Large: put it on a fast drive.
@@ -8,22 +8,18 @@ Settings themselves always live on the internal disk, in APP_DIR/settings.json, 
 or an unplugged drive. Folder resolution, first match wins:
   1. $ATELIER_HOME (both folders under it: <home>/models and <home>)  — for tests and dev
   2. the folders saved in settings
-  3. /Volumes/AI/<APP_NAME> when a drive named AI is mounted
-  4. ~/Library/Application Support/<APP_NAME>
+  3. /Volumes/AI/<name> when a drive named AI is mounted
+  4. ~/Library/Application Support/<name>
 
-APP_NAME comes from the package name in pyproject.toml ("atelier" -> "Atelier"), so a renamed copy of the app keeps
-its own settings, results and history. The automatic models folder is the same for every copy (<Atelier>/models):
-weights are large and identical.
+<name> is the brand name (ui/brand/brand.json), the only place the name lives. Folders under a previous name
+(brand.json previous_names) are moved to the current one once, when the app starts (move_previous_folders).
 """
 
 import json
 import os
+import sys
 import tomllib
 from pathlib import Path
-
-
-def app_name(package: str) -> str:
-    return "-".join(w.capitalize() for w in package.split("-"))  # "atelier-uncensored" -> "Atelier-Uncensored"
 
 
 def auto_folder(name: str) -> Path:
@@ -33,14 +29,54 @@ def auto_folder(name: str) -> Path:
 
 try:
     APP_PKG = tomllib.loads((Path(__file__).parent.parent / "pyproject.toml").read_text())["project"]["name"]  # the distribution name, e.g. "atelier"
-    APP_NAME = app_name(APP_PKG)  # "atelier-uncensored" -> "Atelier-Uncensored"
 except (OSError, KeyError, tomllib.TOMLDecodeError):
-    APP_PKG, APP_NAME = "atelier", "Atelier"
-# The brand (shown name, logo, repo) lives in one file, ui/brand/brand.json. APP_NAME above is the codename: it names
-# folders and stays put when the brand changes, so a rename never moves anyone's data.
+    APP_PKG = "atelier"
 BRAND = json.loads((Path(__file__).parent / "ui/brand/brand.json").read_text())
 DISPLAY_NAME = BRAND["name"]
-APP_DIR = Path(os.environ["ATELIER_HOME"]).expanduser() if os.environ.get("ATELIER_HOME") else Path.home() / "Library/Application Support" / APP_NAME
+
+
+def move_previous_folders(home: Path = Path.home(), volume: Path = Path("/Volumes/AI")) -> list[str]:
+    """Move each folder still under a previous brand name (Application Support and the AI drive) to the current name,
+    and leave a link at the old path, so anything that still uses it keeps working: another copy of the app, an
+    agent's MCP server, the absolute paths inside a DMG install's .venv. Skips a pair when the new folder exists.
+    shortcut: the links stay for good; drop them in a later release once no old copy can be running."""
+    moved = []
+    for parent in (home / "Library/Application Support", volume):
+        for old_name in BRAND.get("previous_names", []):
+            old, new = parent / old_name, parent / DISPLAY_NAME
+            if old.is_dir() and not old.is_symlink() and not new.exists():
+                old.rename(new)
+                old.symlink_to(new)
+                moved.append(f"{old} -> {new}")
+    settings_file = home / "Library/Application Support" / DISPLAY_NAME / "settings.json"
+    if moved and settings_file.exists():  # folders chosen in Settings that sat inside a moved folder
+        s = json.loads(settings_file.read_text())
+        for key in ("models_dir", "data_dir"):
+            for parent in (home / "Library/Application Support", volume):
+                for old_name in BRAND.get("previous_names", []):
+                    old = str(parent / old_name)
+                    if s.get(key) and (s[key] == old or s[key].startswith(old + "/")):
+                        s[key] = str(parent / DISPLAY_NAME) + s[key][len(old):]
+        settings_file.write_text(json.dumps(s, indent=2))
+    return moved
+
+
+def _only_copy_starting() -> bool:
+    """This process is the app (not a test, a script or an agent's MCP server) and no other copy of it runs."""
+    if os.environ.get("ATELIER_HOME") or "atelier.app" not in getattr(sys, "orig_argv", []):
+        return False
+    import psutil
+    for p in psutil.process_iter(["pid", "cmdline"]):
+        try:
+            if p.info["pid"] != os.getpid() and "atelier.app" in (p.info["cmdline"] or []):
+                return False
+        except psutil.Error:
+            continue
+    return True
+
+
+MOVED = move_previous_folders() if _only_copy_starting() else []
+APP_DIR = Path(os.environ["ATELIER_HOME"]).expanduser() if os.environ.get("ATELIER_HOME") else Path.home() / "Library/Application Support" / DISPLAY_NAME
 SETTINGS_FILE = APP_DIR / "settings.json"
 APP_DIR.mkdir(parents=True, exist_ok=True)  # app.py writes server.json here at start, before any setting is saved
 
@@ -64,7 +100,7 @@ DEFAULT_SETTINGS = {
     "share_on_network": False,
     "access_key": "",  # "" = none. Other devices must send it (Authorization: Bearer <key> or ?key=); this Mac never
     # updates
-    "check_updates": True,  # look for a new Atelier release on GitHub at launch and every 6 h (no download until asked)
+    "check_updates": True,  # look for a new release on GitHub at launch and every 6 h (no download until asked)
     "check_model_updates": True,  # look for new weights of installed models and new releases from model publishers
 }
 
@@ -135,7 +171,7 @@ def settings() -> dict:
 
 
 def overridden() -> list[str]:
-    """Keys the user set by hand, which differ from what Atelier would pick."""
+    """Keys the user set by hand, which differ from what the app would pick."""
     auto = DEFAULT_SETTINGS | TIER["recommended"]
     return [k for k, v in _stored().items() if v != auto[k]]
 
@@ -189,8 +225,8 @@ def _resolve() -> tuple[Path, Path]:
         return home / "models", home
     s = settings()
     return (
-        Path(s["models_dir"]) if s["models_dir"] else auto_folder("Atelier") / "models",  # shared by every copy
-        Path(s["data_dir"]) if s["data_dir"] else auto_folder(APP_NAME),
+        Path(s["models_dir"]) if s["models_dir"] else auto_folder(DISPLAY_NAME) / "models",
+        Path(s["data_dir"]) if s["data_dir"] else auto_folder(DISPLAY_NAME),
     )
 
 
@@ -222,7 +258,7 @@ def paths() -> dict:
 
 def uv() -> str:
     """Path of uv. Apps started from Finder get a minimal PATH: look where uv usually lives, and next to a DMG install
-    (its setup app copies the bundled uv to <Application Support>/<APP_NAME>/uv)."""
+    (its setup app copies the bundled uv to <Application Support>/<name>/uv)."""
     import shutil
     for p in (shutil.which("uv"), str(APP_DIR / "uv"), "/opt/homebrew/bin/uv", str(Path.home() / ".local/bin/uv"),
               "/usr/local/bin/uv"):

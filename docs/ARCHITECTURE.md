@@ -75,7 +75,7 @@ Three places, all shown and changeable in **Settings**:
 | `jobs.jsonl` | Finished-job history, one JSON object per line. |
 | `logs/` | Tracebacks of failed jobs, FaceFusion run logs. |
 
-`<auto>` is `/Volumes/AI/Atelier` when a drive named AI is mounted, else `~/Library/Application Support/Atelier`. The folder name is `APP_NAME`, the codename made from the package name in `pyproject.toml` (`atelier` → `Atelier`), not the product name, so a rename never moves data. The shown name and logo come from `atelier/ui/brand/` (see Brand below). A copy of the app under another package name keeps its own settings folder, data folder and `server.json`, while the automatic models folder stays `<…>/Atelier/models` for every copy. `$ATELIER_HOME` overrides everything (settings included) for tests and development. If a chosen folder is missing at launch (drive unplugged), DeNoir Studio starts on the internal disk and shows a warning in Settings. Folder and port changes apply after **Restart now**; DeNoir Studio does not move existing files.
+`<auto>` is `/Volumes/AI/<name>` when a drive named AI is mounted, else `~/Library/Application Support/<name>`, where `<name>` is the brand name from `brand.json`. When the brand changes, the old name goes into `previous_names`: on start (only when no other copy runs) `config.move_previous_folders` renames those folders to the new name and leaves a link at the old path; the DMG setup app does the same for Application Support. `$ATELIER_HOME` overrides everything (settings included) for tests and development. If a chosen folder is missing at launch (drive unplugged), DeNoir Studio starts on the internal disk and shows a warning in Settings. Folder and port changes apply after **Restart now**; DeNoir Studio does not move existing files.
 
 ## Settings
 
@@ -147,7 +147,7 @@ Before an engine maps a model's weights it reads them once in big sequential chu
 
 ## Brand
 
-The product name, short name, repository, website and logo live only in `atelier/ui/brand/` (`brand.json` + `logo.svg`). The Python code reads them through `config.BRAND` / `config.DISPLAY_NAME`, the UI through `brand/brand.json`; `tests/test_brand.py` fails if the name is typed anywhere else under `atelier/`. After changing the logo, `scripts/apply_brand.sh` regenerates the app icon, the Dock icon, `marketing/icon-1024.png` and the DMG background. The codename **Atelier** stays in the Python package, data folders, `ATELIER_HOME`, the bundle id and Bonjour (`_atelier._tcp`), so old installs and the iPhone app keep working. The website lives in its own repository, KsiBart/denoir-site.
+The product name, short name, repository, website and logo live only in `atelier/ui/brand/` (`brand.json` + `logo.svg`). The Python code reads them through `config.BRAND` / `config.DISPLAY_NAME`, the UI through `brand/brand.json`; `tests/test_brand.py` fails if the name is typed anywhere else under `atelier/`. After changing the logo, `scripts/apply_brand.sh` regenerates the app icon, the Dock icon, `marketing/icon-1024.png` and the DMG background. Folders, log names, the executable and the bundle id (`bundle_id`) follow the brand too. The old name **Atelier** stays only inside: the Python package, `ATELIER_HOME` and Bonjour (`_atelier._tcp`), so the iPhone app keeps finding Macs. The website lives in its own repository, KsiBart/denoir-site.
 
 ## Updates
 

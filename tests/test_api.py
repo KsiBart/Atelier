@@ -295,20 +295,18 @@ def test_save_copies_one_or_all_outputs_without_overwriting(monkeypatch, tmp_pat
     monkeypatch.setattr(server, "save_dialog", lambda name: str(tmp_path / "one.png") if name else str(tmp_path))
     saved = client.post(f"/api/jobs/{job['id']}/save?index=1").json()["saved"]
     assert saved == [str(tmp_path / "one.png")] and (tmp_path / "one.png").read_bytes() == b"png2"
-    (tmp_path / f"Atelier-{Path(real.outputs[0]).name}").write_bytes(b"old")  # already there: never overwritten
+    (tmp_path / f"{config.BRAND['short_name']}-{Path(real.outputs[0]).name}").write_bytes(b"old")  # already there: never overwritten
     saved = client.post(f"/api/jobs/{job['id']}/save").json()["saved"]
-    assert len(saved) == 2 and (tmp_path / f"Atelier-{Path(real.outputs[0]).name}").read_bytes() == b"old"
+    assert len(saved) == 2 and (tmp_path / f"{config.BRAND['short_name']}-{Path(real.outputs[0]).name}").read_bytes() == b"old"
     assert client.post(f"/api/jobs/{job['id']}/save?index=5").status_code == 404
     monkeypatch.setattr(server, "save_dialog", lambda name: None)  # cancelled
     assert client.post(f"/api/jobs/{job['id']}/save?index=0").json() == {"saved": []}
 
 
-def test_each_app_copy_keeps_its_own_data_but_shares_models(monkeypatch, tmp_path):
-    assert config.app_name("atelier") == "Atelier" and config.app_name("atelier-uncensored") == "Atelier-Uncensored"
+def test_automatic_folders_are_named_after_the_brand(monkeypatch, tmp_path):
     monkeypatch.setattr(config.Path, "home", lambda: tmp_path)
     if not config.Path("/Volumes/AI").is_dir():
-        assert config.auto_folder("Atelier-Uncensored") == tmp_path / "Library/Application Support/Atelier-Uncensored"
-    assert config.auto_folder("Atelier") != config.auto_folder("Atelier-Uncensored")
+        assert config.auto_folder(config.DISPLAY_NAME) == tmp_path / "Library/Application Support" / config.DISPLAY_NAME
 
 
 def test_delete_one_image_of_a_run_then_the_run():

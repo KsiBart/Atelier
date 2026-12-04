@@ -1,8 +1,9 @@
 {
-  "_about": "The product's brand: change the name or the logo here and everywhere follows. logo.svg is the master; run scripts/apply_brand.sh to regenerate logo.png, the app icon and the DMG background. The codename stays in folders, the Python package, bundle ids and repos, so a rename never moves user data.",
+  "_about": "The product's brand, the only place the name lives: the window, Dock, folders (data, settings, logs), bundle id and installer all follow it. logo.svg is the master; run scripts/apply_brand.sh to regenerate logo.png, the app icon and the DMG background. After a rename, put the old name in previous_names: the app moves those folders to the new name once, leaving a link at the old path. The Python package and the Bonjour type keep the internal codename.",
   "name": "DeNoir Studio",
   "short_name": "DeNoir",
-  "codename": "Atelier",
+  "bundle_id": "io.github.ksibart.denoir-studio",
+  "previous_names": ["Atelier"],
   "repo": "KsiBart/DeNoir-Studio",
   "website": "https://denoir-studio.vercel.app"
 }

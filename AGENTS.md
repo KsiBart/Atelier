@@ -20,7 +20,7 @@ uv run pytest                            # tests, no models needed
 
 Data (models, outputs) goes to `$ATELIER_HOME`, else `/Volumes/AI/Atelier`, else `~/Library/Application Support/Atelier`. Set `ATELIER_HOME=/tmp/atelier-dev` to work against an empty folder.
 
-The product is **DeNoir Studio**; **Atelier** is the internal codename (package, data folders, env vars, bundle id, Bonjour). The shown name and logo come only from `atelier/ui/brand/`: never type the product name in code.
+The product is **DeNoir Studio**. Its name, logo, bundle id and folder names come only from `atelier/ui/brand/brand.json`: never type the product name in code, and never use the old name **Atelier** in anything users or Apple see. Atelier survives only inside: the Python package, env vars (`ATELIER_HOME`) and the Bonjour type `_atelier._tcp`.
 
 ## Rules
 

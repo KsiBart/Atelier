@@ -243,7 +243,7 @@ def check_updates() -> dict:
         from .engines.facefusion import VERSION as ff_version
 
         req = urllib.request.Request("https://api.github.com/repos/facefusion/facefusion/releases/latest",
-                                     headers={"User-Agent": "Atelier-updater"})
+                                     headers={"User-Agent": f"{config.BRAND['short_name']}-updater"})
         with urllib.request.urlopen(req, timeout=10) as r:
             tag = json.load(r)["tag_name"]
         if app_updates.newer(tag, ff_version):

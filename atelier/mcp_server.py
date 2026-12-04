@@ -120,7 +120,7 @@ async def generate_video(
 
 @mcp.tool()
 async def list_models() -> list[dict]:
-    """Models Atelier knows, with kind (image/video/faceswap) and whether each is installed."""
+    """Models the app knows, with kind (image/video/faceswap) and whether each is installed."""
     found = await asyncio.to_thread(_call, "GET", "/api/models")
     return [{"id": m["id"], "name": m["name"], "kind": m["kind"], "state": m["status"]["state"]} for m in found]
 

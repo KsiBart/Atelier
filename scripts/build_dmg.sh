@@ -1,7 +1,7 @@
 #!/bin/zsh
 # Build dist/<Name>.dmg (brand name, spaces as dashes): a drag-to-Applications DMG for people who don't use git.
 # Inside is a small setup app (scripts/dmg/Setup.swift) with uv and the source of <ref> (default HEAD). On first
-# launch it installs into ~/Library/Application Support/<codename>/app and downloads Python and the engines; after that
+# launch it installs into ~/Library/Application Support/<Name>/app and downloads Python and the engines; after that
 # it opens the app straight away, and updates arrive in Settings → Updates (atelier/updates.py, tarball mode).
 # Signed with Developer ID and notarized when the certificate and the denoir-notary profile exist; otherwise ad-hoc,
 # and the first open needs System Settings → Privacy & Security → Open Anyway.
@@ -11,7 +11,8 @@ set -e
 cd "$(dirname "$0")/.."
 REF=${1:-HEAD}
 NAME=$(.venv/bin/python -c "from atelier import config; print(config.DISPLAY_NAME)")  # shown name (brand.json)
-ID=$(.venv/bin/python -c "from atelier import config; print(config.APP_NAME)")  # codename: folders, bundle id
+BUNDLE_ID=$(.venv/bin/python -c "from atelier import config; print(config.BRAND['bundle_id'])")
+PREVIOUS=$(.venv/bin/python -c "from atelier import config; print(':'.join(config.BRAND.get('previous_names', [])))")
 DMG="dist/${NAME// /-}.dmg"
 VERSION=$(git show "$REF:pyproject.toml" | sed -n 's/^version = "\(.*\)"/\1/p')
 REPO=$(git remote get-url origin | sed -E 's#.*github.com[:/]##; s#\.git$##')
@@ -20,7 +21,7 @@ UV=$(command -v uv) || { echo "build_dmg: uv not found" >&2; exit 1; }
 
 APP="build/dmg-app/$NAME.app"
 rm -rf build/dmg-app && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-swiftc -O scripts/dmg/Setup.swift -o "$APP/Contents/MacOS/$ID"
+swiftc -O scripts/dmg/Setup.swift -o "$APP/Contents/MacOS/$NAME"
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 cp scripts/dmg/setup.sh "$APP/Contents/Resources/"
 cp -L "$UV" "$APP/Contents/Resources/uv"
@@ -32,11 +33,11 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
-  <key>CFBundleIdentifier</key><string>io.github.ksibart.${ID:l}</string>
-  <key>AppID</key><string>$ID</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
+  <key>PreviousNames</key><string>$PREVIOUS</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleExecutable</key><string>$ID</string>
+  <key>CFBundleExecutable</key><string>$NAME</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>

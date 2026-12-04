@@ -1,21 +1,30 @@
-// The app inside the DMG (named after the brand; folders use the codename AppID from Info.plist). On first launch (or when this app is newer than the installed code) it shows a
+// The app inside the DMG, named after the brand (brand.json → Info.plist), like its folders and logs. On first launch (or when this app is newer than the installed code) it shows a
 // setup window while scripts/dmg/setup.sh unpacks the bundled source into ~/Library/Application Support/<name>/app
 // and lets uv download Python and the engines. After that it starts the app straight away on every launch.
-// Built by scripts/build_dmg.sh: swiftc -O Setup.swift -o Atelier
+// Built by scripts/build_dmg.sh: swiftc -O Setup.swift -o "<Name>"
 import AppKit
 
 let fm = FileManager.default
 let info = Bundle.main.infoDictionary ?? [:]
-let name = info["CFBundleName"] as? String ?? "Atelier"  // shown name (brand)
-let appID = info["AppID"] as? String ?? name  // codename: names the folder, never changes with the brand
+let name = info["CFBundleName"] as? String ?? "the app"  // the brand name: names the window, folders and logs
 let appVersion = info["CFBundleShortVersionString"] as? String ?? "0.0.0"
 let res = Bundle.main.resourceURL!
 // ATELIER_SETUP_HOME: tests install into a throwaway folder instead of the real home
 let home = ProcessInfo.processInfo.environment["ATELIER_SETUP_HOME"].map { URL(fileURLWithPath: $0) } ?? fm.homeDirectoryForCurrentUser
-let support = home.appendingPathComponent("Library/Application Support/\(appID)")
+let supportRoot = home.appendingPathComponent("Library/Application Support")
+let support = supportRoot.appendingPathComponent(name)
+// A folder under a previous brand name moves to the current one once, with a link left at the old path (the same as
+// config.move_previous_folders, which the app runs for the AI drive too).
+for old in (info["PreviousNames"] as? String ?? "").split(separator: ":").map({ supportRoot.appendingPathComponent(String($0)) }) {
+    let isLink = (try? old.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) ?? false
+    if !isLink, fm.fileExists(atPath: old.path), !fm.fileExists(atPath: support.path),
+       (try? fm.moveItem(at: old, to: support)) != nil {
+        try? fm.createSymbolicLink(at: old, withDestinationURL: support)
+    }
+}
 let appDir = support.appendingPathComponent("app")
 let python = appDir.appendingPathComponent(".venv/bin/python")
-let logURL = home.appendingPathComponent("Library/Logs/\(appID)-setup.log")
+let logURL = home.appendingPathComponent("Library/Logs/\(name) setup.log")
 
 func parts(_ v: String) -> [Int] { v.split(separator: ".").map { Int($0.prefix { $0.isNumber }) ?? 0 } }
 func newer(_ a: String, than b: String) -> Bool {
@@ -33,10 +42,10 @@ func installed() -> String? {
         .trimmingCharacters(in: .whitespacesAndNewlines)
 }
 
-/// Replace this process with Atelier itself, like the source launcher does (scripts/build_app.sh).
-func startAtelier() -> Never {
+/// Replace this process with the app itself, like the source launcher does (scripts/build_app.sh).
+func startApp() -> Never {
     fm.changeCurrentDirectoryPath(appDir.path)
-    let log = home.appendingPathComponent("Library/Logs/atelier-launch.log").path
+    let log = home.appendingPathComponent("Library/Logs/\(name) launch.log").path
     let fd = open(log, O_WRONLY | O_CREAT | O_APPEND, 0o644)
     if fd >= 0 { dup2(fd, 1); dup2(fd, 2) }
     let args = [python.path, "-m", "atelier.app"]
@@ -45,7 +54,7 @@ func startAtelier() -> Never {
     exit(1)
 }
 
-if let have = installed(), !newer(appVersion, than: have) { startAtelier() }
+if let have = installed(), !newer(appVersion, than: have) { startApp() }
 
 /// Progress bar in the app's violet → pink → amber gradient.
 final class GradientBar: NSView {
@@ -158,7 +167,7 @@ final class Setup: NSObject, NSApplicationDelegate {
         if code == 0, installed() != nil {
             status.stringValue = "Done. Opening \(name)…"
             bar.doubleValue = 1
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { startAtelier() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { startApp() }
         } else {
             status.stringValue = "Setup stopped. Check your internet connection and try again."
             status.textColor = .systemRed

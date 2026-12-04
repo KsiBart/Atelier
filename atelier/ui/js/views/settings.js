@@ -179,7 +179,7 @@ export function settingsView() {
         row("Appearance", null, segmented("theme")),
         row("Open on", null, select("start_view")),
         row("Monitor layout", null, segmented("monitor_layout")),
-        row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as atelier/prompts.json.",
+        row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as the built-in prompts.json.",
           h("button", { class: "btn", onclick: () => api.open("prompts") }, "Show file")),
         row("Logs", "What the app did and why it stopped, kept 14 days on this Mac. No prompts or pictures; nothing is sent anywhere.",
           h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs folder")),

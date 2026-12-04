@@ -1,7 +1,6 @@
 #!/bin/zsh
 # Build dist/<Name>.app: a thin launcher that runs this checkout's .venv, so `git pull` updates the app.
-# <Name> is the brand name (atelier/ui/brand/brand.json); the executable and bundle id use the codename, which never
-# changes, so macOS permissions and the data folder survive a rename.
+# <Name>, the executable and the bundle id come from the brand (atelier/ui/brand/brand.json).
 # Usage: scripts/build_app.sh [--install]   (--install copies it to /Applications and removes an older launcher of
 # this checkout that had another name)
 set -e
@@ -10,7 +9,7 @@ REPO=$PWD
 [[ -x .venv/bin/python ]] || uv sync
 [[ -f build/AppIcon.icns ]] || scripts/build_icons.sh --from-png
 NAME=$(.venv/bin/python -c "from atelier import config; print(config.DISPLAY_NAME)")
-ID=$(.venv/bin/python -c "from atelier import config; print(config.APP_NAME)")
+BUNDLE_ID=$(.venv/bin/python -c "from atelier import config; print(config.BRAND['bundle_id'])")
 APP="dist/$NAME.app"
 rm -rf dist/*.app && mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp build/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
@@ -21,22 +20,22 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <plist version="1.0"><dict>
   <key>CFBundleName</key><string>$NAME</string>
   <key>CFBundleDisplayName</key><string>$NAME</string>
-  <key>CFBundleIdentifier</key><string>io.github.ksibart.${ID:l}</string>
+  <key>CFBundleIdentifier</key><string>$BUNDLE_ID</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
-  <key>CFBundleExecutable</key><string>$ID</string>
+  <key>CFBundleExecutable</key><string>$NAME</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-cat > "$APP/Contents/MacOS/$ID" <<LAUNCH
+cat > "$APP/Contents/MacOS/$NAME" <<LAUNCH
 #!/bin/zsh
 # Log next to the data, so a failed start can be diagnosed.
-cd "$REPO" && exec "$REPO/.venv/bin/python" -m atelier.app >> "\${ATELIER_HOME:-\$HOME/Library/Logs}/atelier-launch.log" 2>&1
+cd "$REPO" && exec "$REPO/.venv/bin/python" -m atelier.app >> "\${ATELIER_HOME:-\$HOME/Library/Logs}/$NAME launch.log" 2>&1
 LAUNCH
-chmod +x "$APP/Contents/MacOS/$ID"
+chmod +x "$APP/Contents/MacOS/$NAME"
 if [[ "$1" == "--install" ]]; then
   # an older launcher of this checkout under another name (found by content, like updates._installed_launcher)
   for exe in /Applications/*.app/Contents/MacOS/*(N); do
