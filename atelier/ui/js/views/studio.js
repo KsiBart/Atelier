@@ -108,7 +108,8 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
   liveImg.onload = () => liveImg.classList.add("ready");
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
-  let shown = null; // the result on the canvas, kept across renders: a playing video must not restart on every progress tick
+  let shown = null; // the result on the canvas and its buttons, kept across renders: a playing video must not restart and
+  // Delete? must stay armed through the progress ticks of a running job
   const thumbs = new Map(); // strip pictures by path, kept across renders for the same reason
   const thumb = (path) => thumbs.get(path) || thumbs.set(path, media(path)).get(path);
   const hasLive = (job) => job?.kind === "image" && job.state === "running" && loading(job) == null; // step previews, once the model is loaded
@@ -147,12 +148,15 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
       if (liveImg.dataset.src !== previewUrl(sel)) { liveImg.dataset.src = liveImg.src = previewUrl(sel); }
       stage.append(liveImg);
     } else if (sel?.outputs?.length) {
-      if (shown?.path !== sel.outputs[at]) shown = { path: sel.outputs[at], el: media(sel.outputs[at], { controls: true, autoplay: true }) };
-      const m = shown.el;
-      m.classList.add("result");
-      if (sel.kind === "remove_background") m.classList.add("cutout");
-      m.ondblclick = () => lightbox(sel, { onReuse, index: at });
-      stage.append(m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }), useButtons(sel, at));
+      const key = `${sel.id}/${at}/${sel.outputs[at]}`;
+      if (shown?.key !== key) {
+        const m = media(sel.outputs[at], { controls: true, autoplay: true });
+        m.classList.add("result");
+        if (sel.kind === "remove_background") m.classList.add("cutout");
+        m.ondblclick = () => lightbox(sel, { onReuse, index: at });
+        shown = { key, els: [m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }), useButtons(sel, at)] };
+      }
+      stage.append(...shown.els);
     } else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "brand/logo.svg" }), h("h2", {}, title), h("p", {}, text)));
