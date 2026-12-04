@@ -910,3 +910,10 @@ def test_a_stalled_download_resumes_over_plain_http(monkeypatch):
     assert models.status(model)["status"]["state"] == "installed"
     models._marker(model).unlink()
     models._progress.pop(model.id)
+
+
+def test_malformed_job_requests_get_a_400_not_a_500():
+    assert client.post("/api/jobs", content=b"{bad", headers={"content-type": "application/json"}).status_code == 400
+    for body in ([1], {"kind": "image", "model": "qwen-image-2.1", "params": "x"},
+                 {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": ["a"]}}):
+        assert client.post("/api/jobs", json=body).status_code == 400

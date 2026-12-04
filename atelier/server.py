@@ -178,11 +178,18 @@ def list_jobs():
 async def create_job(request: Request):
     # the checks touch the disk, which a model load can keep busy for minutes: off the event loop, so the window's
     # live updates and every other request keep flowing meanwhile
-    return await asyncio.to_thread(_create_job, await request.json())
+    try:
+        body = await request.json()
+    except ValueError:
+        raise HTTPException(400, "body: JSON") from None
+    return await asyncio.to_thread(_create_job, body)
 
 
 def _create_job(body: dict) -> dict:
-    params = body.get("params") or {}
+    if not isinstance(body, dict) or not isinstance(params := body.get("params") or {}, dict):
+        raise HTTPException(400, "body: {kind, model, params} with params an object")
+    if not isinstance(params.get("prompt", ""), str):
+        raise HTTPException(400, "prompt: text")
     for key in ("image", "edit_image", "source", "target"):  # uploaded files must exist in the uploads folder
         if params.get(key) and not isinstance(params[key], str):
             raise HTTPException(400, f"{key}: an upload name")
