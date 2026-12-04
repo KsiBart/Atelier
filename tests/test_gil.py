@@ -43,3 +43,14 @@ def test_empty_torch_cache_does_not_hold_the_gil_while_the_gpu_works():
 
     # Queued and emptied on one thread, like an engine: empty_cache only waits for its own thread's GPU work.
     assert worst_stall(lambda: (queue_gpu_work(), empty_torch_cache())) < 0.3
+
+
+def test_free_torch_modules_frees_a_chunk_at_a_time(monkeypatch):
+    from atelier.engines import memory
+
+    calls = []
+    monkeypatch.setattr(memory, "empty_torch_cache", lambda: calls.append(1))
+    net = torch.nn.Sequential(*[torch.nn.Linear(256, 256) for _ in range(8)])  # 8 x 263 KB of weights
+    memory.free_torch_modules([net, net[0]], chunk=500_000)  # a module seen twice (shared by two pipelines) is skipped
+    assert all(t.device.type == "meta" for t in net.parameters())
+    assert len(calls) == 4 + 1  # every ~2 layers, then once at the end

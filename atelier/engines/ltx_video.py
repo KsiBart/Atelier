@@ -26,7 +26,7 @@ from huggingface_hub import try_to_load_from_cache
 
 from .. import config
 from . import GRID, MEMORY, output_path, read_ahead
-from .memory import cap_torch, empty_torch_cache
+from .memory import cap_torch, empty_torch_cache, free_torch_modules
 
 # The snapshot folders the pipeline and the upsampler load (others in the repo, like diffusion_decoder, are unused).
 PARTS = ("transformer", "text_encoder", "connectors", "vae", "audio_vae", "vocoder", "duration_head", "latent_upsampler")
@@ -133,8 +133,10 @@ class Engine:
         return [out]
 
     def unload(self):
+        pipes = [p for p in (self._t2v, self._upsample) if p is not None]  # _i2v shares _t2v's modules
         self._t2v = self._i2v = self._upsample = None
         MEMORY.pop("ltx_video", None)
+        free_torch_modules(m for p in pipes for m in p.components.values() if isinstance(m, torch.nn.Module))
         import gc
 
         gc.collect()
