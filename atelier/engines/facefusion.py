@@ -75,9 +75,13 @@ class Engine:
         pass
 
 
-def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool = True, log: Path | None = None, stage: str = "") -> None:
+def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool = True, log: Path | None = None, stage: str = "",
+         execution: str | None = None) -> None:
     """Put the face of `sources` (several pictures of one person are averaged) onto `target`, written to `out`.
-    progress(fraction, stage); raises when FaceFusion fails or finds nothing to do (no face, content filter)."""
+    progress(fraction, stage); raises when FaceFusion fails or finds nothing to do (no face, content filter).
+    If a model fails to load on Core ML, runs once more on the CPU: FaceFusion 3.9 could not load hyperswap on Core ML
+    for videos on 2026-12-04 (images were fine), while the CPU swapped 97 frames in 12 s."""
+    execution = execution or config.settings()["face_swap_execution"]
     is_video = target.suffix.lower() in VIDEO_SUFFIXES
     processors = ["face_swapper"] + (["face_enhancer"] if enhance else [])
     cmd = [
@@ -87,22 +91,26 @@ def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool =
         "--output-path", str(out),
         "--processors", *processors,
         "--face-swapper-model", config.settings()["face_swap_model"],
-        "--execution-providers", config.settings()["face_swap_execution"], "cpu",
+        "--execution-providers", *dict.fromkeys([execution, "cpu"]),
         "--output-video-quality", "90",
         "--log-level", "info",
     ]  # fmt: skip
     stage = stage or ("Processing frames" if is_video else "Swapping faces")
     progress(0, stage)
     log = log or config.LOGS / f"facefusion-{out.stem}.log"
-    with subprocess.Popen(cmd, cwd=DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc, open(log, "w") as f:
+    model_failed = False
+    with subprocess.Popen(cmd, cwd=DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc, open(log, "a" if execution == "cpu" else "w") as f:
         try:
             for line in _lines(proc.stdout):
                 f.write(line + "\n")
+                model_failed = model_failed or ("loading model" in line and line.rstrip().endswith("failed"))
                 if m := _PERCENT.findall(line):
                     progress(int(m[-1]) / 100, stage)
         except BaseException:  # cancelled or failed: never leave FaceFusion running
             proc.kill()
             raise
+    if proc.returncode != 0 and model_failed and execution != "cpu":
+        return swap(sources, target, out, progress, enhance, log, stage, execution="cpu")
     if proc.returncode != 0 or not out.exists():
         raise RuntimeError(f"FaceFusion failed (exit {proc.returncode}). See {log}")
 

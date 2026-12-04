@@ -145,3 +145,29 @@ def test_lan_may_use_avatars_but_nothing_else_new():
     assert allowed("GET", "/api/avatars") and allowed("GET", "/avatars/abc/ref-0.png") and allowed("POST", "/api/avatars")
     assert allowed("PATCH", "/api/avatars/abc") and allowed("DELETE", "/api/avatars/abc") and allowed("POST", "/api/avatars/abc/draw")
     assert not allowed("PUT", "/api/avatars/abc") and not allowed("POST", "/api/settings")
+
+
+def test_failed_lock_keeps_the_result(monkeypatch):
+    def swap(*a, **kw):
+        raise RuntimeError("FaceFusion failed (exit 1)")
+
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(facefusion, "swap", swap)
+    monkeypatch.setattr(avatars, "embed", lambda files: [])
+    a = client.post("/api/avatars", json={"name": "NoLock", "photos": [png()]}).json()["avatar"]
+    done = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1",
+                                               "params": {"prompt": "in a park", "avatar": a["id"]}}).json()["id"])
+    assert done["state"] == "done" and (config.OUTPUTS / done["outputs"][0]).read_bytes() == b"png"
+    assert done["params"]["face_lock_note"].startswith("Face lock skipped")
+
+
+def test_swap_retries_on_cpu_when_core_ml_cannot_load(monkeypatch, tmp_path):
+    fake = tmp_path / "ff.sh"  # stands in for FaceFusion: fails to load on coreml, works on cpu
+    fake.write_text('#!/bin/sh\ncase "$*" in *"providers coreml"*) echo "[INFERENCE_MANAGER] loading model hyperswap_1a_256 failed"; exit 1;; esac\n'
+                    'while [ "$1" != "--output-path" ]; do shift; done; echo ok > "$2"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(facefusion, "PYTHON", fake)
+    monkeypatch.setattr(facefusion, "DIR", tmp_path)
+    out = tmp_path / "out.mp4"
+    facefusion.swap([tmp_path / "a.png"], tmp_path / "t.mp4", out, lambda *a: None, log=tmp_path / "log")
+    assert out.read_text() == "ok\n" and "failed" in (tmp_path / "log").read_text()

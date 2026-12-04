@@ -152,6 +152,7 @@ export function lightbox(job, { onReuse, index = 0 } = {}) {
   const rows = [
     ["Avatar", p.avatar && (state.avatars.find((x) => x.id === p.avatar)?.name || "deleted")],
     ["Likeness", p.identity?.some((x) => x != null) && p.identity.map((x) => (x == null ? "no face" : x.toFixed(2))).join(", ")],
+    ["Face lock", p.face_lock_note],
     ["Model", job.model], ["Seed", p.seed], ["Size", p.width && `${p.width}×${p.height}`],
     ["Steps", p.steps], ["Time", duration(job)], ["Created", new Date(job.created * 1000).toLocaleString()],
   ].filter(([, v]) => v != null && v !== "");
