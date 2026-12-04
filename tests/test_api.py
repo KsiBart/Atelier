@@ -557,3 +557,26 @@ def test_live_connection_starts_with_every_job():
         assert ws.receive_json()["type"] == "history"
         first = ws.receive_json()
     assert first["type"] == "jobs" and {"id": job["id"], "state": "done"}.items() <= next(j for j in first["items"] if j["id"] == job["id"]).items()
+
+
+def test_out_of_memory_next_to_an_idle_model_frees_it_and_retries(monkeypatch):
+    class Hungry(FakeEngine):  # like LTX: fails while another engine's weights are still loaded
+        def run(self, job, model, progress):
+            if any(n != "ltx_video" for n in engines._loaded):
+                raise RuntimeError("MPS backend out of memory (MPS allocated: 47 GiB, other allocations: 46 GiB)")
+            return super().run(job, model, progress)
+
+    hungry = types.ModuleType("hungry_engine")
+    hungry.Engine = Hungry
+    monkeypatch.setitem(sys.modules, "hungry_engine", hungry)
+    monkeypatch.setitem(engines.ENGINES, "ltx_video", "hungry_engine")
+    engines._loaded.pop("ltx_video", None)
+    config.save_settings({"keep_models_loaded": True})
+    try:
+        wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "kept"}}).json()["id"])
+        assert "mlx_image" in engines._loaded
+        video = wait(client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "v"}}).json()["id"])
+        assert video["state"] == "done" and "mlx_image" not in engines._loaded
+    finally:
+        config.save_settings({"keep_models_loaded": None})
+        engines._loaded.pop("ltx_video", None)

@@ -134,10 +134,7 @@ class Queue:
             self._publish(job)
             crashlog.job_started(job, BY_ID[job.model])
             try:
-                name = BY_ID[job.model].engine
-                engine = engines.get(name, busy=self._busy_engines(job))
-                progress = lambda frac, stage="": self._progress(job, frac, stage)  # noqa: E731
-                outputs = engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)
+                outputs = self._run(job)
                 job.outputs = [str(p.relative_to(config.OUTPUTS)) for p in outputs]
                 job.state, job.progress = "done", 1.0
             except Cancelled:
@@ -151,6 +148,22 @@ class Queue:
                 self._finish(job)
             with self._cv:
                 self._cv.notify_all()
+
+    def _run(self, job: Job) -> list:
+        name = BY_ID[job.model].engine
+        progress = lambda frac, stage="": self._progress(job, frac, stage)  # noqa: E731
+        try:
+            engine = engines.get(name, busy=self._busy_engines(job))
+            return engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)
+        except Cancelled:
+            raise
+        except Exception as e:  # out of memory next to an idle model kept loaded: free it and try once more
+            if "out of memory" not in str(e).lower() or not engines.unload_idle(name, self._busy_engines(job)):
+                raise
+            crashlog.log.warning("job %s ran out of memory; freed idle models, trying again", job.id)
+            progress(0, "Freeing memory, trying again")
+            engine = engines.get(name, busy=self._busy_engines(job))
+            return engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)
 
     def _progress(self, job: Job, frac: float, stage: str):
         if job.cancel_requested:

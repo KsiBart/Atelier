@@ -52,6 +52,16 @@ def get(name: str, busy: set[str] = frozenset()) -> Engine:
     return engine
 
 
+def unload_idle(keep: str, busy: set[str] = frozenset()) -> bool:
+    """Free every loaded engine but `keep` and those in `busy`; True if any was freed. For a job that ran out of
+    memory because models kept loaded for later (keep_models_loaded) hold it."""
+    with _lock:
+        idle = {n: _loaded.pop(n) for n in list(_loaded) if n != keep and n not in busy}
+    for name, e in idle.items():
+        on_own_thread(name, e.unload)
+    return bool(idle)
+
+
 _threads: dict[str, ThreadPoolExecutor] = {}
 MEMORY: dict[str, int] = {}  # engine -> GPU bytes it reported after its last load or job (read by the Monitor)
 
