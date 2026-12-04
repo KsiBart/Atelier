@@ -580,3 +580,17 @@ def test_out_of_memory_next_to_an_idle_model_frees_it_and_retries(monkeypatch):
     finally:
         config.save_settings({"keep_models_loaded": None})
         engines._loaded.pop("ltx_video", None)
+
+
+def test_system_serves_the_samplers_last_snapshot(monkeypatch):
+    from atelier import monitor, server
+
+    monkeypatch.setattr(server, "history", __import__("collections").deque(maxlen=180))
+    calls = []
+    monkeypatch.setattr(monitor, "snapshot", lambda: calls.append(1) or {"cpu_percent": 1})
+    assert client.get("/api/system").json() == {"cpu_percent": 1} and calls  # nothing sampled yet: measured now
+    server.history.append({"type": "system", "cpu_percent": 7, "at": time.time()})
+    calls.clear()
+    assert client.get("/api/system").json() == {"cpu_percent": 7} and not calls  # fresh sample: no second ioreg
+    server.history.append({"type": "system", "cpu_percent": 9, "at": time.time() - 5})
+    assert client.get("/api/system").json() == {"cpu_percent": 1}  # stale (sampler stuck): measured now

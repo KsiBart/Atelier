@@ -14,7 +14,7 @@ REST
   POST   /api/jobs/{id}/save?index=I save dialog (Downloads first), copies output I (or all of them) there -> {"saved": [paths]}
   PUT    /api/uploads/{name}         raw file body -> {"name": stored name}
   POST   /api/samples/{file}         copy an example input (ui/assets/samples, listed in index.json) to uploads -> {"name"}
-  GET    /api/system                 monitor snapshot
+  GET    /api/system                 monitor snapshot (the sampler's, at most 2 s old)
   GET    /api/prompts                example prompts per screen: yours (<settings folder>/prompts.json) first, then
                                      the built-in atelier/prompts.json -> {image: [...], video: [...], user_file, error}
   GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
@@ -312,6 +312,10 @@ async def upload(name: str, request: Request):
 
 @app.get("/api/system")
 def system():
+    # the sampler's snapshot of the last second: one ioreg call per second however many devices ask (it took
+    # up to 1.4 s each while a model loaded)
+    if history and time.time() - history[-1]["at"] < 2:
+        return {k: v for k, v in history[-1].items() if k not in ("type", "at")}
     return monitor.snapshot()
 
 
@@ -485,7 +489,7 @@ _inboxes: set[asyncio.Queue] = set()
 
 async def _sample_forever():
     while True:
-        snap = {"type": "system", **await asyncio.to_thread(monitor.snapshot)}
+        snap = {"type": "system", **await asyncio.to_thread(monitor.snapshot), "at": time.time()}
         history.append(snap)
         for inbox in list(_inboxes):
             inbox.put_nowait(snap)
