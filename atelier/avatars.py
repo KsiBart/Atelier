@@ -179,21 +179,18 @@ def scores(a: dict, files: list[Path]) -> list[float | None]:
 # engine thread, Cancel); it returns the engine's files. `progress(frac, stage)` raises Cancelled.
 
 
-def _lock_faces(a: dict, files: list[Path], progress, start: float, span: float, enhance: bool) -> list[Path]:
-    """The identity lock: FaceFusion puts the avatar's face (all its references) onto each file, in place."""
-    if not facefusion.is_installed():
-        return files
+def _lock_faces(a: dict, files: list[Path], step, progress, start: float, span: float, enhance: bool) -> list[Path]:
+    """The identity lock: FaceFusion puts the avatar's face (all its references) onto each file, in place. A queue step
+    like any engine, so memory is checked before it runs."""
     for i, f in enumerate(files):
         raw = f.with_name(f"{f.stem}.raw{f.suffix}")
         f.replace(raw)
         try:
-            facefusion.swap(refs(a), raw, f, lambda frac, stage: progress(start + span * (i + frac) / len(files), stage),
-                            enhance=enhance, log=config.LOGS / f"facefusion-{f.stem}.log", stage="Locking the face")
-        except Exception:
-            if not f.exists():  # no face found, or the content filter: keep the picture as generated
-                raw.replace(f)
-            raise
+            step("facefusion", "facefusion", {"_sources": [str(r) for r in refs(a)], "_target": str(raw), "_out": str(f), "enhance": enhance},
+                 lambda frac, stage, i=i: progress(start + span * (i + frac) / len(files), stage), outputs=[])
         finally:
+            if not f.exists():  # no face found, the content filter, or cancelled: keep the picture as generated
+                raw.replace(f)
             raw.unlink(missing_ok=True)
     return files
 
@@ -216,7 +213,7 @@ def run(job, step, progress) -> list[Path]:
         files = step("mlx_image", job.model, params,
                      lambda f, s: progress(f * (0.85 if lock else 0.97), s), outputs=[])
         if lock:
-            _lock_faces(a, files, progress, 0.85, 0.12, enhance=True)
+            _lock_faces(a, files, step, progress, 0.85, 0.12, enhance=True)
         job.outputs[:] = [str(f.relative_to(config.OUTPUTS)) for f in files]
     else:  # video
         p = job.params
@@ -225,7 +222,7 @@ def run(job, step, progress) -> list[Path]:
             frame = step("mlx_image", start_model(p), _image_params(a, p, _grid32(p["width"]), _grid32(p["height"]), 1),
                          lambda f, s: progress(f * 0.3, f"Start frame · {s}"), outputs=[])[0]
             if lock:
-                _lock_faces(a, [frame], progress, 0.3, 0.03, enhance=True)
+                _lock_faces(a, [frame], step, progress, 0.3, 0.03, enhance=True)
             name = f"{uuid.uuid4().hex[:12]}.png"
             frame.replace(config.UPLOADS / name)
             p["image"] = name  # Reuse and the gallery show the start frame; it is an ordinary upload now
@@ -233,7 +230,7 @@ def run(job, step, progress) -> list[Path]:
         files = step("ltx_video", job.model, {k: v for k, v in p.items() if k != "avatar"},
                      lambda f, s: progress(before + f * (0.87 - before if lock else 0.97 - before), s), outputs=[])
         if lock:
-            _lock_faces(a, files, progress, 0.87, 0.1, enhance=False)
+            _lock_faces(a, files, step, progress, 0.87, 0.1, enhance=False)
     progress(0.98, "Measuring the likeness")
     job.params["identity"] = scores(a, files)
     return files

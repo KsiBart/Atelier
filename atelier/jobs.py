@@ -194,7 +194,9 @@ class Queue:
     def _engine_run(self, job: Job, name: str, work: Job, progress) -> list:
         """Run `work` (the job, or one step of an avatar job) on engine `name`: wait for memory, then the engine's thread."""
         self._using[job.id] = name
-        if name not in engines._loaded:  # shortcut: a loaded engine swapping models (Turbo, edit) frees its copy first, so it is not checked
+        # shortcut: a loaded engine swapping models (Turbo, edit) frees its copy first, so it is not checked. FaceFusion is a
+        # subprocess that holds nothing between runs: checked every time
+        if name not in engines._loaded or name == "facefusion":
             self._wait_for_memory(job, name, progress, BY_ID[work.model])
         try:
             engine = engines.get(name, busy=self._busy_engines(job))

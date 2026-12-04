@@ -61,6 +61,11 @@ class Engine:
         if not is_installed():
             raise RuntimeError("FaceFusion is not installed yet. Install it from the Models screen.")
         p = job.params
+        if "_target" in p:  # an avatar's face lock (avatars.py; never from a client): absolute paths, written in place
+            out = Path(p["_out"])
+            swap([Path(x) for x in p["_sources"]], Path(p["_target"]), out, progress, enhance=p.get("enhance", True),
+                 log=config.LOGS / f"facefusion-{out.stem}.log", stage="Locking the face")
+            return [out]
         source, target = config.UPLOADS / p["source"], config.UPLOADS / p["target"]
         out = output_path(job, "mp4" if target.suffix.lower() in VIDEO_SUFFIXES else target.suffix.lstrip(".").lower())  # FaceFusion 3.9 keeps the target's format
         swap([source], target, out, progress, enhance=p.get("enhance", True), log=config.LOGS / f"facefusion-{job.id}.log")
