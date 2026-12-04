@@ -549,3 +549,11 @@ def test_a_restart_or_quit_never_loses_or_strands_a_job():
         assert job["state"] == "error" and job["error"] == "Stopped: quit"
     time.sleep(0.5)  # the engine notices at its next step and must keep the reason, not turn it into "cancelled"
     assert client.get(f"/api/jobs/{running['id']}").json()["error"] == "Stopped: quit"
+
+
+def test_live_connection_starts_with_every_job():
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "ws"}}).json()["id"])
+    with client.websocket_connect("/api/events") as ws:
+        assert ws.receive_json()["type"] == "history"
+        first = ws.receive_json()
+    assert first["type"] == "jobs" and {"id": job["id"], "state": "done"}.items() <= next(j for j in first["items"] if j["id"] == job["id"]).items()

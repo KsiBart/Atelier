@@ -139,7 +139,7 @@ Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, r
 
 ## Loading models and staying responsive
 
-Before an engine maps a model's weights it reads them once in big sequential chunks (`engines.read_ahead`): from a USB drive that is about 3× faster than memory-mapped page faults (LTX-2.5: ~75 s instead of ~4 min), the job shows "Loading model · N of M GB", and Cancel works during the load. The server never touches the disk on its event loop (`create_job` and uploads use `asyncio.to_thread`), and the Monitor never calls into torch's MPS counters (they wait for the engine's GPU work): engines report their memory in `engines.MEMORY`. After the live connection drops, the window reloads the full job list.
+Before an engine maps a model's weights it reads them once in big sequential chunks (`engines.read_ahead`): from a USB drive that is about 3× faster than memory-mapped page faults (LTX-2.5: ~75 s instead of ~4 min), the job shows "Loading model · N of M GB", and Cancel works during the load. The server never touches the disk on its event loop (`create_job` and uploads use `asyncio.to_thread`), and the Monitor never calls into torch's MPS counters (they wait for the engine's GPU work): engines report their memory in `engines.MEMORY`. Every live connection (/api/events) starts with the full job list, sent after the server starts listening, so a (re)connecting window is current without a GET racing the live events; ten seconds of silence (sleep, Wi-Fi change) makes the window reconnect; a submitted job shows at once from the POST answer.
 
 ## Logs and crashes
 

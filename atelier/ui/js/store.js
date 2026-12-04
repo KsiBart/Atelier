@@ -26,14 +26,12 @@ export const api = {
   models: async () => { state.models = await call("GET", "/api/models"); emit("models"); },
   install: (id) => call("POST", `/api/models/${id}/install`).then(() => api.models()),
   // the full list from the server; also after the live connection drops, so nothing stays at a stale status
-  jobs: async () => {
-    const fresh = await call("GET", "/api/jobs");
-    const before = state.jobs;
-    state.jobs = new Map(fresh.map((j) => [j.id, j]));
-    emit("jobs");
-    for (const j of fresh) if (before.get(j.id)?.state === "running" && j.state !== "running") emit({ finished: j });
+  jobs: async () => setJobs(await call("GET", "/api/jobs")),
+  submit: async (kind, model, params) => {
+    const job = await call("POST", "/api/jobs", { kind, model, params });
+    if (!state.jobs.has(job.id)) { state.jobs.set(job.id, job); emit("jobs"); } // shown at once, even if the live connection is down
+    return job;
   },
-  submit: (kind, model, params) => call("POST", "/api/jobs", { kind, model, params }),
   cancel: (id) => call("POST", `/api/jobs/${id}/cancel`),
   remove: async (id, index) => {
     await call("DELETE", `/api/jobs/${id}${index == null ? "" : `?index=${index}`}`);
@@ -87,15 +85,24 @@ export const activeJob = () => [...state.jobs.values()].find((j) => j.state === 
 export const queued = () => [...state.jobs.values()].filter((j) => j.state === "queued");
 export const modelsOf = (kind) => state.models.filter((m) => m.kind === kind);
 
-let reconnecting = false; // set once a live connection was lost: the next one reloads the job list
+// The full job list (from the server, or the snapshot every live connection starts with): nothing stays at a stale status
+function setJobs(fresh) {
+  const before = state.jobs;
+  state.jobs = new Map(fresh.map((j) => [j.id, j]));
+  emit("jobs");
+  for (const j of fresh) if (before.get(j.id)?.state === "running" && j.state !== "running") emit({ finished: j });
+}
 
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/api/events`);
-  let wasOpen = false;
-  ws.onopen = () => { wasOpen = true; if (reconnecting) api.jobs().catch(() => {}); reconnecting = false; };
+  let heard = Date.now();
+  // the server speaks every second: silence means a dead link (sleep, Wi-Fi change) that may never fire onclose
+  const watch = setInterval(() => { if (Date.now() - heard > 10000) { ws.onclose = null; ws.close(); clearInterval(watch); connect(); } }, 2000);
   ws.onmessage = (e) => {
+    heard = Date.now();
     const msg = JSON.parse(e.data);
-    if (msg.type === "job") {
+    if (msg.type === "jobs") setJobs(msg.items);
+    else if (msg.type === "job") {
       const before = state.jobs.get(msg.job.id);
       state.jobs.set(msg.job.id, msg.job);
       emit("jobs");
@@ -111,7 +118,7 @@ function connect() {
       emit("system");
     }
   };
-  ws.onclose = () => { reconnecting = reconnecting || wasOpen; setTimeout(connect, 1000); };
+  ws.onclose = () => { clearInterval(watch); setTimeout(connect, 1000); };
 }
 
 // Model downloads report progress through /api/models; poll while one is running.

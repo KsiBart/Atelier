@@ -33,7 +33,8 @@ For agents: the running server's address is in <settings folder>/server.json; `a
 Other devices (Settings → Network, off by default) reach only the routes in _lan_allowed, with the access key if set.
 Requests from a web page of another origin are refused, so a website cannot drive the local API.
 Websocket
-  /api/events                        {"type": "job", "job": {...}} and {"type": "system", ...} every second
+  /api/events                        on connect {"type": "history"} and {"type": "jobs", "items": [every job]}; then
+                                     {"type": "job", "job": {...}} on every change and {"type": "system", ...} every second
 Static
   /outputs/..., /uploads/..., and the UI at /
 """
@@ -517,6 +518,9 @@ async def events(ws: WebSocket):
     _inboxes.add(inbox)
     try:
         await ws.send_json({"type": "history", "items": list(history)})
+        # every job, taken after listening: events queued meanwhile follow it, so a (re)connecting window ends
+        # up current without a separate GET racing the live events
+        await ws.send_json({"type": "jobs", "items": list_jobs()})
         while True:
             await ws.send_json(await inbox.get())
     except (WebSocketDisconnect, RuntimeError):
