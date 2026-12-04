@@ -170,3 +170,75 @@ and `generate_video`; results include `identity`.
 - Very small faces (full body far away, night) score lowest; the lock helps a little.
 - Expression and age follow the prompt; extreme ones (laughing hard, profile) lower the score but read as the same person.
 - If a stricter likeness is ever needed: a per-avatar LoRA (own mflux training adapter, ~1 h per avatar) on top of B.
+
+## Version 2 plan (requested 2026-12-05; not built yet)
+
+The owner's asks: (1) give photos with several people, let the app find the people, ask which one is the avatar, and
+cut that one person out (background removed); an avatar is always exactly one person. (2) Put several avatars (up to a
+maximum) into one picture or video, including into a photo being edited.
+
+### 1. Avatars from group photos
+
+**Flow.** *Use photos* → drop 1–4 photos → the app finds every face and groups the same person across the photos
+→ "Which one is the avatar?" shows one round face crop per person (with how many photos they are in) → pick one →
+references are made from that person only → name it → done.
+
+**How.**
+- `POST /api/avatars/detect {photos: [upload names]}` → `{people: [{id, crop_url, photos: [{photo, box}], count}]}`.
+  `engines/face_embed.py` already runs FaceFusion's detector on every face; it gains a `--all` mode that prints
+  every face (box, 5 landmarks, embedding) instead of the largest. People = faces grouped by embedding (cosine ≥ 0.5
+  joins a group; measured same person 0.66–0.93, different people 0.16–0.22). CPU only, ~0.1 s a face, no GPU lock.
+  Face crops are written to a temporary folder in uploads and served like uploads.
+- One person in total: skip the question. A photo where the chosen person is missing: left out, said so.
+- `POST /api/avatars {name, photos, person: <id from detect>}` makes the references from that person: for each photo,
+  crop around the person (face box widened to head and shoulders, or the whole body when the photo shows it), then
+  remove the background with the Remove background engine (BiRefNet, already on main) onto plain light grey, the
+  same background the drawn avatars have. This is a job (kind `avatar`, steps: birefnet per photo → embeddings),
+  so it shows progress and goes through the memory check like the others.
+- **Overlapping people.** BiRefNet keeps everything that stands out, so a neighbour touching the person can stay in
+  the cut-out. Check: after the cut-out, detect faces again; more than one face → fall back to Qwen-Image 2.1 edit
+  "the person from image 1 alone, head and shoulders, plain light grey background" on the crop, then check the
+  likeness of the result against the chosen person (keep it only at ≥ 0.75, else ask for another photo).
+- **Remove background as its own feature** is already on main (*Remove background* on a result, BiRefNet). Version 2
+  only reuses it; a *Remove background* button on any uploaded photo (not only results) is a small separate follow-up.
+- Rule kept: an avatar is one person. A drawn avatar is already one; a photo avatar now is too.
+
+### 2. Several avatars in one picture or video
+
+**Maximum: 3 per picture or video** (2 recommended, shown as a hint). Qwen-Image 2.1 edit takes up to 10 references,
+but each extra person makes faces mix and the image slower; 3 is the most worth testing, and the measurement below
+decides whether 3 stays.
+
+**How.**
+- API: `params.avatars: [id, …]` (1–3; the server refuses more), with `params.avatar` still accepted as one, so the
+  iPhone app and the MCP keep working. `params.identity` becomes one score per avatar per output:
+  `[{"<avatar id>": 0.86, "<other>": 0.81}, …]`.
+- Prompt: each avatar's front portrait is one reference image, in order; the prompt names them by number and name:
+  "Image 1 is Mira, image 2 is Tomas. A photo of Mira and Tomas, {scene}. Keep each face, identity and hair exactly as
+  in their image. Exactly 2 people." The UI writes names in the scene as the user types them ("Mira hands Tomas a
+  coffee"), so the user writes the scene with names.
+- **Face lock with several people.** After generating, detect every face in the result, match faces to avatars by
+  likeness (best overall pairing), then lock each face with its own avatar: FaceFusion run once per avatar with
+  `--face-selector-mode reference` and the reference face set to that face. Video: the same on the start frame,
+  then per frame the reference mode follows each face; frames where a face drifted too far are matched again
+  (this is where the every-frame mode we use today does not work: it would put one face on everybody).
+- **Photo edit with avatars.** *Start from a photo* plus avatars: the photo is image 1, the avatars images 2…; the
+  prompt is the instruction ("put Mira next to the man on the bench"). Today choosing an avatar hides the photo field;
+  in version 2 both can be used together.
+- UI: the Avatar row becomes multi-select (chips with a check mark, at most 3, the 4th greys out with "3 at most");
+  the badge shows each name with its score ("Mira 0.86 · Tomas 0.81").
+
+**Measure before building the UI** (like version 1): 2 and 3 avatars × 10 scenes, Qwen-Image 2.1 Turbo, scored per
+avatar after pairing faces, checked by eye for mixed faces, swapped identities and extra copies. Pass: every avatar
+≥ 0.7 on average, no image with the wrong face on a person. If 3 fails, the maximum is 2. One video with 2 avatars
+through the face lock.
+
+### Time and order
+
+1. Multi-face detection, grouping and the "which one" question, with the BiRefNet cut-out: about half a day.
+2. The 2–3 avatar measurement (about an hour of GPU), then the multi-avatar pipeline, per-face lock and UI: about a day.
+3. Photo edit with avatars: a few hours (prompt and field changes on top of 2).
+4. iPhone: the multi-select picker and the person question, through the iPhone session (API only).
+
+[URGENT] for when it is built: avatars made from photos will look different (cut out on grey instead of the original
+photo), and the Avatar row on Image and Video becomes multi-select.
