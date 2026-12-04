@@ -39,7 +39,9 @@ def _logs() -> Path:
 
 def _mem() -> str:
     vm = psutil.virtual_memory()
-    rss = psutil.Process().memory_info().rss
+    from .engines.memory import _footprint  # RSS misses GPU buffers: it showed 16 GB while the app held 132 GB
+
+    rss = _footprint(psutil.Process())
     return f"app {rss / 2**30:.1f} GB, system {vm.used / 2**30:.0f}/{vm.total / 2**30:.0f} GB used, swap {psutil.swap_memory().used / 2**30:.1f} GB"
 
 

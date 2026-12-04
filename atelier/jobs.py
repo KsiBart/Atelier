@@ -187,7 +187,7 @@ class Queue:
         except Exception as e:  # out of memory next to an idle model kept loaded: free it and try once more
             if not any(s in str(e).lower() for s in ("out of memory", "not enough memory")) or not engines.unload_idle(name, self._busy_engines(job)):
                 raise
-            crashlog.log.warning("job %s ran out of memory; freed idle models, trying again", job.id)
+            crashlog.log.warning("job %s ran out of memory; freed idle models, trying again: %s", job.id, e)
             progress(0, "Freeing memory, trying again")
             engine = engines.get(name, busy=self._busy_engines(job))
             return engines.on_own_thread(name, engine.run, job, BY_ID[job.model], progress)

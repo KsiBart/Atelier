@@ -927,3 +927,16 @@ def test_quitting_the_server_ends_the_bonjour_announcement(monkeypatch):
     with TestClient(app):  # startup, then shutdown as on SIGTERM (uvicorn then re-raises it and atexit never runs)
         pass
     assert stopped
+
+
+def test_unloading_an_mlx_engine_gives_its_memory_back(monkeypatch):
+    import mlx.core as mx
+
+    from atelier.engines import mlx_image
+
+    cleared = []
+    monkeypatch.setattr(mx, "clear_cache", lambda: cleared.append(1))
+    engine = mlx_image.Engine.__new__(mlx_image.Engine)
+    engine._models = {"x": object()}
+    engine.unload()
+    assert engine._models == {} and cleared  # MLX's cache would otherwise keep the model's buffers

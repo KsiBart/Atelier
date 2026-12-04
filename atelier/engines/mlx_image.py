@@ -26,7 +26,7 @@ from mflux.utils.exif_orientation import open_oriented
 from .. import config
 from . import GRID, PREVIEWS, output_path, read_ahead
 from ..models import BY_ID
-from .memory import cap_mlx
+from .memory import cap_mlx, release_mlx
 
 CONFIGS = {
     "qwen-image-2.1": ModelConfig.qwen_image_21,
@@ -87,6 +87,7 @@ class Engine:
             # a precision or mode change replaces the loaded copy: the edit pipeline holds its own copy of the same
             # weights (plus the vision tower), and two copies would double the memory
             self._models.clear()
+            release_mlx()
             quantize = None if precision == "bf16" else int(precision)
             snapshot = _snapshot(BY_ID[model_id].repo)
             if snapshot:
@@ -170,6 +171,7 @@ class Engine:
 
     def unload(self):
         self._models.clear()
+        release_mlx()
 
 
 EDIT_RESOLUTION = 1024  # pixel budget of an edit (output ~1 MP); the size mflux validated the edit pipeline at

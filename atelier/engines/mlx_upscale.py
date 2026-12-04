@@ -16,7 +16,7 @@ from PIL import Image
 
 from .. import config
 from . import output_path
-from .memory import cap_mlx
+from .memory import cap_mlx, release_mlx
 
 MAX_SIDE = 4096
 GB_PER_MP = 5.0  # measured ~4.6, plus a margin
@@ -62,3 +62,4 @@ class Engine:
 
     def unload(self):
         self._model = None
+        release_mlx()

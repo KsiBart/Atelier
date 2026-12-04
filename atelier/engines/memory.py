@@ -53,6 +53,17 @@ def cap_torch() -> int | None:
         return None
 
 
+def release_mlx() -> None:
+    """Give memory of dropped MLX models back to macOS: MLX keeps freed buffers in its own cache otherwise, so an
+    "unloaded" model still held its tens of GB."""
+    import gc
+
+    import mlx.core as mx
+
+    gc.collect()
+    mx.clear_cache()
+
+
 def cap_mlx() -> int | None:
     try:
         import mlx.core as mx
