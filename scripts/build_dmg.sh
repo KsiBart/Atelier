@@ -3,7 +3,8 @@
 # Inside is a small setup app (scripts/dmg/Setup.swift) with uv and the source of <ref> (default HEAD). On first
 # launch it installs into ~/Library/Application Support/<codename>/app and downloads Python and the engines; after that
 # it opens the app straight away, and updates arrive in Settings → Updates (atelier/updates.py, tarball mode).
-# Not notarized: the first open needs System Settings → Privacy & Security → Open Anyway.
+# Signed with Developer ID and notarized when the certificate and the denoir-notary profile exist; otherwise ad-hoc,
+# and the first open needs System Settings → Privacy & Security → Open Anyway.
 #
 #   scripts/build_dmg.sh [ref]        e.g. scripts/build_dmg.sh v0.5.0 (release.sh does this)
 set -e
@@ -43,8 +44,25 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
 PLIST
-codesign --force --deep -s - "$APP"  # ad-hoc: Apple Silicon only runs signed code; this is not notarization
+# Developer ID (hardened runtime, timestamp) when its certificate is in the keychain, else ad-hoc (Apple Silicon only runs signed code)
+SIGN=$(security find-identity -v -p codesigning | sed -n 's/.*"\(Developer ID Application: .*\)"/\1/p' | head -1)
+if [[ -n $SIGN ]]; then
+  codesign --force --options runtime --timestamp -s "$SIGN" "$APP/Contents/Resources/uv"
+  codesign --force --options runtime --timestamp -s "$SIGN" "$APP"
+else
+  codesign --force --deep -s - "$APP"
+fi
 
 mkdir -p dist && rm -f "$DMG"
 uvx dmgbuild -s scripts/dmg/settings.py -D app="$APP" -D bg=scripts/dmg/background.tiff "$NAME" "$DMG" > /dev/null
+if [[ -n $SIGN ]]; then
+  codesign --force --timestamp -s "$SIGN" "$DMG"
+  # Notarize when the keychain profile exists (one-time: xcrun notarytool store-credentials denoir-notary ...)
+  if xcrun notarytool history --keychain-profile denoir-notary >/dev/null 2>&1; then
+    xcrun notarytool submit "$DMG" --keychain-profile denoir-notary --wait
+    xcrun stapler staple "$DMG"
+  else
+    echo "build_dmg: signed but not notarized (no 'denoir-notary' keychain profile)" >&2
+  fi
+fi
 echo "built $DMG ($NAME $VERSION, $(du -h "$DMG" | cut -f1))"
