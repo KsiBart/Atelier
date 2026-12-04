@@ -86,7 +86,9 @@ def public(a: dict) -> dict:
     """What clients see: no embedding (512 numbers), reference URLs instead of file names."""
     return {k: v for k, v in a.items() if k != "embedding"} | {
         "has_embedding": a.get("embedding") is not None,
+        "checked": "thumb" in a,  # faces counted (avatars saved before 2026-12-05 are counted once, by check_old)
         "urls": [f"/avatars/{a['id']}/{r}" for r in a["refs"]],
+        "face_url": f"/avatars/{a['id']}/{a['thumb']}" if a.get("thumb") else None,  # the face alone, for cards and pickers
         "files": [str(DIR / a["id"] / r) for r in a["refs"]],  # for agents on this Mac, like a job's "files"
     }
 
@@ -102,17 +104,35 @@ def _save(a: dict) -> dict:
 
 def create(name: str, description: str = "", photos: list[Path] = ()) -> dict:
     """A new avatar. With photos (already checked uploads) it is ready at once; with a description it waits for its
-    "avatar" job to draw the references (state "creating")."""
+    "avatar" job to draw the references (state "creating"). ValueError if a photo does not show exactly one face."""
+    found = one_face(photos) if photos else None  # before anything is saved
     a = {"id": uuid.uuid4().hex[:12], "name": name, "description": description, "created": time.time(),
-         "refs": [], "state": "creating", "job": None, "embedding": None, "error": None}
+         "refs": [], "state": "creating", "job": None, "embedding": None, "error": None, "thumb": None}
     _save(a)
     if photos:
-        set_refs(a, photos)
+        set_refs(a, photos, found)
     return get(a["id"])
 
 
-def set_refs(a: dict, photos: list[Path]) -> dict:
-    """Replace the references with these pictures (copied in, so deleting the uploads or results never breaks it)."""
+def one_face(photos: list[Path]) -> list[dict] | None:
+    """The face embeddings of photos given as an avatar, each checked to show exactly one face; ValueError says which
+    one does not. An avatar is one person: a group photo would bring the whole group into every picture made with it.
+    None without FaceFusion (nothing can be checked)."""
+    found = embed(photos)
+    if not found:
+        return None
+    for n, e in enumerate(found, 1):
+        which = f"Photo {n}" if len(found) > 1 else "This photo"
+        if e["faces"] > 1:
+            raise ValueError(f"{which} shows {e['faces']} people. An avatar is one person: use a photo of just them.")
+        if not e["faces"]:
+            raise ValueError(f"No face found in {which.lower() if n == 1 and len(found) == 1 else which}. Use a photo where the face is clear.")
+    return found
+
+
+def set_refs(a: dict, photos: list[Path], found: list[dict] | None = None) -> dict:
+    """Replace the references with these pictures (copied in, so deleting the uploads or results never breaks it).
+    `found`: their embeddings, if already measured. Also cuts the face out of the first one for cards and pickers."""
     d = _path(a["id"])
     for old in a["refs"]:
         (d / old).unlink(missing_ok=True)
@@ -121,7 +141,39 @@ def set_refs(a: dict, photos: list[Path]) -> dict:
         name = f"ref-{i}-{uuid.uuid4().hex[:6]}{p.suffix.lower()}"  # a new name each time: no stale picture in a cache
         shutil.copy(p, d / name)
         a["refs"].append(name)
-    a["embedding"], a["state"], a["error"] = embedding([d / r for r in a["refs"]]), "ready", None
+    found = found or embed([d / r for r in a["refs"]])
+    a["embedding"], a["state"], a["error"] = _mean([e["embedding"] for e in found if e["embedding"]]), "ready", None
+    _thumb(a, d / a["refs"][0], found[0].get("box") if found else None)
+    return _save(a)
+
+
+def _thumb(a: dict, picture: Path, box: list | None) -> None:
+    """face-*.jpg: a square around the face (twice its size), shown on the card and in the Avatar picker."""
+    from PIL import Image, ImageOps
+
+    d = _path(a["id"])
+    if a.get("thumb"):
+        (d / a["thumb"]).unlink(missing_ok=True)
+    a["thumb"] = None
+    if not box:
+        return
+    with Image.open(picture) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        cx, cy, side = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, max(box[2] - box[0], box[3] - box[1]) * 2
+        crop = im.crop((round(cx - side / 2), round(cy - side * 0.45), round(cx + side / 2), round(cy + side * 0.55)))
+        a["thumb"] = f"face-{uuid.uuid4().hex[:6]}.jpg"
+        crop.resize((320, 320)).save(d / a["thumb"], quality=90)
+
+
+def check_old(a: dict) -> dict:
+    """Avatars saved before faces were counted: count them once (and cut the face out), and flag a group photo."""
+    if a["state"] != "ready" or not a["refs"] or "thumb" in a:
+        return a
+    found = embed([_path(a["id"]) / a["refs"][0]])
+    _thumb(a, _path(a["id"]) / a["refs"][0], found[0].get("box") if found else None)
+    if found and found[0]["faces"] > 1:
+        a["error"] = (f"This photo shows {found[0]['faces']} people, so pictures made with it may show all of them. "
+                      "Replace it with a photo of one person (Edit).")
     return _save(a)
 
 
@@ -158,7 +210,10 @@ def embed(files: list[Path]) -> list[dict]:
 
 def embedding(files: list[Path]) -> list[float] | None:
     """The avatar's identity: the mean of its references' face embeddings (unit length), None if no face was found."""
-    found = [e["embedding"] for e in embed(files) if e["embedding"]]
+    return _mean([e["embedding"] for e in embed(files) if e["embedding"]])
+
+
+def _mean(found: list) -> list[float] | None:
     if not found:
         return None
     mean = np.mean(found, axis=0)

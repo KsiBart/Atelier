@@ -72,7 +72,7 @@ def test_face_lock_and_scores(monkeypatch):
         out.write_bytes(b"locked")
 
     def embed(files):
-        return [{"path": str(f), "embedding": [1.0, 0.0] if "ref-" in str(f) else [0.6, 0.8]} for f in files]
+        return [{"path": str(f), "faces": 1, "embedding": [1.0, 0.0] if "ref-" in str(f) or "uploads" in str(f) else [0.6, 0.8]} for f in files]
 
     monkeypatch.setattr(facefusion, "is_installed", lambda: True)
     monkeypatch.setattr(facefusion, "swap", swap)
@@ -171,3 +171,40 @@ def test_swap_retries_on_cpu_when_core_ml_cannot_load(monkeypatch, tmp_path):
     out = tmp_path / "out.mp4"
     facefusion.swap([tmp_path / "a.png"], tmp_path / "t.mp4", out, lambda *a: None, log=tmp_path / "log")
     assert out.read_text() == "ok\n" and "failed" in (tmp_path / "log").read_text()
+
+
+def test_photo_avatar_must_show_exactly_one_face(monkeypatch):
+    faces = {}
+
+    def embed(files):
+        return [{"path": str(f), "faces": faces.get(f.name, 1), "embedding": [1.0, 0.0], "box": [10, 10, 40, 50]} for f in files]
+
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(avatars, "embed", embed)
+    group, solo = png(), png()
+    faces[group] = 3
+    r = client.post("/api/avatars", json={"name": "Group", "photos": [solo, group]})
+    assert r.status_code == 400 and "Photo 2 shows 3 people" in r.json()["detail"]
+    assert "Group" not in [a["name"] for a in client.get("/api/avatars").json()]  # nothing saved
+    a = client.post("/api/avatars", json={"name": "Solo", "photos": [solo]}).json()["avatar"]
+    assert a["face_url"] and client.get(a["face_url"]).status_code == 200  # the card shows the face, not the photo
+    assert client.patch(f"/api/avatars/{a['id']}", json={"photos": [group]}).status_code == 400
+    assert client.get(f"/api/avatars/{a['id']}").json()["refs"] == a["refs"]  # unchanged
+
+
+def test_old_group_photo_avatar_is_flagged_once(monkeypatch):
+    a = avatars.create("Old", "", [config.UPLOADS / png()])  # FaceFusion missing here: saved unchecked, like before
+    rec = avatars.get(a["id"])
+    rec.pop("thumb")
+    avatars._save(rec)
+    calls = []
+
+    def embed(files):
+        calls.append(files)
+        return [{"path": str(f), "faces": 3, "embedding": [1.0, 0.0], "box": [10, 10, 40, 50]} for f in files]
+
+    monkeypatch.setattr(avatars, "embed", embed)
+    old = next(x for x in client.get("/api/avatars").json() if x["id"] == a["id"])
+    assert "shows 3 people" in old["error"] and old["face_url"] and old["state"] == "ready"
+    client.get("/api/avatars")
+    assert len(calls) == 1  # counted once, then remembered

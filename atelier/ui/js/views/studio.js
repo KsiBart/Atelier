@@ -229,7 +229,7 @@ export function avatarPicker(form, rebuild) {
   if (form.avatar && !ready.some((a) => a.id === form.avatar)) form.avatar = null;
   if (!ready.length) return h("div", { class: "field" }, h("label", {}, "Avatar"), h("a", { class: "sub", href: "#avatars" }, "Create an avatar to keep the same person in every picture ›"));
   const chip = (a) => h("button", { class: `chip avatar-chip${(form.avatar ?? null) === (a?.id ?? null) ? " on" : ""}`, title: a?.description || "",
-    onclick: () => { form.avatar = a?.id ?? null; rebuild(); } }, a ? [h("img", { src: a.urls[0], alt: "" }), a.name] : "None");
+    onclick: () => { form.avatar = a?.id ?? null; rebuild(); } }, a ? [h("img", { src: a.face_url || a.urls[0], alt: "" }), a.name] : "None");
   const ff = state.models.find((m) => m.id === "facefusion")?.status.state === "installed";
   const lock = h("input", { type: "checkbox", checked: form.face_lock !== false });
   lock.onchange = () => (form.face_lock = lock.checked);

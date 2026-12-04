@@ -44,8 +44,8 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 | `POST /api/samples/{file}` | use an example input (`/assets/samples/index.json` lists them): returns `{name}` like an upload |
 | `PUT /api/uploads/{name}` (raw body) | upload an input file, returns `{name}` to use as `params.image` / `source` / `target` |
 | `GET /api/models` | catalog and install state |
-| `GET /api/avatars`, `GET /api/avatars/{id}` | avatars, newest first: `{id, name, description, state (creating, ready, error), refs, urls, files, job, error, has_embedding}`; pictures at `/avatars/{id}/{file}` |
-| `POST /api/avatars` | `{name, description, model?, seed?}` draws the references (a job of kind `avatar`, shown in the queue) → `{avatar, job}`; or `{name, photos: [upload names]}` (1–4) → `{avatar}`, ready at once |
+| `GET /api/avatars`, `GET /api/avatars/{id}` | avatars, newest first: `{id, name, description, state (creating, ready, error), refs, urls, face_url (the face cut out of the first reference, for cards and pickers), files, job, error, has_embedding}`; pictures at `/avatars/{id}/{file}` |
+| `POST /api/avatars` | `{name, description, model?, seed?}` draws the references (a job of kind `avatar`, shown in the queue) → `{avatar, job}`; or `{name, photos: [upload names]}` (1–4) → `{avatar}`, ready at once; each photo must show exactly one face (400 "Photo 2 shows 3 people…" otherwise, with FaceFusion installed) |
 | `PATCH /api/avatars/{id}` | `{name?, description?, photos?}`: rename, edit the description, or replace the references with photos |
 | `POST /api/avatars/{id}/draw` | `{description?, model?, seed?}`: draw the references again → `{avatar, job}` |
 | `DELETE /api/avatars/{id}` | the avatar and its pictures (409 while a job uses it); results made with it stay |

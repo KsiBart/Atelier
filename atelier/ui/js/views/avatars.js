@@ -36,7 +36,7 @@ export function avatarsView() {
       h("div", { class: "field" }, h("label", {}, "Name"), name),
       form.from === "describe"
         ? h("div", { class: "field" }, h("label", {}, "What they look like", h("output", {}, "age, face, hair, eyes, marks")), desc)
-        : h("div", { class: "field" }, h("label", {}, "Photos", h("output", {}, "1–4, the face clear; a fictional person or someone who agreed")),
+        : h("div", { class: "field" }, h("label", {}, "Photos", h("output", {}, "1–4 photos of one person alone, the face clear; fictional or someone who agreed")),
           h("div", { class: "photo-slots" }, slots.map((n, i) => dropZone({ label: `Photo ${i + 1}`, hint: i ? "Another angle (optional)" : "A clear, front-facing photo",
             value: n, onChange: (v) => { form.photos[i] = v; form.photos = form.photos.filter(Boolean); buildForm(); } })))),
       h("p", { class: "sub" }, form.from === "describe"
@@ -58,7 +58,8 @@ export function avatarsView() {
       try { await api.deleteAvatar(a.id); } catch (e) { toast(e.message, true); }
     } }, "Delete");
     return h("div", { class: "card" },
-      h("div", { class: "refs" }, a.urls.length ? a.urls.map((u) => h("img", { src: u, alt: "", loading: "lazy" }))
+      // a drawn avatar shows its three pictures; one made from photos shows the face it found, not the whole photo
+      h("div", { class: "refs" }, a.urls.length ? (a.job || !a.face_url ? a.urls : [a.face_url]).map((u) => h("img", { src: u, alt: "", loading: "lazy" }))
         : (job?.outputs || []).map((o) => h("img", { src: `/outputs/${o}`, alt: "" }))),
       h("h3", {}, rename, busy && h("span", { class: "tag warn" }, "Drawing"), a.state === "error" && h("span", { class: "tag err" }, "Failed")),
       busy && job && h("div", {}, h("small", { class: "sub" }, job.state === "queued" ? "Waiting in queue" : job.stage || "Starting"),

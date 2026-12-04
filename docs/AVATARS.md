@@ -116,6 +116,10 @@ Two problems found on the way, both fixed in the app:
  "embedding": [512 floats, the mean ArcFace embedding of the references], "error": null}
 ```
 
+- Photos given as an avatar must each show exactly one face (FaceFusion's detector, `avatars.one_face`); a group
+  photo is refused with "Photo 2 shows 3 people…". `thumb` (`face-*.jpg`) is the face cut out of `refs[0]`: cards and
+  the Avatar picker show it, so a photo avatar shows the face it means, not the whole photo. Avatars saved before this
+  (2026-12-05) are counted once when listed; a group photo among them gets an `error` asking to replace it.
 - `refs[0]` is the anchor for every edit (front, clear face). All refs feed the face lock (FaceFusion averages them)
   and the likeness score. Up to 4. Files get a new random suffix when replaced, so no cache shows an old face.
 - `state`: `creating` while its drawing job runs, `ready`, or `error` (the job failed or was cancelled before it drew
@@ -217,7 +221,7 @@ The card then shows the drawn front portrait, never the source photo. The source
   image 1: "Studio headshot photo of the person from image 1, facing the camera, plain light grey background …",
   then the two views from that portrait (the same prompts as drawn avatars, `avatars.FRONT`/`VIEWS`). Each drawn
   picture is scored against the person's faces in the photos; below 0.6 the preview says the likeness is weak.
-- Quick fix that can ship first (~1 hour): refuse to make a photo avatar from a picture with more than one face
+- Quick fix, **built 2026-12-05**: refuse to make a photo avatar from a picture with more than one face
   ("This photo shows 3 people. Use a photo of one person, or wait for the people picker"), and show a face crop
   (not the whole photo) on photo avatars' cards. Existing photo avatars like "Test" keep working; redo them once the
   picker is in.

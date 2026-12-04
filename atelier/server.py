@@ -417,6 +417,8 @@ def list_avatars():
     for a in avatars.listing():
         if a["state"] == "creating":
             _avatar(a["id"])  # settles one whose job was stopped
+        elif not a.get("checked"):
+            avatars.check_old(avatars.get(a["id"]))  # saved before faces were counted: once per avatar
     return avatars.listing()
 
 
@@ -434,7 +436,10 @@ async def create_avatar(request: Request):
 def _create_avatar(body: dict) -> dict:
     name, description = _name(body), str(body.get("description") or "").strip()[:2000]
     if body.get("photos"):
-        return {"avatar": avatars.public(avatars.create(name, description, _photos(body["photos"])))}
+        try:
+            return {"avatar": avatars.public(avatars.create(name, description, _photos(body["photos"])))}
+        except ValueError as e:  # not exactly one face in a photo
+            raise HTTPException(400, str(e)) from None
     if not description:
         raise HTTPException(400, "describe the person, or give photos")
     model_ok = body.get("model") is None or (body["model"] in models.BY_ID and models.BY_ID[body["model"]].kind == "image")
@@ -459,10 +464,14 @@ def _patch_avatar(avatar_id: str, body: dict) -> dict:
     if a["state"] == "creating":
         raise HTTPException(409, "still being drawn; wait or cancel its job")
     photos = _photos(body["photos"]) if body.get("photos") is not None else None
+    try:
+        found = avatars.one_face(photos) if photos else None  # before anything changes
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
     desc = body.get("description")
     a = avatars.update(avatar_id, name=_name(body, required=False), description=None if desc is None else str(desc).strip()[:2000])
     if photos:
-        a = avatars.set_refs(a, photos)
+        a = avatars.set_refs(a, photos, found)
     return avatars.public(a)
 
 
