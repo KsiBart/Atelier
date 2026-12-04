@@ -276,3 +276,4 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 99px; border: 3px solid transparent; background-clip: padding-box; }
+.progress-card .bar.load i { background: color-mix(in srgb, var(--text) 45%, transparent); } /* reading the model from disk */

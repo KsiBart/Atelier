@@ -25,9 +25,13 @@ async function call(method, path, body, raw = false) {
 export const api = {
   models: async () => { state.models = await call("GET", "/api/models"); emit("models"); },
   install: (id) => call("POST", `/api/models/${id}/install`).then(() => api.models()),
+  // the full list from the server; also after the live connection drops, so nothing stays at a stale status
   jobs: async () => {
-    for (const j of await call("GET", "/api/jobs")) state.jobs.set(j.id, j);
+    const fresh = await call("GET", "/api/jobs");
+    const before = state.jobs;
+    state.jobs = new Map(fresh.map((j) => [j.id, j]));
     emit("jobs");
+    for (const j of fresh) if (before.get(j.id)?.state === "running" && j.state !== "running") emit({ finished: j });
   },
   submit: (kind, model, params) => call("POST", "/api/jobs", { kind, model, params }),
   cancel: (id) => call("POST", `/api/jobs/${id}/cancel`),
@@ -83,8 +87,12 @@ export const activeJob = () => [...state.jobs.values()].find((j) => j.state === 
 export const queued = () => [...state.jobs.values()].filter((j) => j.state === "queued");
 export const modelsOf = (kind) => state.models.filter((m) => m.kind === kind);
 
+let reconnecting = false; // set once a live connection was lost: the next one reloads the job list
+
 function connect() {
   const ws = new WebSocket(`ws://${location.host}/api/events`);
+  let wasOpen = false;
+  ws.onopen = () => { wasOpen = true; if (reconnecting) api.jobs().catch(() => {}); reconnecting = false; };
   ws.onmessage = (e) => {
     const msg = JSON.parse(e.data);
     if (msg.type === "job") {
@@ -103,7 +111,7 @@ function connect() {
       emit("system");
     }
   };
-  ws.onclose = () => setTimeout(connect, 1000);
+  ws.onclose = () => { reconnecting = reconnecting || wasOpen; setTimeout(connect, 1000); };
 }
 
 // Model downloads report progress through /api/models; poll while one is running.

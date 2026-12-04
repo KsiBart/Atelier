@@ -73,7 +73,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
   liveImg.onload = () => liveImg.classList.add("ready");
   const stage = h("div", { class: "stage" });
   const strip = h("div", { class: "strip" });
-  const hasLive = (job) => job?.kind === "image" && job.state === "running"; // the image engine makes step previews
+  const hasLive = (job) => job?.kind === "image" && job.state === "running" && loading(job) == null; // step previews, once the model is loaded
   const slides = (job) => (job?.outputs.length || 0) + (hasLive(job) ? 1 : 0);
   const flip = (d) => {
     const job = state.jobs.get(selected.id), n = slides(job);
@@ -97,7 +97,10 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
     const mine = sel && sel.id === selected.id; // `sel &&`: with no done jobs both ids are undefined and === would pass
     const live = mine && hasLive(sel) && (selected.live || selected.i >= sel.outputs.length);
     const at = live ? sel.outputs.length : mine ? Math.min(selected.i, Math.max(0, sel.outputs.length - 1)) : 0;
-    const running = jobs.find((j) => j.state === "running" || j.state === "queued");
+    // the job actually running (the one you are watching first), else the next in line; the rest are counted
+    const active = jobs.filter((j) => j.state === "running");
+    const waiting = jobs.filter((j) => j.state === "queued");
+    const running = active.find((j) => j.id === sel?.id) || active.at(-1) || waiting.at(-1);
     const n = slides(sel);
     stage.replaceChildren();
     if (live) {
@@ -122,7 +125,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
           ? `Live preview · image ${sel.outputs.length + 1} of ${sel.params.count || 1}`
           : `${at + 1} / ${sel.outputs.length}${hasLive(sel) ? " · more rendering" : ""}`),
       ].filter(Boolean)); // Element.append would print false as text
-    if (running) stage.append(progressCard(running));
+    if (running) stage.append(progressCard(running, active.length + waiting.length - 1));
     strip.replaceChildren(
       ...jobs.slice(0, 40).flatMap((j) => {
         const busy = j.state === "running" || j.state === "queued";
@@ -130,7 +133,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
         if (!j.outputs.length)
           return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick },
             hasLive(j) && h("img", { src: previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
-            h("span", {}, j.state === "queued" ? "Queued" : pct(j.progress)))] : [];
+            h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)))] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "",
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
@@ -164,13 +167,20 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
   return root;
 }
 
-function progressCard(job) {
+// "Loading model · 12 of 66 GB": the model is being read from disk (engines.read_ahead) -> 12/66, else null
+const loading = (job) => { const m = /(\d+) of (\d+) GB/.exec(job.stage || ""); return m ? m[1] / m[2] : job.stage?.startsWith("Loading model") ? 0 : null; };
+
+function progressCard(job, others = 0) {
+  const load = job.state === "running" ? loading(job) : null;
+  const frac = load ?? job.progress;
   return h("div", { class: "progress-card" },
     h("div", { class: "top" },
       h("strong", {}, job.state === "queued" ? "Waiting in queue" : job.stage || "Starting"),
-      h("span", { style: "color:var(--muted)" }, job.state === "running" ? `${pct(job.progress)} · ${duration(job)}` : ""),
+      h("span", { style: "color:var(--muted)" }, [
+        job.state === "running" && (load == null ? `${pct(job.progress)} · ${duration(job)}` : duration(job)),
+        others > 0 && `${others} more waiting`].filter(Boolean).join(" · ")),
       h("button", { class: "btn", onclick: () => api.cancel(job.id) }, "Cancel")),
-    h("div", { class: "bar" }, h("i", { style: `width:${pct(job.progress)}` })));
+    h("div", { class: `bar${load != null ? " load" : ""}` }, h("i", { style: `width:${pct(frac)}` })));
 }
 
 // "Examples…" menu above a prompt: picking one fills in its prompt and settings (atelier/prompts.json, then yours).
@@ -208,12 +218,16 @@ export function modelPicker(kind, form) {
 }
 
 export async function generate(kind, form, params, button) {
+  const label = button.textContent;
   button.disabled = true;
+  button.textContent = "Adding to queue…"; // at once: the click always shows it landed, even while the Mac is busy
   try {
-    await api.submit(kind, form.model, params);
+    const job = await api.submit(kind, form.model, params);
+    const ahead = [...state.jobs.values()].filter((j) => j.id !== job.id && (j.state === "running" || j.state === "queued")).length;
+    if (ahead) toast(`Queued · ${ahead} ${ahead === 1 ? "job" : "jobs"} ahead`);
   } catch (e) {
     toast(e.message, true);
   } finally {
-    setTimeout(() => (button.disabled = false), 400);
+    setTimeout(() => { button.disabled = false; button.textContent = label; }, 400);
   }
 }

@@ -92,6 +92,8 @@ def main():
         min_size=(1024, 680),
         background_color="#0c0c0f",
     )
+    # ⌘Q ends the process from Cocoa without running Python's atexit: mark a clean end when the window closes
+    window.events.closing += lambda *_: crashlog.stop()
     webview.start()
 
 

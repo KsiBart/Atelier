@@ -63,7 +63,7 @@ class Engine:
         p = job.params
         source, target = config.UPLOADS / p["source"], config.UPLOADS / p["target"]
         is_video = target.suffix.lower() in VIDEO_SUFFIXES
-        out = output_path(job, "mp4" if is_video else "png")
+        out = output_path(job, "mp4" if is_video else target.suffix.lstrip(".").lower())  # FaceFusion 3.9 keeps the target's format
         processors = ["face_swapper"] + (["face_enhancer"] if p.get("enhance", True) else [])
         cmd = [
             str(PYTHON), "facefusion.py", "headless-run",

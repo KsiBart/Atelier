@@ -4,6 +4,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 
 import psutil
 
@@ -46,9 +47,19 @@ def _rss(proc) -> int:
         return 0
 
 
+_disk = (0.0, None)  # (when, usage): the data drive is asked at most every 30 s (it can be slow while a model loads)
+
+
+def _disk_usage():
+    global _disk
+    if time.time() - _disk[0] > 30:
+        _disk = (time.time(), shutil.disk_usage(config.HOME))
+    return _disk[1]
+
+
 def snapshot() -> dict:
     vm = psutil.virtual_memory()
-    disk = shutil.disk_usage(config.HOME)
+    disk = _disk_usage()
     rss = _rss(_proc) + sum(_rss(c) for c in _proc.children(recursive=True))
     loaded = engines.loaded()
     gpu = _gpu()

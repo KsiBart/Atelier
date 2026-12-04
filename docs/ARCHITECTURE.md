@@ -137,6 +137,10 @@ Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, r
 * No telemetry. The only network traffic is model downloads you start from the Models screen.
 * FaceFusion runs unmodified, including its content filter.
 
+## Loading models and staying responsive
+
+Before an engine maps a model's weights it reads them once in big sequential chunks (`engines.read_ahead`): from a USB drive that is about 3× faster than memory-mapped page faults (LTX-2.5: ~75 s instead of ~4 min), the job shows "Loading model · N of M GB", and Cancel works during the load. The server never touches the disk on its event loop (`create_job` and uploads use `asyncio.to_thread`), and the Monitor never calls into torch's MPS counters (they wait for the engine's GPU work): engines report their memory in `engines.MEMORY`. After the live connection drops, the window reloads the full job list.
+
 ## Logs and crashes
 
 `atelier/crashlog.py`, started first thing in `app.main`. `logs/app-YYYY-MM-DD.log` (14 days) has runs, jobs (model, size, time, result) and memory every 5 s while a job runs, plus any Python error from any thread; no prompts. `logs/crash.log` gets every thread's stack on a hard crash (faulthandler). `logs/running.json` exists only while the app runs: if it is still there at the next start (and its process is gone), the last run died; the UI shows a banner (`GET /api/crash`, `POST /api/crash/dismiss`) and the job that was running is recorded as failed. A clean quit, SIGTERM and Restart remove the marker.

@@ -169,7 +169,12 @@ def list_jobs():
 
 @app.post("/api/jobs")
 async def create_job(request: Request):
-    body = await request.json()
+    # the checks touch the disk, which a model load can keep busy for minutes: off the event loop, so the window's
+    # live updates and every other request keep flowing meanwhile
+    return await asyncio.to_thread(_create_job, await request.json())
+
+
+def _create_job(body: dict) -> dict:
     params = body.get("params") or {}
     for key in ("image", "source", "target"):  # uploaded files must exist in the uploads folder
         if params.get(key) and not _upload(params[key]).exists():
@@ -284,15 +289,23 @@ async def upload(name: str, request: Request):
     if not re.fullmatch(r"\.[a-z0-9]{1,5}", suffix):
         raise HTTPException(400, "file needs an extension")
     stored = f"{uuid.uuid4().hex[:12]}{suffix}"
-    size = 0
-    with open(config.UPLOADS / stored, "wb") as f:
+    size, buf = 0, bytearray()
+    f = await asyncio.to_thread(open, config.UPLOADS / stored, "wb")  # disk work off the event loop (see create_job)
+    try:
         async for chunk in request.stream():
             size += len(chunk)
             if size > MAX_UPLOAD:
-                f.close()
-                (config.UPLOADS / stored).unlink()
                 raise HTTPException(413, "file too large")
-            f.write(chunk)
+            buf += chunk
+            if len(buf) >= 8 << 20:
+                await asyncio.to_thread(f.write, bytes(buf))
+                buf.clear()
+        await asyncio.to_thread(f.write, bytes(buf))
+    except BaseException:
+        f.close()
+        (config.UPLOADS / stored).unlink(missing_ok=True)
+        raise
+    f.close()
     return {"name": stored}
 
 

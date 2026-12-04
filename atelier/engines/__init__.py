@@ -53,6 +53,22 @@ def get(name: str, busy: set[str] = frozenset()) -> Engine:
 
 
 _threads: dict[str, ThreadPoolExecutor] = {}
+MEMORY: dict[str, int] = {}  # engine -> GPU bytes it reported after its last load or job (read by the Monitor)
+
+
+def read_ahead(files: list[Path], progress: Progress, label: str = "Loading model") -> None:
+    """Read weight files once, in big sequential chunks, before a framework maps them. From a USB drive this is
+    about three times faster than the page faults of a memory-mapped load (LTX-2.5: ~75 s instead of ~4 min), shows
+    real progress, and lets Cancel stop the load (progress raises Cancelled). Files already in memory read in seconds."""
+    total = sum(f.stat().st_size for f in files) or 1
+    done, shown, buf = 0, 0, bytearray(64 << 20)
+    for f in files:
+        with open(f, "rb", buffering=0) as fh:
+            while n := fh.readinto(buf):
+                done += n
+                if done - shown >= 1 << 30 or done == total:  # one update per GB
+                    shown = done
+                    progress(0, f"{label} · {done / 1e9:.0f} of {total / 1e9:.0f} GB")
 
 
 def on_own_thread(name: str, fn, *args):
@@ -72,10 +88,10 @@ def loaded() -> list[dict]:
     out = []
     for name in _loaded:
         mem = None
-        if name == "mlx_image" and "mlx.core" in sys.modules:
+        if name in ("mlx_image", "mlx_upscale") and "mlx.core" in sys.modules:
             mem = sys.modules["mlx.core"].get_active_memory()
-        elif name == "ltx_video" and "torch" in sys.modules:
-            mem = sys.modules["torch"].mps.current_allocated_memory()
+        else:  # torch's MPS counters wait for the engine's GPU work: never call them from the Monitor's thread
+            mem = MEMORY.get(name)
         out.append({"name": name, "memory": mem})
     return out
 

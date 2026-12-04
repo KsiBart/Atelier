@@ -17,7 +17,8 @@ from mflux.models.common.config import ModelConfig
 from mflux.models.qwen21.variants.txt2img.qwen_image_21 import QwenImage21
 
 from .. import config
-from . import PREVIEWS, output_path
+from . import PREVIEWS, output_path, read_ahead
+from ..models import BY_ID
 from .memory import cap_mlx
 
 CONFIGS = {
@@ -71,13 +72,16 @@ class Engine:
     def __init__(self):
         self._models: dict[tuple, QwenImage21] = {}
 
-    def _model(self, model_id: str) -> QwenImage21:
+    def _model(self, model_id: str, progress) -> QwenImage21:
         precision = config.settings()["image_precision"]
         key = (model_id, precision)
         cap_mlx()  # before loading and before every job: never take the memory macOS needs (engines/memory.py)
         if key not in self._models:
             self._models.clear()  # a precision change replaces the loaded copy instead of keeping two
             quantize = None if precision == "bf16" else int(precision)
+            snapshot = _snapshot(BY_ID[model_id].repo)
+            if snapshot:
+                read_ahead(sorted(snapshot.rglob("*.safetensors")), progress)
             self._models[key] = QwenImage21(quantize=quantize, model_config=CONFIGS[model_id]())
         return self._models[key]
 
@@ -85,7 +89,7 @@ class Engine:
         p = job.params
         d = model.defaults
         progress(0, "Loading model")
-        qwen = self._model(model.id)
+        qwen = self._model(model.id, progress)
         count = max(1, min(8, int(p.get("count", 1))))
         seed = int(p.get("seed") if p.get("seed") not in (None, "", -1) else random.randrange(2**31))
         image = str(config.UPLOADS / p["image"]) if p.get("image") else None
@@ -122,3 +126,14 @@ class Engine:
 def _snap(px) -> int:
     """Qwen-Image 2.1 works on 16 px tiles; round to the nearest multiple of 16 within 256..2048."""
     return max(256, min(2048, round(int(px) / 16) * 16))
+
+
+def _snapshot(repo: str) -> Path | None:
+    """The installed snapshot folder of a Hugging Face repo, or None (then mflux finds the files itself)."""
+    from huggingface_hub import try_to_load_from_cache
+
+    for probe in ("model_index.json", "config.json"):
+        hit = try_to_load_from_cache(repo, probe)
+        if isinstance(hit, str):
+            return Path(hit).parent
+    return None

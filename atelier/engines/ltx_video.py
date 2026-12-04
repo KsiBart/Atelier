@@ -25,8 +25,11 @@ from diffusers.utils import encode_video, load_image
 from huggingface_hub import try_to_load_from_cache
 
 from .. import config
-from . import output_path
+from . import MEMORY, output_path, read_ahead
 from .memory import cap_torch
+
+# The snapshot folders the pipeline and the upsampler load (others in the repo, like diffusion_decoder, are unused).
+PARTS = ("transformer", "text_encoder", "connectors", "vae", "audio_vae", "vocoder", "duration_head", "latent_upsampler")
 
 UNGUIDED = dict(guidance_scale=1.0, audio_guidance_scale=1.0, stg_scale=0.0, audio_stg_scale=0.0,
                 modality_scale=1.0, audio_modality_scale=1.0)
@@ -37,7 +40,7 @@ class Engine:
         self._t2v = self._i2v = self._upsample = None
         self._offload = None
 
-    def _pipes(self, repo: str):
+    def _pipes(self, repo: str, progress):
         offload = config.settings()["video_cpu_offload"]
         if self._t2v is None or offload != self._offload:
             self.unload()
@@ -49,6 +52,8 @@ class Engine:
             if not isinstance(index, str):
                 raise RuntimeError(f"{repo} is not installed. Install it from the Models screen.")
             snapshot = Path(index).parent
+            read_ahead([f for part in PARTS for f in sorted((snapshot / part).glob("*.safetensors"))], progress)
+            progress(0, "Loading model · preparing the GPU")
             # `dtype`, not `torch_dtype`: diffusers 0.43 ignores the old name here and loads float32 (2x memory).
             pipe = LTX2Pipeline.from_pretrained(str(snapshot), dtype=torch.bfloat16, prompt_enhancer=None)
             # Metal has no float64; LTX computes its RoPE frequencies in float64 by default. float32 is plenty there.
@@ -75,7 +80,8 @@ class Engine:
     def run(self, job, model, progress):
         p, d = job.params, model.defaults
         progress(0, "Loading model")
-        t2v, i2v, upsample = self._pipes(model.repo)
+        t2v, i2v, upsample = self._pipes(model.repo, progress)
+        MEMORY["ltx_video"] = torch.mps.current_allocated_memory()
         fast = bool(p.get("fast"))
         seed = int(p.get("seed") if p.get("seed") not in (None, "", -1) else random.randrange(2**31))
         fps = float(p.get("fps", d["fps"]))
@@ -118,6 +124,7 @@ class Engine:
             raise RuntimeError("Not enough memory for this video. Try fewer seconds, a smaller shape, or Fast mode.") from None
         finally:
             torch.mps.empty_cache()  # give the activations back so the next job (or another app) gets the memory
+            MEMORY["ltx_video"] = torch.mps.current_allocated_memory()
         progress(0.97, "Encoding video")
         out = output_path(job, "mp4")
         encode_video(video[0], fps=fps, output_path=str(out), audio=audio[0].float().cpu(),
@@ -127,6 +134,7 @@ class Engine:
 
     def unload(self):
         self._t2v = self._i2v = self._upsample = None
+        MEMORY.pop("ltx_video", None)
         import gc
 
         gc.collect()
