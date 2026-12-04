@@ -50,10 +50,11 @@ def announce(port: int) -> None:
         return
     # url: the phone can connect at once, without resolving the service first (that can stall behind permission prompts)
     txt = [f"name={config.DISPLAY_NAME}", f"key={'yes' if config.settings()['access_key'] else 'no'}", f"url={local_url(port)}"]
-    _announcer = subprocess.Popen(
-        ["dns-sd", "-R", f"{config.DISPLAY_NAME} on {socket.gethostname().split('.')[0]}", SERVICE, "local", str(port), *txt],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
+    args = ["-R", f"{config.DISPLAY_NAME} on {socket.gethostname().split('.')[0]}", SERVICE, "local", str(port), *txt]
+    # a small shell runs dns-sd and ends it when this app is gone, even after a crash or kill -9: phones would
+    # otherwise keep listing a Mac that no longer answers
+    watch = f'dns-sd "$@" & d=$!; trap "kill $d" TERM; while kill -0 {os.getpid()} && kill -0 $d; do sleep 2; done 2>/dev/null; kill $d 2>/dev/null'
+    _announcer = subprocess.Popen(["/bin/sh", "-c", watch, "dns-sd-watch", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     _PID_FILE.write_text(str(_announcer.pid))
 
 
@@ -65,7 +66,7 @@ def stop() -> None:
         _announcer = None
     try:
         pid = int(_PID_FILE.read_text())
-        if b"dns-sd" in subprocess.run(["ps", "-o", "comm=", "-p", str(pid)], capture_output=True).stdout:
+        if b"dns-sd" in subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True).stdout:
             os.kill(pid, signal.SIGTERM)
     except (OSError, ValueError):
         pass
