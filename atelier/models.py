@@ -23,7 +23,7 @@ from . import config
 class Model:
     id: str
     name: str
-    kind: str  # "image" | "video" | "faceswap" | "upscale"
+    kind: str  # "image" | "video" | "faceswap" | "upscale" | "remove_background"
     engine: str  # key in engines.ENGINES
     description: str
     repo: str | None = None  # Hugging Face repo; None for engines that install themselves (FaceFusion)
@@ -83,6 +83,18 @@ CATALOG: list[Model] = [
         peak_gb=37,
         ignore=("*fp8*", "*3b*", "*sharp*", "README.md", ".gitattributes"),
         license_url="https://huggingface.co/ByteDance-Seed/SeedVR2-7B",
+    ),
+    Model(
+        id="birefnet",
+        name="BiRefNet",
+        kind="remove_background",
+        engine="birefnet",
+        description="Removes the background of your results: a transparent PNG at full size, hair included.",
+        repo="ZhengPeng7/BiRefNet",
+        size_gb=0.44,
+        peak_gb=10,  # 9.4 GB process footprint at peak, fp32 at 1024² (M5 Ultra)
+        ignore=("*.py", "requirements.txt", "README.md", ".gitattributes", ".gitignore"),  # weights only: its code is vendored (engines/birefnet_arch.py)
+        license_url="https://huggingface.co/ZhengPeng7/BiRefNet",
     ),
     Model(
         id="facefusion",

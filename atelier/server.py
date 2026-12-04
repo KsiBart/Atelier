@@ -7,7 +7,9 @@ REST
   POST   /api/jobs                   {kind, model, params} -> job. An image job with params.edit_image (an upload)
                                      edits that photo: the prompt is the instruction, the rest of the photo is kept.
                                      params.shape "original" (image or video job with params.image): width/height
-                                     follow the start image's aspect ratio at the model's default pixel count
+                                     follow the start image's aspect ratio at the model's default pixel count.
+                                     Upscale: kind "upscale", params image + scale (2 or 4). Remove background:
+                                     kind "remove_background", model "birefnet", params image -> a transparent PNG
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
   POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
@@ -191,6 +193,8 @@ def _create_job(body: dict) -> dict:
         raise HTTPException(400, "prompt is required")
     if body.get("kind") == "upscale" and (not params.get("image") or params.get("scale", 2) not in (2, 4)):
         raise HTTPException(400, "upscale needs an image and scale 2 or 4")
+    if body.get("kind") == "remove_background" and not params.get("image"):
+        raise HTTPException(400, "remove_background needs an image")
     model = _model(body.get("model", ""))
     if not models.is_installed(model):
         raise HTTPException(409, f"{model.name} is not installed yet")

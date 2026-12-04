@@ -78,7 +78,7 @@ function applyTheme() {
   else document.documentElement.dataset.theme = theme;
 }
 
-export const screenOf = (kind) => (kind === "upscale" ? "image" : kind); // an upscale lives with its image
+export const screenOf = (kind) => (kind === "upscale" || kind === "remove_background" ? "image" : kind); // these live with their image
 export const jobsOf = (kind) =>
   [...state.jobs.values()].filter((j) => !kind || screenOf(j.kind) === kind).sort((a, b) => b.created - a.created);
 export const activeJob = () => [...state.jobs.values()].find((j) => j.state === "running");

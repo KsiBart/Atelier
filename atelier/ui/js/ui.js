@@ -159,7 +159,7 @@ export function lightbox(job, { onReuse, index = 0 } = {}) {
   document.addEventListener("keydown", esc2);
   const close0 = close;
   close = () => { document.removeEventListener("keydown", esc2); close0(); };
-  const box = h("div", { class: "lightbox", onclick: (e) => { if (e.target === box) close(); } },
+  const box = h("div", { class: `lightbox${job.kind === "remove_background" ? " cutout" : ""}`, onclick: (e) => { if (e.target === box) close(); } },
     many && h("button", { class: "nav-arrow prev", onclick: () => go(-1) }, "‹"),
     many && h("button", { class: "nav-arrow next", onclick: () => go(1) }, "›"),
     many && h("div", { class: "counter" }, `${index + 1} / ${job.outputs.length}`),

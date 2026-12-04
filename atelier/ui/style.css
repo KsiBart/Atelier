@@ -133,6 +133,7 @@ a.btn { text-decoration: none; color: inherit; }
 .canvas { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
 .stage { flex: 1; display: grid; place-items: center; padding: 28px; min-height: 0; position: relative; container-type: size; }
 .stage .result { max-width: 100cqw; max-height: 100cqh; /* % max-height does not resolve in this grid; container units do */ border-radius: 12px; box-shadow: 0 30px 80px -30px #000; background: var(--panel); }
+.stage .result.cutout, .cutout img { background: repeating-conic-gradient(var(--panel-2) 0 25%, var(--border) 0 50%) 0 0 / 16px 16px; } /* transparency shows as a checkerboard */
 .stage .empty { text-align: center; color: var(--muted); max-width: 380px; }
 .stage .empty img { width: 84px; opacity: .9; margin-bottom: 14px; }
 .stage .empty h2 { color: var(--text); margin: 0 0 6px; font-size: 18px; }

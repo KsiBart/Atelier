@@ -34,15 +34,26 @@ export function useButtons(job, index = 0, onGo) {
     e.stopPropagation();
     try {
       const { name } = await api.useResult(job.id, index);
-      await api.submit("upscale", "seedvr2-7b", { image: name, scale, prompt: job.params.prompt || "", source: job.id });
+      await api.submit("upscale", "seedvr2-7b", { image: name, scale, prompt: job.params.prompt || "" });
       toast(`Upscaling ×${scale}…`);
     } catch (err) {
       toast(/not installed/.test(err.message) ? "Install SeedVR2 7B in Models to upscale" : err.message, true);
     }
   };
+  const removeBg = async (e) => {  // like upscale: a new transparent PNG joins the Image strip
+    e.stopPropagation();
+    try {
+      const { name } = await api.useResult(job.id, index);
+      await api.submit("remove_background", "birefnet", { image: name, prompt: job.params.prompt || "" });
+      toast("Removing the background…");
+    } catch (err) {
+      toast(/not installed/.test(err.message) ? "Install BiRefNet in Models to remove backgrounds" : err.message, true);
+    }
+  };
   return h("div", { class: "use-row" }, ...[
     !isVideo && h("button", { class: "use", title: "Upscale to twice the size, adding detail", onclick: upscale(2) }, "Upscale ×2"),
     !isVideo && h("button", { class: "use", title: "Upscale to four times the size (long side at most 4096 px)", onclick: upscale(4) }, "×4"),
+    !isVideo && h("button", { class: "use", title: "Keep the subject, make the background transparent (a new PNG)", onclick: removeBg }, "Remove background"),
     !isVideo && h("button", { class: "use", title: "Start a video from this image", onclick: go("video") }, "Animate in Video"),
     !isVideo && h("button", { class: "use", title: "Use as the start image, with the prompt to extend", onclick: go("image") }, "Refine in Image"),
     h("button", { class: "use", title: "Use as the face swap target", onclick: go("faceswap") }, "Face Swap target"),
@@ -131,6 +142,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
     } else if (sel?.outputs?.length) {
       const m = media(sel.outputs[at], { controls: true, autoplay: true });
       m.classList.add("result");
+      if (sel.kind === "remove_background") m.classList.add("cutout");
       m.ondblclick = () => lightbox(sel, { onReuse, index: at });
       stage.append(m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }), useButtons(sel, at));
     } else {
@@ -155,10 +167,11 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
             hasLive(j) && h("img", { src: previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
             h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)))] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
-        return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}`, title: j.params.prompt || "",
+        return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "",
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           media(j.outputs[0]),
           j.params.edit_image && h("span", { class: "badge" }, "Edited"),
+          j.kind === "remove_background" && h("span", { class: "badge" }, "Background removed"),
           j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
           busy && h("span", { class: "live" }, pct(j.progress)))];
       }),
