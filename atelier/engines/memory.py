@@ -53,6 +53,16 @@ def cap_torch() -> int | None:
         return None
 
 
+def empty_torch_cache() -> None:
+    """torch.mps.empty_cache(), without freezing the app: empty_cache waits for every queued GPU command while it holds
+    the GIL, so the server and the window's websocket stopped for as long as the GPU had work queued (5.4 s measured,
+    2026-12-05). synchronize() waits without the GIL; empty_cache then only frees."""
+    import torch
+
+    torch.mps.synchronize()
+    torch.mps.empty_cache()
+
+
 def release_mlx() -> None:
     """Give memory of dropped MLX models back to macOS: MLX keeps freed buffers in its own cache otherwise, so an
     "unloaded" model still held its tens of GB."""

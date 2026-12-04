@@ -26,7 +26,7 @@ from huggingface_hub import try_to_load_from_cache
 
 from .. import config
 from . import GRID, MEMORY, output_path, read_ahead
-from .memory import cap_torch
+from .memory import cap_torch, empty_torch_cache
 
 # The snapshot folders the pipeline and the upsampler load (others in the repo, like diffusion_decoder, are unused).
 PARTS = ("transformer", "text_encoder", "connectors", "vae", "audio_vae", "vocoder", "duration_head", "latent_upsampler")
@@ -123,7 +123,7 @@ class Engine:
                 raise
             raise RuntimeError("Not enough memory for this video. Try fewer seconds, a smaller shape, or Fast mode.") from None
         finally:
-            torch.mps.empty_cache()  # give the activations back so the next job (or another app) gets the memory
+            empty_torch_cache()  # give the activations back so the next job (or another app) gets the memory
             MEMORY["ltx_video"] = torch.mps.current_allocated_memory()
         progress(0.97, "Encoding video")
         out = output_path(job, "mp4")
@@ -138,7 +138,7 @@ class Engine:
         import gc
 
         gc.collect()
-        torch.mps.empty_cache()
+        empty_torch_cache()
 
 
 def _snap(px) -> int:
