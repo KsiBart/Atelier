@@ -1,8 +1,8 @@
 // Small DOM helpers shared by all views. No framework: `h(tag, props, ...children)` builds elements.
 
 import { api, likeness, state, teamOf } from "./store.js";
-import { modelName } from "./kit.js";
-import { useButtons } from "./views/studio.js";
+import { button, modelName, trashResult } from "./kit.js";
+import { lightboxActions, nth, plainPrompt } from "./views/studio.js";
 
 export function h(tag, props = {}, ...children) {
   const el = document.createElement(tag);
@@ -146,42 +146,72 @@ export function slider(label, obj, key, { min, max, step = 1, fmt = (v) => v }) 
   return h("div", { class: "field" }, h("label", {}, label, out), input);
 }
 
+// A result full size with its details in plain words (board 1-lightbox-details): ✕ Close (esc), "2 of 9 · ← →", the
+// prompt with Copy, Reuse settings as the main button, Download and Show in Finder, the details, the toolbar's two
+// groups of actions, Move to Trash last (with Undo).
 export function lightbox(job, { onReuse, index = 0 } = {}) {
-  let close = () => (box.remove(), document.removeEventListener("keydown", esc));
-  const esc = (e) => e.key === "Escape" && close();
-  document.addEventListener("keydown", esc);
-  const p = job.params;
+  const back = document.activeElement;
+  const p = job.params, many = job.outputs.length > 1, path = job.outputs[index] || "";
+  const keys = (e) => {
+    if (e.target.closest?.("input, textarea, .menu, .extend-pop")) return;
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (many && e.key === "ArrowLeft") go(-1);
+    else if (many && e.key === "ArrowRight") go(1);
+    else if (e.key === "Backspace" && e.metaKey) { e.preventDefault(); trash(); }
+    else if (e.key === "Tab") { // focus stays inside
+      const f = [...box.querySelectorAll("button:not(:disabled), a[href], [tabindex='0']")].filter((x) => x.offsetParent);
+      if (e.shiftKey ? document.activeElement === f[0] : document.activeElement === f.at(-1)) { e.preventDefault(); (e.shiftKey ? f.at(-1) : f[0]).focus(); }
+      return;
+    } else return;
+    e.stopPropagation();
+  };
+  const close = (refocus = true) => { document.removeEventListener("keydown", keys, true); box.remove(); if (refocus) back?.focus?.(); };
+  const go = (d) => { close(false); lightbox(job, { onReuse, index: (index + d + job.outputs.length) % job.outputs.length }); };
+  const trash = async () => { if (await trashResult(job, index)) close(); };
+  document.addEventListener("keydown", keys, true);
+  const team = teamOf(p), ids = (p.identity || []).some((x) => x != null);
+  const made = new Date((job.finished || job.created) * 1000);
+  const when = made.toDateString() === new Date().toDateString() ? `today ${made.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+    : made.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const seed = typeof p.seed === "number" ? (p.extend ? p.seed : p.seed + nth(path)) : null;
   const rows = [
-    ["Avatars", teamOf(p).map((id) => state.avatars.find((x) => x.id === id)?.name || "deleted").join(", ")],
-    ["Likeness", (p.identity || []).some((x) => x != null) && (p.identity || []).map((_, i) => Object.entries(likeness(p, i))
-      .map(([id, x]) => `${teamOf(p).length > 1 ? `${state.avatars.find((a) => a.id === id)?.name || "?"} ` : ""}${x == null ? "no face" : x.toFixed(2)}`).join(" · ")).join(", ")],
+    ["Model", modelName(job.model)],
+    ["Size", p.width && `${p.width} × ${p.height}`],
+    ["Seed", seed],
+    ["Steps", job.kind === "image" && p.steps],
+    ["Style", p.style],
+    ["Avatars", team.length && team.map((id) => state.avatars.find((x) => x.id === id)?.name || "deleted").join(", ")],
+    ["Likeness", ids && Object.entries(likeness(p, index)).map(([id, x]) => `${team.length > 1 ? `${state.avatars.find((a) => a.id === id)?.name || "?"} ` : ""}${x == null ? "no face" : x.toFixed(2)}`).join(" · ")],
     ["Face lock", p.face_lock_note],
     ["Extend", p.extend_note],
-    ["Model", modelName(job.model)], ["Seed", p.seed], ["Size", p.width && `${p.width}×${p.height}`],
-    ["Steps", p.steps], ["Time", duration(job)], ["Created", new Date(job.created * 1000).toLocaleString()],
-  ].filter(([, v]) => v != null && v !== "");
-  const go = (d) => { close(); lightbox(job, { onReuse, index: (index + d + job.outputs.length) % job.outputs.length }); };
-  const many = job.outputs.length > 1;
-  const esc2 = (e) => { if (many && e.key === "ArrowLeft") go(-1); if (many && e.key === "ArrowRight") go(1); };
-  document.addEventListener("keydown", esc2);
-  const close0 = close;
-  close = () => { document.removeEventListener("keydown", esc2); close0(); };
-  const box = h("div", { class: `lightbox${job.kind === "remove_background" ? " cutout" : ""}`, onclick: (e) => { if (e.target === box) close(); } },
-    many && h("button", { class: "nav-arrow prev", onclick: () => go(-1) }, "‹"),
-    many && h("button", { class: "nav-arrow next", onclick: () => go(1) }, "›"),
-    many && h("div", { class: "counter" }, `${index + 1} / ${job.outputs.length}`),
+    ["Made in", [duration(job), when].filter(Boolean).join(" · ")],
+  ].filter(([, v]) => v != null && v !== "" && v !== false && v !== 0);
+  const { change, make } = lightboxActions(job, index, () => close(false));
+  const prompt = plainPrompt(p);
+  const box = h("div", { class: `lightbox${job.kind === "remove_background" ? " cutout" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": "Result",
+    onclick: (e) => { if (e.target === box) close(); } },
     h("div", { class: "media", onclick: (e) => { if (e.target.classList.contains("media")) close(); } },
-      job.outputs[index] ? media(job.outputs[index], { controls: true, autoplay: true }) : h("p", {}, job.error || "No output")),
+      path ? media(path, { controls: true, autoplay: true }) : h("p", {}, job.error || "No output"),
+      button("secondary", "Close", { icon: "close", kbd: "esc", cls: "lb-close", title: "Close (esc)", onClick: () => close() }),
+      many && h("div", { class: "counter" }, `${index + 1} of ${job.outputs.length} · ← →`),
+      many && h("button", { class: "nav-arrow prev", title: "Previous (←)", "aria-label": "Previous", onclick: () => go(-1) }, "‹"),
+      many && h("button", { class: "nav-arrow next", title: "Next (→)", "aria-label": "Next", onclick: () => go(1) }, "›")),
     h("aside", {},
-      p.prompt && h("div", { class: "prompt" }, p.prompt),
-      h("dl", {}, rows.map(([k, v]) => [h("dt", {}, k), h("dd", {}, String(v))])),
-      h("div", { class: "grid2" },
-        downloadButton(job, { label: "Download", cls: "btn", index }),
-        h("button", { class: "btn", onclick: () => api.reveal(job.id) }, "Show in Finder"),
-        useButtons(job, index, () => close()),
-        onReuse && h("button", { class: "btn", onclick: () => { close(); onReuse(job); } }, "Reuse settings")),
-      deleteButton(job, { index, label: "Delete", cls: "btn danger", onDone: close })),
-    h("button", { class: "btn close", onclick: close }, "Close  ⎋"),
+      prompt && h("section", {},
+        h("div", { class: "lb-head" }, h("span", { class: "lb-label" }, "Prompt"),
+          button("quiet", "Copy", { icon: "copy", compact: true, cls: "lb-copy", title: "Copy the prompt",
+            onClick: () => navigator.clipboard.writeText(prompt).then(() => toast("Prompt copied"), (e) => toast(e.message, true)) })),
+        h("p", { class: "lb-prompt" }, prompt)),
+      h("div", { class: "lb-main" },
+        onReuse && button("primary", "Reuse settings", { icon: "reuse", cls: "grow", title: "Put this result's prompt and settings back on the left", onClick: () => { close(false); onReuse(job); } }),
+        downloadButton(job, { index, cls: "bt bt-secondary bt-icon" }),
+        button("secondary", "", { icon: "finder", title: "Show in Finder", onClick: () => api.reveal(job.id).catch((e) => toast(e.message, true)) })),
+      h("dl", { class: "lb-details" }, rows.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, String(v))))),
+      change.length > 0 && h("section", {}, h("h3", { class: "lb-label" }, "Change this picture"), h("div", { class: "lb-grid" }, change)),
+      make.length > 0 && h("section", {}, h("h3", { class: "lb-label" }, "Make something new"), h("div", { class: "lb-grid" }, make)),
+      h("span", { class: "grow" }),
+      path && button("danger", "Move to Trash", { icon: "trash", cls: "lb-trash", kbd: "⌘⌫", title: "Move this result to the Trash (you can undo)", onClick: trash })),
   );
   document.body.append(box);
+  box.querySelector(".lb-close").focus();
 }

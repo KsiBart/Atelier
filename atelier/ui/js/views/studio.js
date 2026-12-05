@@ -56,37 +56,27 @@ const removeBg = (job, index) => async (e) => {  // like upscale: a new transpar
   }
 };
 
-// The row of "use this result" buttons (the lightbox); a video result can only be a face swap target.
-export function useButtons(job, index = 0, onGo) {
-  const video = isVideo(job.outputs[index] || "");
-  return h("div", { class: "use-row" }, ...[
-    !video && h("button", { class: "use", title: "Upscale to twice the size, adding detail", onclick: upscale(job, index, 2) }, "Upscale ×2"),
-    !video && h("button", { class: "use", title: "Upscale to four times the size (long side at most 4096 px)", onclick: upscale(job, index, 4) }, "×4"),
-    !video && h("button", { class: "use", title: "Keep the subject, make the background transparent (a new PNG)", onclick: removeBg(job, index) }, "Remove background"),
-    !video && extendButton(job, index),
-    !video && h("button", { class: "use", title: "Start a video from this image", onclick: handoff("video", job, index, onGo) }, "Animate in Video"),
-    !video && h("button", { class: "use", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", onclick: handoff("edit", job, index, onGo) }, "Edit in Image"),
-    !video && h("button", { class: "use", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", onclick: handoff("image", job, index, onGo) }, "Refine in Image"),
-    state.features?.face_swap !== false && h("button", { class: "use", title: "Use as the face swap target", onclick: handoff("faceswap", job, index, onGo) }, "Use in Face Swap"),
-  ].filter(Boolean));
-}
-
 // The result toolbar's buttons and ⋯ items on each screen (the ux2 boards 1, 2 and 3): the common actions as buttons,
 // the rarer ones in ⋯, Move to Trash last.
-function resultActions(screen, job, index, onReuse) {
-  const video = isVideo(job.outputs[index] || "");
-  const a = {
+// Every action on output `index`, by name; onGo runs before a hand-off to another screen (the lightbox closes).
+function actionsFor(screen, job, index, onReuse, onGo) {
+  return {
     up2: { label: "Upscale ×2", icon: "upscale", title: "Upscale to twice the size, adding detail", run: upscale(job, index, 2) },
     up4: { label: "Upscale ×4", icon: "upscale", title: "Upscale to four times the size (long side at most 4096 px)", run: upscale(job, index, 4) },
     bg: { label: "Remove background", icon: "cutout", title: "Keep the subject, make the background transparent (a new PNG)", run: removeBg(job, index) },
-    animate: { label: "Animate in Video", icon: "animate", title: "Start a video from this image", run: handoff("video", job, index) },
-    edit: { label: "Edit in Image", icon: "edit", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", run: handoff("edit", job, index) },
-    refine: { label: "Refine in Image", icon: "refine", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", run: handoff("image", job, index) },
-    swap: state.features?.face_swap !== false && { label: screen === "faceswap" ? "Use as the next target" : "Use in Face Swap", icon: "swap", title: "Use as the face swap target", run: handoff("faceswap", job, index) },
+    animate: { label: "Animate in Video", icon: "animate", title: "Start a video from this image", run: handoff("video", job, index, onGo) },
+    edit: { label: "Edit in Image", icon: "edit", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", run: handoff("edit", job, index, onGo) },
+    refine: { label: "Refine in Image", icon: "refine", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", run: handoff("image", job, index, onGo) },
+    swap: state.features?.face_swap !== false && { label: screen === "faceswap" ? "Use as the next target" : "Use in Face Swap", icon: "swap", title: "Use as the face swap target", run: handoff("faceswap", job, index, onGo) },
     reuse: onReuse && { label: "Reuse settings", icon: "reuse", title: "Put this result's prompt and settings back on the left", run: () => onReuse(job) },
     finder: { label: "Show in Finder", icon: "finder", run: () => api.reveal(job.id).catch((e) => toast(e.message, true)) },
     copy: job.params.prompt && { label: "Copy prompt", icon: "copy", run: () => navigator.clipboard.writeText(plainPrompt(job.params)).then(() => toast("Prompt copied"), (e) => toast(e.message, true)) },
   };
+}
+
+function resultActions(screen, job, index, onReuse) {
+  const video = isVideo(job.outputs[index] || "");
+  const a = actionsFor(screen, job, index, onReuse);
   if (video) return screen === "faceswap" ? { buttons: [a.swap], more: [a.finder, a.reuse] } : { buttons: [a.reuse, a.swap], more: [a.finder, a.copy] };
   const [extend, pop] = extendButton(job, index);
   if (screen === "faceswap")
@@ -104,8 +94,16 @@ function resultActions(screen, job, index, onReuse) {
     more: [{ ...a.refine, kbd: "⌘R" }, a.swap, "-", a.copy && { ...a.copy, kbd: "⇧⌘C" }, { ...a.finder, kbd: "⌥⌘R" }, a.reuse && { ...a.reuse, kbd: "⌘↑" }],
     caption: [plainPrompt(p), modelName(job.model), p.width && p.height && `${p.width}×${p.height}`, seed != null && `seed ${seed}`, duration(job)].filter(Boolean) };
 }
+// The lightbox's two groups (board 1-lightbox-details): the same words and icons as the result toolbar
+export function lightboxActions(job, index = 0, onGo) {
+  const a = actionsFor("", job, index, null, onGo);
+  const b = (x) => x && button("secondary", x.label, { icon: x.icon, title: x.title, onClick: x.run });
+  if (isVideo(job.outputs[index] || "")) return { change: [], make: [b(a.swap)].filter(Boolean) };
+  const [extend] = extendButton(job, index);
+  return { change: [b(a.up2), b(a.up4), b(a.bg), extend], make: [b({ ...a.edit, label: "Edit…" }), b(a.animate), b({ ...a.refine, label: "Refine" }), b(a.swap)].filter(Boolean) };
+}
 // output n of a run is saved as <job id>-n.png (engines.output_path): its seed is the run's seed + n
-const nth = (path) => Number(/-(\d+)\.\w+$/.exec(path)?.[1] || 0);
+export const nth = (path) => Number(/-(\d+)\.\w+$/.exec(path)?.[1] || 0);
 // "⇧⌘C" for a key press, to run the ⋯ item that shows that shortcut
 const KEYS = { ArrowUp: "↑", ArrowDown: "↓", Backspace: "⌫", Enter: "↩" };
 const combo = (e) => `${e.shiftKey ? "⇧" : ""}${e.altKey ? "⌥" : ""}${e.metaKey ? "⌘" : ""}${KEYS[e.code] || e.code.replace(/^Key|^Digit/, "")}`;
