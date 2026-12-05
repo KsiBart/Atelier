@@ -83,6 +83,7 @@ async def generate_image(
     strength: float | None = None,
     edit_path: str | None = None,
     avatar: str | None = None,
+    avatars: list[str] | None = None,
 ) -> dict:
     """Generate 1-8 images from a text prompt and return their PNG paths.
 
@@ -94,13 +95,14 @@ async def generate_image(
     and the rest of the photo (person, pose, background) is kept. width/height then follow the photo.
     avatar: an avatar id or name (see list_avatars): the image shows that same person, the prompt is the scene ("on a
     beach at sunset, white linen shirt"). The result also has "identity": each image's face match (0-1, >0.5 = same person).
+    avatars: 2-3 avatar ids or names in one picture; name them in the prompt ("Mira and Tomas play chess in a cafe").
+    "identity" is then {avatar id: match} per image. With edit_path the avatars are put into that photo.
     """
     params = {"prompt": prompt, "width": width or 1024, "height": height or 1024, "count": count,
               "negative_prompt": negative_prompt, "seed": seed}
     if steps:
         params["steps"] = steps
-    if avatar:
-        params["avatar"] = await _avatar_id(avatar)
+    params |= await _team(avatar, avatars)
     if edit_path:
         params["edit_image"] = await _upload(edit_path)
     elif image_path:
@@ -122,6 +124,7 @@ async def generate_video(
     seed: int | None = None,
     image_path: str | None = None,
     avatar: str | None = None,
+    avatars: list[str] | None = None,
 ) -> dict:
     """Generate a 2-10 s video with sound (MP4) from a prompt, optionally starting from a local image.
 
@@ -129,18 +132,22 @@ async def generate_video(
     width/height the video keeps the start image's shape (a 3:4 photo stays portrait) at about the same pixel count.
     fast=True: one pass, quicker, lower quality.
     avatar: an avatar id or name (see list_avatars): the video shows that same person. Without image_path a start frame
-    of the avatar in the scene is drawn first (about a minute more).
+    of the avatar in the scene is drawn first (about a minute more). avatars: 2-3 of them, named in the prompt.
     """
     fps = 24
     params = {"prompt": prompt, "width": width or 1280, "height": height or 704, "fps": fps, "frames": max(2, min(10, seconds)) * fps + 1,
               "fast": fast, "negative_prompt": negative_prompt, "seed": seed}
-    if avatar:
-        params["avatar"] = await _avatar_id(avatar)
+    params |= await _team(avatar, avatars)
     if image_path:
         params["image"] = await _upload(image_path)
         if width is None and height is None:
             params["shape"] = "original"
     return await _run("video", "ltx-2.5", params, ctx)
+
+
+async def _team(avatar: str | None, avatars: list[str] | None) -> dict:
+    names = list(avatars or []) + ([avatar] if avatar else [])
+    return {"avatars": [await _avatar_id(n) for n in names]} if names else {}
 
 
 async def _avatar_id(avatar: str) -> str:
@@ -159,23 +166,47 @@ async def list_avatars() -> list[dict]:
 
 
 @mcp.tool()
-async def create_avatar(name: str, ctx: Context, description: str = "", photo_paths: list[str] | None = None) -> dict:
-    """Create an avatar: a fictional person to reuse in images and videos.
+async def create_avatar(name: str, ctx: Context, description: str = "", photo_paths: list[str] | None = None,
+                        person: int | None = None) -> dict:
+    """Create an avatar: a fictional person to reuse in images and videos. An avatar is always one person.
 
     description: what the person looks like (age, face, hair, eyes, marks); the app draws a front portrait, a side view
-    and a full body (about a minute or two). Or photo_paths: 1-4 local photos of a fictional or consenting person, used as
-    they are. Returns the avatar with its reference picture paths.
+    and a full body (about a minute or two); it is ready at once.
+    photo_paths: 1-4 local photos of a fictional or consenting person (others may be in them too). The app finds the
+    people; with more than one it returns {"people": [{index, face_file, photos}]} and draws nothing: show the faces to
+    the user, then call again with person=<index>. The chosen person is cut out and drawn as a portrait, side view and
+    full body; that returns a draft with its pictures and their likeness to the photos. Show them to the user and call
+    accept_avatar(id) only when they agree; otherwise create it again (a new try) or pick another person.
     """
-    body = {"name": name, "description": description}
-    if photo_paths:
-        body["photos"] = [await _upload(p) for p in photo_paths]
-    made = await asyncio.to_thread(_call, "POST", "/api/avatars", body)
-    if made.get("job"):
-        await _run_existing(made["job"], ctx)
+    if not photo_paths:
+        made = await asyncio.to_thread(_call, "POST", "/api/avatars", {"name": name, "description": description})
+    else:
+        photos = [await _upload(p) for p in photo_paths]
+        found = await asyncio.to_thread(_call, "POST", "/api/avatars/detect", {"photos": photos})
+        people = found["people"]
+        if person is None and len(people) > 1:
+            return {"people": [{"index": i, "face_file": p["file"], "photos": p["photos"]} for i, p in enumerate(people)],
+                    "next": "Ask the user which one is the avatar, then call create_avatar again with person=<index>."}
+        pick = people[person or 0] if (person or 0) < len(people) else None
+        if pick is None:
+            raise ValueError(f"person: 0 to {len(people) - 1}")
+        made = await asyncio.to_thread(_call, "POST", "/api/avatars", {"name": name, "detection": found["detection"], "person": pick["id"]})
+    await _run_existing(made["job"], ctx)
     a = await asyncio.to_thread(_call, "GET", f"/api/avatars/{made['avatar']['id']}")
-    if a["state"] != "ready":
+    if a["state"] not in ("ready", "draft"):
         raise RuntimeError(a.get("error") or f"avatar {a['state']}")
-    return {"id": a["id"], "name": a["name"], "references": a["files"]}
+    out = {"id": a["id"], "name": a["name"], "state": a["state"], "references": a["files"]}
+    if a["state"] == "draft":
+        out |= {"likeness": a.get("likeness"), "note": a.get("error"),
+                "next": "Show the references to the user; call accept_avatar(id) if they are the person, else try again."}
+    return out
+
+
+@mcp.tool()
+async def accept_avatar(avatar_id: str) -> dict:
+    """Accept an avatar drawn from photos (create_avatar returned it as a draft) once the user agrees it is the person."""
+    a = await asyncio.to_thread(_call, "POST", f"/api/avatars/{avatar_id}/accept")
+    return {"id": a["id"], "name": a["name"], "state": a["state"]}
 
 
 @mcp.tool()

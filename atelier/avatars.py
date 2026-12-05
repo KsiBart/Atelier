@@ -480,7 +480,8 @@ def detect(photos: list[Path]) -> dict:
     for old in [k for k, v in _DETECTED.items() if now - v["at"] > 3600]:
         del _DETECTED[old]
     _DETECTED[token] = {"at": now, "photos": list(photos), "people": people}
-    return {"detection": token, "people": [{"id": p["id"], "face": p["face"], "photos": len(p["faces"])} for p in people]}
+    return {"detection": token, "people": [{"id": p["id"], "face": p["face"], "file": str(config.UPLOADS / p["face"]), "photos": len(p["faces"])}
+                                           for p in people]}
 
 
 def from_person(name: str, detection: str, person: str) -> dict:
