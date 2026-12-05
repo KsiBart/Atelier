@@ -2,8 +2,8 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, errorCard, faceLockNote, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
-import { newAvatar } from "./avatars.js";
+import { button, errorCard, faceLockNote, switchRow, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
+import { newAvatar, showAvatar } from "./avatars.js";
 import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { extendButton } from "./extend.js";
@@ -404,19 +404,39 @@ function showInMonitor(id) {
 // installed, each one's face is locked on afterwards (the switch under them).
 const PICK_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 const INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></svg>';
+// A4: avatars still drawing or waiting for a check show dimmed with one word ("Drawing", "Check"); a click explains
+// instead of picking (tip), and they become pickable in place when ready
+let tipFor = null;
 export function avatarPicker(form, rebuild) {
   const ready = state.avatars.filter((a) => a.state === "ready");
+  const waiting = state.avatars.filter((a) => a.state === "creating" || a.state === "draft");
   form.avatars = (form.avatars || []).filter((id) => ready.some((a) => a.id === id));
+  if (!waiting.some((a) => a.id === tipFor)) tipFor = null;
   const n = form.avatars.length, full = n >= MAX_TEAM;
   const again = (id) => { rebuild(); document.querySelector(`.av-pick[data-id="${id}"]`)?.focus(); }; // keyboard stays on the face
   const face = (a) => {
     const on = form.avatars.includes(a.id);
     return h("button", { type: "button", class: `av-pick${on ? " on" : ""}`, "aria-pressed": String(on), "data-id": a.id, disabled: !on && full,
       title: !on && full ? `${MAX_TEAM} at most` : a.description || a.name,
-      onclick: () => { form.avatars = on ? form.avatars.filter((x) => x !== a.id) : [...form.avatars, a.id]; again(a.id); } },
+      onclick: () => { tipFor = null; form.avatars = on ? form.avatars.filter((x) => x !== a.id) : [...form.avatars, a.id]; again(a.id); } },
     h("span", { class: "av-pick-f" }, h("img", { src: a.face_url || a.urls[0], alt: "" }), on && h("span", { class: "av-check", html: PICK_CHECK })),
     h("span", { class: "av-pick-n" }, a.name));
   };
+  const notYet = (a) => {
+    const drawing = a.state === "creating", src = a.face_url || a.urls[0];
+    return h("button", { type: "button", class: `av-pick wait${drawing ? " drawing" : " check"}${tipFor === a.id ? " tip-on" : ""}`, "data-id": a.id,
+      "aria-expanded": String(tipFor === a.id), "aria-controls": "av-pick-tip", "aria-label": `${a.name}, ${drawing ? "still being drawn" : "needs your check"}`,
+      onclick: () => { tipFor = tipFor === a.id ? null : a.id; again(a.id); },
+      onkeydown: (e) => { if (e.key === "Escape" && tipFor === a.id) { e.preventDefault(); e.stopPropagation(); tipFor = null; again(a.id); } } },
+    h("span", { class: "av-pick-f" }, src ? h("img", { src, alt: "" }) : h("span", { class: "av-pick-init" }, a.name[0] || "?"), !drawing && h("span", { class: "av-dot" })),
+    h("span", { class: "av-pick-n" }, a.name), h("span", { class: "av-pick-s" }, drawing ? "Drawing" : "Check"));
+  };
+  const tipA = waiting.find((a) => a.id === tipFor);
+  const tip = tipA && h("div", { class: "av-pick-tip", id: "av-pick-tip", role: "note" },
+    h("b", {}, tipA.state === "creating" ? `${tipA.name} is still being drawn.` : `${tipA.name} needs your check first.`), " ",
+    tipA.state === "creating" ? `They show up here, ready to pick, when the pictures are ${tipA.source === "photos" ? "cut out and you have kept them" : "drawn"}. `
+      : `Open Avatars to keep ${tipA.name}, then they can be picked here. `,
+    h("a", { href: "#avatars", onclick: (e) => { e.preventDefault(); tipFor = null; showAvatar(tipA.id); } }, "Open Avatars ›"));
   const add = h("button", { type: "button", class: "av-pick add", "data-id": "new", title: "Make a new avatar", onclick: () => newAvatar(ready.length ? "describe" : undefined) },
     h("span", { class: "av-pick-f", html: ICONS.plus }), h("span", { class: "av-pick-n" }, "New"));
   const ff = state.models.find((m) => m.id === "facefusion")?.status.state === "installed";
@@ -431,16 +451,18 @@ export function avatarPicker(form, rebuild) {
       h("span", { class: "switch" }, box, h("i")));
     } else lock = h("div", { class: "av-lock" }, h("span", { class: "av-lock-t" }, word), h("a", { href: "#models" }, "Install FaceFusion for the closest likeness"));
   }
-  // one avatar: each picture its own expression (on unless switched off) and, if asked, its own hairstyle
-  const mix = n === 1 && !form.edit_image && h("div", { class: "chips av-vary", role: "group", "aria-label": "Vary in each picture" },
-    [["vary_expression", "Vary expression", "Each picture a different expression and head angle (after the first, even if the prompt names one)", form.vary_expression !== false],
-     ["vary_hair", "Vary hairstyle", "Each picture a different hairstyle, same hair colour", !!form.vary_hair]].map(([k, label, tip, on]) =>
-      h("button", { type: "button", class: `chip${on ? " on" : ""}`, "aria-pressed": String(on), title: tip, onclick: () => { form[k] = !on; rebuild(); } }, label)));
+  // one avatar: each picture its own expression (on unless switched off) and, if asked, its own hairstyle; switches that
+  // say what they do (A4), hidden with two or three people
+  const mix = n === 1 && !form.edit_image && h("div", { class: "av-vary", role: "group", "aria-label": "Vary in each picture" },
+    switchRow({ label: "Vary expression", effect: "Each picture: a different expression and head angle", checked: form.vary_expression !== false, key: "vary_expression",
+      onChange: (on) => (form.vary_expression = on) }),
+    switchRow({ label: "Vary hairstyle", effect: "Each picture: a different hairstyle, same hair colour", checked: !!form.vary_hair, key: "vary_hair",
+      onChange: (on) => (form.vary_hair = on) }));
   return h("div", { class: "avatar-pick" },
     h("div", { class: "av-lbl" }, h("span", {}, "People"),
       h("small", {}, n ? `${n} of ${MAX_TEAM} · click again to remove` : ready.length ? `up to ${MAX_TEAM}, 2 work best` : "the same person in every picture")),
-    h("div", { class: "av-picks", role: "group", "aria-label": "People" }, ready.map(face), add),
-    mix, lock);
+    h("div", { class: "av-picks", role: "group", "aria-label": "People" }, ready.map(face), waiting.map(notYet), add),
+    tip, mix, lock);
 }
 
 // The scene with the picked people as name tokens at its start, so the prompt and the people stay in step

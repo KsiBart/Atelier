@@ -36,6 +36,13 @@ export function newAvatar(tab = "describe") {
   location.hash = "avatars";
 }
 
+// The picker's "Open Avatars ›" on a face still drawing or waiting for a check: Avatars with that avatar's sheet open
+let pendingOpen = null;
+export function showAvatar(id) {
+  pendingOpen = id;
+  location.hash = "avatars";
+}
+
 // New avatar: a sheet (Describe | From photos), Cancel, then "Draw <name> ⌘↩"
 function openSheet(tab) {
   if (tab) form.from = tab;
@@ -515,6 +522,7 @@ export function avatarsView() {
   root.open = (tab) => openSheet(tab);
   openHere = root;
   if (pending) { const tab = pending; pending = null; queueMicrotask(() => root.isConnected && openSheet(tab)); }
+  if (pendingOpen) { const id = pendingOpen; pendingOpen = null; queueMicrotask(() => root.isConnected && (state.avatars.find((x) => x.id === id && x.urls.length) ? openAvatar(id) : cards.querySelector(`.av-card[data-id="${id}"] button`)?.focus())); }
   root.cleanup = () => { off(); document.removeEventListener("keydown", keys); document.querySelector("dialog.av-sheet")?.remove(); };
   return root;
 }

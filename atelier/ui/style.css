@@ -1379,10 +1379,10 @@ dialog.av-view[open] { display: grid; grid-template-columns: minmax(0, 480px) mi
 .av-empty .empty-foot a { color: var(--accent); }
 /* A3 · People picker on Image and Video: faces with names, a check on who is in, + New; Lock the face as a switch row */
 .av-picks { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-start; }
-.av-pick { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 62px; padding: 2px 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
+.av-pick { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 60px; padding: 2px 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
 .av-pick-f { position: relative; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; border: 2px solid transparent; }
 .av-pick-f img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; border-radius: 50%; display: block; }
-.av-pick-n { max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-pick-n { max-width: 60px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .av-pick:hover { color: var(--text); }
 .av-pick:hover .av-pick-f { border-color: color-mix(in srgb, var(--text) 25%, transparent); }
 .av-pick.on { color: var(--text); font-weight: 600; }
@@ -1390,6 +1390,24 @@ dialog.av-view[open] { display: grid; grid-template-columns: minmax(0, 480px) mi
 .av-pick .av-check { right: -4px; bottom: -4px; }
 .av-pick:disabled { opacity: .45; cursor: not-allowed; }
 .av-pick.add .av-pick-f { border: 1.5px dashed var(--border); color: var(--muted); }
+/* A4: not ready yet (drawing, waiting for a check): dimmed with one word; a click shows the tip */
+.av-pick.wait .av-pick-f img { opacity: .5; filter: grayscale(.35); }
+.av-pick.wait .av-pick-n { color: var(--muted); }
+.av-pick-s { margin-top: -4px; font-size: 10.5px; font-weight: 650; line-height: 13px; }
+.av-pick.drawing .av-pick-s { color: var(--accent); }
+.av-pick.check .av-pick-s { color: var(--warn); }
+.av-pick.drawing .av-pick-f { border-color: transparent; background: linear-gradient(var(--panel-2), var(--panel-2)) padding-box, conic-gradient(var(--accent) 0 30%, color-mix(in srgb, var(--accent) 22%, transparent) 30% 100%) border-box; animation: av-ring 1.6s linear infinite; }
+.av-pick.drawing .av-pick-f > * { animation: av-ring 1.6s linear infinite reverse; }
+@keyframes av-ring { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .av-pick.drawing .av-pick-f, .av-pick.drawing .av-pick-f > * { animation: none; } }
+.av-pick-init { font-size: 16px; font-weight: 650; color: var(--muted); }
+.av-dot { position: absolute; right: -1px; bottom: -1px; width: 12px; height: 12px; border-radius: 50%; background: var(--warn); border: 2px solid var(--panel); }
+.av-pick.tip-on .av-pick-f { outline: 2px solid var(--focus); outline-offset: 2px; }
+.av-pick-tip { margin-top: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); font-size: 12.5px; line-height: 17px; color: var(--muted); }
+.av-pick-tip b { color: var(--text); font-weight: 620; }
+.av-pick-tip a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
+.av-vary { display: grid; margin-top: 2px; padding: 2px 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; }
+.av-vary .switch-row + .switch-row { border-top: 1px solid var(--border); }
 .av-pick.add:hover .av-pick-f { border-color: var(--accent); color: var(--text); }
 .av-lock { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; padding: 8px 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; cursor: pointer; }
 .av-lock a { color: var(--accent); font-size: 12.5px; }

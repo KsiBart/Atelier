@@ -212,7 +212,10 @@ expression or angle ("smiling at the camera") gets exactly that, with no random 
 
 Tested by the owner: pictures still had one expression. The prompt helper's rewrite said "calm expression, looking
 toward the camera", so `vary()` saw an expression and an angle named and added nothing. Two switches now sit under the
-avatar picker on Image and Video (one avatar, no photo to edit):
+avatar picker on Image and Video (one avatar, no photo to edit; on/off switches with their effect under the name
+since R2 A4). The picker also shows avatars still being drawn ("Drawing", a turning ring) or waiting for a check
+("Check", an amber dot), dimmed: a click explains why they can't be picked yet, with *Open Avatars ›*, and they become
+pickable in place when ready:
 
 - **Vary expression** (on by default; `params.vary_expression: true`): the first picture keeps what the prompt names;
   every later one drops the prompt's comma phrases that name an expression or angle (never the first phrase, the scene
