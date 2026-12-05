@@ -264,7 +264,7 @@ function avatarCard(a) {
     const low = (a.likeness || []).map((x, i) => [x, i]).filter(([x]) => x != null && x < WEAK).sort((p, q) => p[0] - q[0])[0];
     note = `Is this the person?${low ? ` ${a.source === "photos" ? `Photo ${low[1] + 1}` : `The ${VIEWS[low[1]]?.toLowerCase() || "picture"}`} looks only partly like them.` : ""}`;
     acts = [
-      button("primary", `Keep ${a.name}`, { icon: CHECK, compact: true, onClick: () => api.acceptAvatar(a.id).then(() => toast(`${a.name} is ready`), fail) }),
+      button("primary", `Keep ${a.name}`, { icon: CHECK, compact: true, title: `Keep ${a.name}`, onClick: () => api.acceptAvatar(a.id).then(() => toast(`${a.name} is ready`), fail) }),
       button("secondary", "Draw again", { icon: REDO, compact: true, title: "Cut them out of your photos again", onClick: () => drawAgain(a) }),
       button("quiet", "Someone else", { compact: true, title: "Drop this one and pick someone else in your photos", onClick: async () => {
         try { await api.deleteAvatar(a.id); } catch (e) { return fail(e); }

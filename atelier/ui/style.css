@@ -1257,6 +1257,8 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-meta { margin: 0; font-size: 12px; line-height: 17px; color: var(--muted); }
 .av-nolock { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .av-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.av-acts .bt { max-width: 100%; min-width: 0; } /* "Keep <a long name>" ends in … inside the card instead of running past it */
+.av-acts .bt > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .av-card .bar { height: 6px; }
 /* A4 · empty state: the kit's empty state, two-choice-tiles variant */
 .empty-state.av-empty { max-width: 680px; margin-top: 60px; gap: 14px; }
