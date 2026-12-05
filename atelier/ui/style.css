@@ -1426,7 +1426,7 @@ nav a .nav-count:empty { display: none; }
 .vline p { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); display: flex; overflow: hidden; white-space: pre; font-variant-numeric: tabular-nums; } /* one line: the prompt gives way first */
 .vline { container-type: inline-size; }
 .vline-q { min-width: 0; flex-shrink: 1000; overflow: hidden; text-overflow: ellipsis; } /* gives way long before the tail */
-.vline-t { flex: none; }
+.vline-t { flex: none; max-width: 100%; white-space: normal; } /* full width while the prompt (shrink 1000) gives way; wider than the line, it wraps instead of being cut ("in under a minu", 2026-12-05) */
 @container (max-width: 660px) { .vline-q { display: none; } } /* too narrow for a useful bit of the prompt: none, not a lone "." */
 @container (max-width: 560px) { .vline p { display: block; white-space: normal; } } /* near the 1024 px minimum: "Starts after…" wraps, never cut (the prompt is hidden, so it stays short) */
 .vline b { color: var(--text); font-weight: 600; }
