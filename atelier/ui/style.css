@@ -1424,8 +1424,8 @@ nav a .nav-count:empty { display: none; }
 .thumb.pending span small { display: block; font-size: 10.5px; font-weight: 500; text-align: center; }
 .vline { display: flex; align-items: center; gap: 12px; margin: 0 28px 10px; padding: 8px 10px 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
 .vline p { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); display: flex; overflow: hidden; white-space: pre; font-variant-numeric: tabular-nums; } /* one line: the prompt gives way first */
-.vline p > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.vline-q { flex-shrink: 100; }
+.vline-q { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.vline-t { flex: none; }
 .vline b { color: var(--text); font-weight: 600; }
 .vline-n { flex: none; display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 7px; background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 700; }
 .vline-n svg { width: 16px; height: 16px; }
