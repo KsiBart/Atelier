@@ -1,10 +1,12 @@
-// Queue drawer (i3): slides over from the sidebar job card. The running job (Stop) and the waiting ones, which you
+// Queue drawer (i3, board S4): slides over from the sidebar job card. The running job (Stop) and the waiting ones, which you
 // reorder by dragging (or with ↑ ↓ on a row's handle) or stop, plus Stop all waiting. Order: GET/PUT /api/queue.
+// Each waiting job says about how long it takes and the header when all is done; jobs that didn't finish today are
+// listed under them with Try again.
 
 import { api, jobsOf, screenOf, setting, state, subscribe } from "../store.js";
-import { button, stopButton } from "../kit.js";
+import { button, didntFinish, icon, pill, statusText, stopButton } from "../kit.js";
 import { h, pct, toast } from "../ui.js";
-import { plainPrompt } from "./studio.js";
+import { plainPrompt, RETRY_DROP } from "./studio.js";
 
 const KIND = { image: "Image", video: "Video", faceswap: "Face Swap", upscale: "Upscale", remove_background: "Remove background", avatar: "Avatar" };
 const ICON = {
@@ -28,13 +30,31 @@ function title(j) {
     : j.kind === "upscale" ? `×${p.scale || 2}` : "";
   return [KIND[j.kind] || j.kind, more].filter(Boolean).join(j.kind === "upscale" ? " " : " · ");
 }
-const detail = (j) => [plainPrompt(j.params) || j.params.target || "", modelName(j.model)].filter(Boolean).join(" · ");
-const step = (j) => /GB/.test(j.stage || "") ? "loading model" : (/(\d+)\s*(?:of|\/)\s*(\d+)/.exec(j.stage || "") || []).slice(1).join(" / ");
-function left(j) {
-  if (!j.started || j.progress < 0.05) return "";
-  const rest = (Date.now() / 1000 - j.started) * (1 - j.progress) / j.progress;
-  return rest < 60 ? `~${Math.max(1, rest | 0)} s left` : `~${Math.round(rest / 60)} min left`;
+// What it is in words: a face swap names its face and picture ("Mira onto “raincoat street.jpg”"), never a stored file name
+const what = (j) => {
+  const p = j.params;
+  if (j.kind === "faceswap") return `${p.source_name || "A face"} onto ${p.target_name ? `“${p.target_name}”` : `the ${/\.(mp4|mov|webm|m4v)$/i.test(p.target || "") ? "video" : "picture"}`}`;
+  return [plainPrompt(p), ["upscale", "remove_background"].includes(j.kind) && modelName(j.model)].filter(Boolean).join(" · ");
+};
+const isVid = (name) => /\.(mp4|mov|webm|m4v)$/i.test(name || "");
+const upload = (name) => `/uploads/${encodeURIComponent(name)}`;
+
+// About how long a job takes (seconds): the last runs of the same kind and model on this Mac (per image or per frame),
+// else a typical time. shortcut: with Jobs at once above 1 the total is an upper bound; fine until people ask for more.
+const TYPICAL = { image: 45, video: 240, faceswap: 20, upscale: 120, remove_background: 10, avatar: 120 };
+const units = (j) => j.kind === "image" ? j.params.count || 1 : j.kind === "video" ? j.params.frames || 121 : j.kind === "faceswap" && isVid(j.params.target) ? 10 : 1;
+function estimate(j) {
+  const past = jobsOf().filter((x) => x.state === "done" && x.kind === j.kind && x.model === j.model && x.started && x.finished
+    && (j.kind !== "faceswap" || isVid(x.params.target) === isVid(j.params.target))).slice(0, 5);
+  if (!past.length) return (TYPICAL[j.kind] || 60) * (j.kind === "video" ? units(j) / 121 : j.kind === "image" ? units(j) * (/turbo/.test(j.model) ? 0.3 : 1) : 1);
+  const each = past.map((x) => (x.finished - x.started) / units(x)).sort((a, b) => a - b)[past.length >> 1]; // the median run
+  return each * units(j);
 }
+const remaining = (j) => j.started && j.progress >= 0.03 ? (Date.now() / 1000 - j.started) * (1 - j.progress) / j.progress : Math.max(0, estimate(j) - (j.started ? Date.now() / 1000 - j.started : 0));
+const about = (s) => s < 60 ? `~${Math.max(5, Math.round(s / 5) * 5)} s` : `~${Math.round(s / 60)} min`;
+const ago = (t) => { const m = Math.round((Date.now() / 1000 - t) / 60); return m < 1 ? "Just now" : m < 60 ? `${m} min ago` : `${Math.round(m / 60)} h ago`; };
+const DAY = 86400;
+const dismissed = new Set(); // "Didn't finish" rows closed while the app runs
 
 let open = null; // the drawer while it is open
 
@@ -42,11 +62,12 @@ export function openQueue() {
   if (open) return open.focus();
   const back = document.activeElement;
   let order = []; // waiting ids in run order (the server's)
-  let shownRunning = "", shownWaiting = "";
+  let shownRunning = "", shownWaiting = "", shownLost = "";
   const live = h("div", { class: "sr-only", "aria-live": "polite" });
   const running = h("div", { class: "q-list" });
   const waiting = h("div", { class: "q-list", role: "list" });
-  const count = h("span", { class: "label" });
+  const count = h("span", { class: "label" }), total = h("span", { class: "muted q-total" });
+  const failedLabel = h("span", { class: "label" }), failed = h("div", { class: "q-list", role: "list" });
   const cancelAll = h("button", { class: "btn q-cancel-all", onclick: async () => {
     const ids = waitingJobs().map((j) => j.id);
     await Promise.all(ids.map((id) => api.cancel(id).catch(() => {})));
@@ -56,7 +77,8 @@ export function openQueue() {
   const panel = h("aside", { class: "queue-drawer", role: "dialog", "aria-modal": "true", "aria-labelledby": "queue-title" },
     h("div", { class: "q-head" }, h("h2", { id: "queue-title" }, "Queue"), closeBtn),
     h("span", { class: "label" }, "Running"), running,
-    h("div", { class: "q-sub" }, count, h("span", { class: "muted" }, "Runs top to bottom")), waiting,
+    h("div", { class: "q-sub" }, count, total), waiting,
+    failedLabel, failed,
     h("div", { class: "q-foot" }, h("span", { class: "muted q-hint" }, ""), cancelAll), live);
   const scrim = h("div", { class: "queue-scrim", onclick: (e) => { if (e.target === scrim) close(); } }, panel);
 
@@ -85,11 +107,13 @@ export function openQueue() {
   const row = (j, n) => {
     const grip = h("button", { class: "q-grip", html: GRIP, title: "Drag, or press ↑ ↓, to move", "aria-label": `Move ${title(j)}, number ${n + 1} of the waiting jobs; use the up and down arrow keys`,
       onkeydown: (e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); move(j.id, n + (e.key === "ArrowUp" ? -1 : 1), true); } } });
+    const p = j.params, faces = j.kind === "faceswap" && p.source && p.target && !isVid(p.target); // the face over its picture
     const el = h("div", { class: "q-row", role: "listitem", draggable: "true", "data-id": j.id },
       grip,
-      h("span", { class: "q-icon", html: svg(ICON[screenOf(j.kind)] || ICON.image) }),
-      h("div", { class: "q-text" }, h("b", {}, title(j)), h("small", {}, detail(j))),
-      h("span", { class: "muted q-num" }, `Waiting #${n + 1}`),
+      faces ? h("span", { class: "q-icon q-pair", "aria-hidden": "true" }, h("img", { src: upload(p.target), alt: "" }), h("img", { src: upload(p.source), alt: "" }))
+        : h("span", { class: "q-icon", html: svg(ICON[screenOf(j.kind)] || ICON.image) }),
+      h("div", { class: "q-text" }, h("b", {}, title(j)), h("small", { title: what(j) || null }, [about(estimate(j)), what(j)].filter(Boolean).join(" · "))),
+      pill("queued", { n: n + 1 }),
       stopButton(j, { attrs: { "aria-label": `Stop ${title(j)}` } }));
     el.ondragstart = (e) => { dragging = j.id; el.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", j.id); };
     el.ondragend = () => { dragging = null; el.classList.remove("dragging"); waiting.querySelectorAll(".over").forEach((x) => x.classList.remove("over", "below")); };
@@ -116,14 +140,28 @@ export function openQueue() {
     const head = h("b"), eta = h("span", { class: "muted" }), fill = h("i");
     const el = h("div", { class: "q-run" },
       h("div", { class: "q-run-top" }, img,
-        h("div", { class: "q-text" }, h("div", { class: "q-line" }, head, eta), h("small", {}, detail(j)), h("div", { class: "bar" }, fill))),
+        h("div", { class: "q-text" }, h("div", { class: "q-line" }, head, eta), h("small", {}, what(j)), h("div", { class: "bar" }, fill))),
       h("div", { class: "q-run-acts" }, stopButton(j, { attrs: { "aria-label": `Stop ${title(j)}` } })));
     el.update = (job) => {
-      head.textContent = `${KIND[job.kind] || job.kind}${step(job) ? ` · ${/loading/.test(step(job)) ? "" : "step "}${step(job)}` : ""}`;
-      eta.textContent = left(job);
+      head.textContent = statusText(job).replace(/ · ~[^·]* left$/, ""); // "Image 1 of 3 · step 14 of 30", as on the screen
+      eta.textContent = job.progress >= 0.03 ? `${about(remaining(job))} left` : "";
       fill.style.width = pct(job.progress);
     };
     return el;
+  };
+
+  // a job that didn't finish (today): why in a line, Try again (the same job, queued again) or close the row
+  const failedRow = (j) => {
+    const d = didntFinish(j), why = (d.short || d.reason || "").replace(/^Waited \d+ min; /, "").replace(/ is needed\.?$/, " was needed");
+    const forget = () => { dismissed.add(j.id); render(); };
+    return h("div", { class: "q-row q-failed", role: "listitem", "data-id": j.id },
+      h("span", { class: "q-icon q-err" }, icon("alert")),
+      h("div", { class: "q-text" }, h("b", {}, d.line), h("small", { title: d.reason || null }, [ago(j.finished || j.created), why].filter(Boolean).join(" · "))),
+      button("secondary", "Try again", { compact: true, onClick: async () => {
+        try { await api.submit(j.kind, j.model, Object.fromEntries(Object.entries(j.params).filter(([k]) => !RETRY_DROP.includes(k)))); forget(); }
+        catch (e) { toast(e.message, true); }
+      } }),
+      button("quiet", "", { icon: "close", title: `Dismiss ${d.line}`, compact: true, onClick: forget }));
   };
 
   const render = () => {
@@ -137,7 +175,7 @@ export function openQueue() {
     const wait = waitingJobs();
     const waitKey = wait.map((j) => `${j.id}:${j.params.prompt}`).join();
     if (waitKey !== shownWaiting) {
-      const focused = document.activeElement?.closest?.(".q-row")?.dataset.id;
+      const focused = waiting.contains(document.activeElement) && document.activeElement.closest(".q-row")?.dataset.id;
       const before = [...waiting.querySelectorAll(".q-row")].map((r) => r.dataset.id);
       shownWaiting = waitKey;
       waiting.replaceChildren(...(wait.length ? wait.map(row) : [h("p", { class: "muted q-empty" }, "No jobs are waiting.")]));
@@ -148,6 +186,20 @@ export function openQueue() {
       }
     }
     count.textContent = `Waiting · ${wait.length}`;
+    const rest = run.reduce((x, j) => x + remaining(j), 0) + wait.reduce((x, j) => x + estimate(j), 0);
+    const end = new Date(Date.now() + rest * 1000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    total.replaceChildren(...(wait.length ? ["All done in ", h("b", {}, about(rest)), ` · about ${end}`] : []));
+    const lost = jobsOf().filter((j) => j.state === "error" && !/^Stopped\b/.test(j.error || "") && !dismissed.has(j.id)
+      && (j.finished || j.created) > Date.now() / 1000 - DAY);
+    const lostKey = lost.map((j) => j.id).join();
+    if (lostKey !== shownLost) {
+      const at = failed.contains(document.activeElement) ? [...failed.children].indexOf(document.activeElement.closest(".q-row")) : -1;
+      shownLost = lostKey;
+      failed.replaceChildren(...lost.map(failedRow));
+      if (at >= 0) (failed.children[Math.min(at, failed.children.length - 1)]?.querySelector("button") || closeBtn).focus(); // the next row
+    }
+    failedLabel.hidden = failed.hidden = !lost.length;
+    failedLabel.textContent = `Didn't finish · ${lost.length}`;
     cancelAll.disabled = !wait.length;
     const n = setting("parallel_jobs") || 1;
     panel.querySelector(".q-hint").textContent = `Drag to reorder. ${n > 1 ? `Up to ${n} jobs run at a time.` : "One job runs at a time."}`;
@@ -164,7 +216,7 @@ export function openQueue() {
     if (e.key === "Escape") { e.preventDefault(); close(); }
     else if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.stopPropagation(); // the canvas behind must not flip
     else if (e.key === "Tab") { // focus stays in the drawer
-      const f = [...panel.querySelectorAll("button:not(:disabled)")];
+      const f = [...panel.querySelectorAll("button:not(:disabled)")].filter((b) => b.offsetParent);
       if (e.shiftKey ? document.activeElement === f[0] : document.activeElement === f.at(-1)) { e.preventDefault(); (e.shiftKey ? f.at(-1) : f[0]).focus(); }
     }
   };
