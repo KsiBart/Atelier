@@ -1,7 +1,7 @@
 import { api, jobsOf, state, subscribe } from "../store.js";
-import { button, icon, makeRow } from "../kit.js";
-import { h, isVideo, toast } from "../ui.js";
-import { generate, modelPicker, restore, studio } from "./studio.js";
+import { button, icon, makeRow, modelName } from "../kit.js";
+import { duration, h, isVideo, mediaUrl, toast } from "../ui.js";
+import { ago, generate, modelPicker, restore, studio } from "./studio.js";
 
 const form = { model: "facefusion", source: null, target: null, enhance: true };
 // upload name -> {label: the file's own name or the example's label, size: bytes, sample: example file}; also sent with
@@ -10,6 +10,7 @@ const names = {};
 let samples = []; // assets/samples/index.json: fictional people and scenes
 const loaded = fetch("assets/samples/index.json").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => (samples = list));
 
+const CHEVRONS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6-5 6 5 6M15 6l5 6-5 6"/></svg>';
 const SWAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
 
 const KB = 1024, MB = KB * KB;
@@ -141,7 +142,63 @@ go.onclick = () => {
 
 // A run's names come back with it (Reuse, a strip click)
 function remember(p) {
-  for (const k of ["source", "target"]) if (p[k] && p[`${k}_name`] && !names[p[k]]) names[p[k]] = { label: p[`${k}_name`] };
+  for (const k of ["source", "target"]) if (p[k] && p[`${k}_name`] && !names[p[k]])
+    names[p[k]] = { label: p[`${k}_name`], sample: samples.find((x) => x.label === p[`${k}_name`])?.file };
+}
+
+const upload = (name) => `/uploads/${encodeURIComponent(name)}`;
+
+// ---- the result ------------------------------------------------------------------------------------------------
+let current = null; // the result on the canvas and its toolbar: {job, index}
+
+// "768×571 · ": a result's size, read from the file (a swap keeps its target's size)
+const sizes = new Map();
+function dims(path) {
+  const el = h("span", {}, sizes.get(path) || "");
+  const done = (w, hh) => { if (w) { sizes.set(path, `${w}×${hh} · `); el.textContent = sizes.get(path); } };
+  if (!sizes.has(path)) {
+    if (isVideo(path)) { const v = h("video", { preload: "metadata", muted: true }); v.onloadedmetadata = () => done(v.videoWidth, v.videoHeight); v.src = mediaUrl(path); }
+    else { const im = new Image(); im.onload = () => done(im.naturalWidth, im.naturalHeight); im.src = mediaUrl(path); }
+  }
+  return el;
+}
+
+// Copy a picture result to the clipboard (as PNG, the one picture type every app pastes)
+async function copyImage(job, index) {
+  const png = fetch(mediaUrl(job.outputs[index])).then((r) => r.blob()).then(async (blob) => {
+    if (blob.type === "image/png") return blob;
+    const bmp = await createImageBitmap(blob);
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    return c.convertToBlob({ type: "image/png" });
+  });
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    toast("Copied");
+  } catch (e) { toast(`Couldn't copy: ${e.message}`, true); }
+}
+
+// The result toolbar (ux2 board 3, "Result toolbar"): two hand-offs, the rest in ⋯ with Move to Trash last, size · model ·
+// time, Download. `a`: the shared actions (studio.js resultActions).
+function actions(job, index, a) {
+  current = { job, index };
+  const caption = [h("span", {}, dims(job.outputs[index]), [modelName(job.model), duration(job)].filter(Boolean).join(" · "))];
+  const finder = { ...a.finder, kbd: "⌥⌘R" };
+  if (isVideo(job.outputs[index] || "")) return { buttons: [a.swap], more: [finder, "-", a.reuse], caption, inline: true };
+  const [extend, pop] = a.extend();
+  return { buttons: [a.animate, a.edit], after: [pop], caption, inline: true,
+    more: [a.up2, a.up4, a.bg, { label: "Extend…", run: () => extend.click() }, "-",
+      a.refine, { label: "Copy", kbd: "⌘C", run: () => copyImage(job, index) }, finder, "-", a.swap, a.reuse] };
+}
+
+// A strip tile: the face used, "Man, 20s → Hiker" and when, under the picture
+function tile(j) {
+  const p = j.params, busy = j.state === "running" || j.state === "queued";
+  const from = p.source_name || "Face", into = p.target_name || kindOf(p.target || "");
+  const age = ago(j.finished || j.created), when = busy ? (j.state === "queued" ? "Waiting…" : "Swapping…") : age === "now" ? "Just now" : `${age} ago`;
+  return { label: `${from} into ${into} · ${when}`, info: [
+    !busy && p.source && h("img", { class: "fs-face", src: upload(p.source), alt: "", onerror: (e) => e.target.remove() }),
+    h("span", { class: "fs-cap" }, busy ? h("b", {}, when) : [h("b", {}, from), ` → ${into}`, h("br"), when])] };
 }
 
 // Before/after on a picture result: the target as it was under the result, a handle to drag (or arrow keys).
@@ -156,13 +213,20 @@ function beforeAfter(stage) {
     const job = jobsOf("faceswap").find((j) => j.outputs.includes(path));
     const target = job?.params.target;
     if (!target || isVideo(target)) return;
-    const range = h("input", { type: "range", min: 0, max: 100, value: 50, "aria-label": "Before and after: drag to compare" });
+    const range = h("input", { type: "range", min: 0, max: 100, value: 50, "aria-label": "Before and after", title: "Drag, or ← → to compare; Space flips Before / After",
+      "aria-keyshortcuts": "ArrowLeft ArrowRight Space" });
     wrap = h("div", { class: "before-after", style: "--pos:50%" },
-      h("img", { class: "before", src: `/uploads/${encodeURIComponent(target)}`, alt: "Before", onerror: () => wrap.classList.add("no-before") }),
-      h("span", { class: "ba-line", "aria-hidden": "true" }, h("i", {}, "‹›")),
+      h("img", { class: "before", src: upload(target), alt: "Before", onerror: () => wrap.classList.add("no-before") }),
+      h("span", { class: "ba-line", "aria-hidden": "true" }, h("i", { html: CHEVRONS })),
       h("span", { class: "ba-tag left" }, "Before"), h("span", { class: "ba-tag right" }, "After"),
       range);
-    range.oninput = () => wrap.style.setProperty("--pos", `${range.value}%`);
+    const move = (v) => { range.value = v; range.oninput(); };
+    range.oninput = () => { wrap.style.setProperty("--pos", `${range.value}%`); range.setAttribute("aria-valuetext", `${range.value}% before`); };
+    range.onkeydown = (e) => { // ← → in steps of 5; Space: all Before, again: all After
+      const step = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
+      if (step) { e.preventDefault(); move(Math.max(0, Math.min(100, +range.value + step))); }
+      if (e.key === " ") { e.preventDefault(); move(+range.value === 100 ? 0 : 100); }
+    };
     range.ondblclick = () => img.dispatchEvent(new MouseEvent("dblclick")); // the full-size preview, as on other results
     wrapped.set(img, wrap);
   }
@@ -176,7 +240,9 @@ export function faceswapView() {
   const root = studio("faceswap", controls, {
     onReuse: (job) => { restore(form, job.params); remember(job.params); build(); },
     onInput: (p) => { form.target = p.target; build(); },
+    actions, tile,
   });
+  root.classList.add("fs-studio");
   const stage = root.querySelector(".stage");
   const watch = new MutationObserver(() => beforeAfter(stage));
   watch.observe(stage, { childList: true });
@@ -186,8 +252,12 @@ export function faceswapView() {
     if (what === "models" && installed() !== was) { was = installed(); build(); }
     else if (what === "jobs" || what === "models") goRow.setReason(...why());
   });
-  const keys = (e) => { // ⌘↩ swaps from anywhere on this screen
-    if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && !document.querySelector("dialog[open], .menu, .lightbox")) { e.preventDefault(); go.click(); }
+  const keys = (e) => { // ⌘↩ swaps from anywhere on this screen; ⌘C and ⌥⌘R act on the result shown
+    if (document.querySelector("dialog[open], .menu, .lightbox") || !e.metaKey) return;
+    if (e.key === "Enter") { e.preventDefault(); go.click(); return; }
+    const shown = current && root.querySelector(".result-bar") && !e.target.closest?.("textarea, select, input:not([type=range])");
+    if (shown && e.altKey && e.code === "KeyR") { e.preventDefault(); api.reveal(current.job.id).catch((err) => toast(err.message, true)); }
+    else if (shown && !e.altKey && e.code === "KeyC" && !getSelection().toString() && !isVideo(current.job.outputs[current.index] || "")) { e.preventDefault(); copyImage(current.job, current.index); }
   };
   document.addEventListener("keydown", keys);
   const cleanup = root.cleanup;

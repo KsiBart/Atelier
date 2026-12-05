@@ -73,7 +73,8 @@ export function useButtons(job, index = 0, onGo) {
 
 // The result toolbar's buttons and ⋯ items on each screen (the ux2 boards 1, 2 and 3): the common actions as buttons,
 // the rarer ones in ⋯, Move to Trash last.
-function resultActions(screen, job, index, onReuse) {
+// actions(job, index, a): a screen's own buttons and ⋯ items from these (Face Swap).
+function resultActions(screen, job, index, onReuse, actions) {
   const video = isVideo(job.outputs[index] || "");
   const a = {
     up2: { label: "Upscale ×2", title: "Upscale to twice the size, adding detail", run: upscale(job, index, 2) },
@@ -86,12 +87,11 @@ function resultActions(screen, job, index, onReuse) {
     reuse: onReuse && { label: "Reuse settings", title: "Put this result's prompt and settings back on the left", run: () => onReuse(job) },
     finder: { label: "Show in Finder", run: () => api.reveal(job.id).catch((e) => toast(e.message, true)) },
     copy: job.params.prompt && { label: "Copy prompt", run: () => navigator.clipboard.writeText(plainPrompt(job.params)).then(() => toast("Prompt copied"), (e) => toast(e.message, true)) },
+    extend: () => extendButton(job, index), // [button, popover]
   };
+  if (actions) return actions(job, index, a);
   if (video) return screen === "faceswap" ? { buttons: [a.swap], more: [a.finder, a.reuse] } : { buttons: [a.reuse, a.swap], more: [a.finder, a.copy] };
   const [extend, pop] = extendButton(job, index);
-  if (screen === "faceswap")
-    return { buttons: [a.animate, a.edit], after: [pop],
-      more: [a.up2, a.up4, a.bg, { label: "Extend…", run: () => extend.click() }, a.refine, "-", a.finder, a.swap, a.reuse] };
   return { buttons: [a.up2, a.bg, extend, a.edit, a.animate], after: [pop], more: [a.up4, a.refine, a.swap, "-", a.copy, a.reuse, a.finder] };
 }
 
@@ -130,7 +130,9 @@ export function restore(form, params, sizes = {}) {
   } else form.ratio = Object.keys(sizes).find((r) => sizes[r][0] === form.width && sizes[r][1] === form.height) || "";
 }
 
-export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
+// Options a screen may add: actions (its result toolbar, see resultActions); tile(job) -> {info: [nodes], label} for its
+// strip tiles (instead of the age · model badge).
+export function studio(kind, controls, { onReuse, onInput, cleanup, actions, tile } = {}) {
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
   toOpen = toUse = null;
@@ -200,7 +202,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
       toolKey = `${key}/${sel.state}`;
       if (tools?.key !== toolKey) {
         const busy = sel.state === "running" || sel.state === "queued";
-        const acts = resultActions(kind, sel, at, onReuse);
+        const acts = resultActions(kind, sel, at, onReuse, actions);
         const el = resultToolbar(sel, { index: at, ...acts,
           trash: { run: () => trashResult(sel, at), disabled: busy, title: busy ? "Wait for the run to finish" : null } });
         shown.els[0].oncontextmenu = (e) => { e.preventDefault(); el.querySelector("[aria-haspopup=menu]").openAt(e.clientX, e.clientY); };
@@ -237,16 +239,16 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
         const busy = j.state === "running" || j.state === "queued";
         const pick = () => { selected = { id: j.id, i: 0, live: hasLive(j) && !j.outputs.length }; onReuse?.(j); render(); };
         if (!j.outputs.length)
-          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },
+          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": tile?.(j).label || `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },
             hasLive(j) && h("img", { src: previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
-            h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)))] : [];
+            h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)), tile?.(j).info)] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "",
-          role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": j.params.prompt || kindLabel(j.kind),
+          role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": tile?.(j).label || j.params.prompt || kindLabel(j.kind),
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           thumb(j.outputs[0]),
           j.id === sel?.id && h("span", { class: "check", "aria-label": "Shown" }),
-          !busy && h("span", { class: "badge meta" }, `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
+          tile ? tile(j).info : !busy && h("span", { class: "badge meta" }, `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
           badge(j),
           j.kind === "remove_background" && h("span", { class: "badge" }, "Background removed"),
           j.outputs.length > 1 && (busy ? h("span", { class: "count" }, j.outputs.length)
