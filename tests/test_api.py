@@ -352,6 +352,16 @@ def test_bulk_save_copies_every_file_of_the_picked_runs_into_one_folder(monkeypa
     assert client.post("/api/save", json={"ids": [b["id"]]}).json() == {"saved": []}
 
 
+def test_open_outputs_shows_the_results_folder_in_finder(monkeypatch):
+    from atelier import server
+
+    opened = []
+    monkeypatch.setattr(server.subprocess, "run", lambda cmd, *a, **k: opened.append(cmd))
+    assert client.post("/api/open/outputs").json() == {"ok": True}
+    assert opened == [["open", str(config.OUTPUTS)]]
+    assert client.post("/api/open/elsewhere").status_code == 404
+
+
 def test_automatic_folders_are_named_after_the_brand(monkeypatch, tmp_path):
     monkeypatch.setattr(config.Path, "home", lambda: tmp_path)
     if not config.Path("/Volumes/AI").is_dir():

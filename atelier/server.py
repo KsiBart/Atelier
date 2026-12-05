@@ -41,7 +41,7 @@ REST
                                      (same label: replaced); DELETE /api/prompts/presets?kind=&label= removes one
   GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
   POST   /api/pick-folder            native folder dialog (app window only) -> {"path"}
-  POST   /api/open/{models|data|logs|prompts} reveal a folder (or your prompts file, created empty) in Finder
+  POST   /api/open/{models|data|logs|outputs|prompts} reveal a folder (or your prompts file, created empty) in Finder
   POST   /api/restart                re-exec the app (applies folder / port changes)
   POST   /api/engines/unload         free all loaded model weights
   GET    /api/hf, POST /api/hf/login {token}, POST /api/hf/logout   Hugging Face account for gated models
@@ -753,6 +753,10 @@ def open_folder(what: str):
         if not USER_PROMPTS.exists():
             USER_PROMPTS.write_text(json.dumps({"image": [], "video": []}, indent=2) + "\n")
         subprocess.run(["open", "-R", str(USER_PROMPTS)])
+        return {"ok": True}
+    if what == "outputs":  # the Gallery's empty state: where results are saved
+        config.OUTPUTS.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["open", str(config.OUTPUTS)])
         return {"ok": True}
     if what not in ("models", "data", "logs"):
         raise HTTPException(404)

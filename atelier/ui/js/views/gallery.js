@@ -2,7 +2,7 @@
 // segmented control, Favourites as a toggle, the model as a popup that lights up when it filters, search with ⌘F.
 
 import { api, avatarOf, jobsOf, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, contextMenu, kindLabel, modelName, moreMenu, openMenu, rovingFocus } from "../kit.js";
+import { button, contextMenu, emptyState, kindLabel, modelName, moreMenu, openMenu, rovingFocus, statusText } from "../kit.js";
 import { downloadButton, h, isVideo, lightbox, media, mediaUrl, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { openInStudio, plainPrompt, useIn } from "./studio.js";
@@ -32,6 +32,7 @@ const I = {
   down: svg('<path d="m7 10 5 5 5-5"/>'),
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/>'),
+  x: svg('<path d="M7 7l10 10M17 7 7 17"/>'),
   none: svg(""), // keeps a menu's labels in line
 };
 
@@ -199,8 +200,9 @@ export function galleryView() {
     const more = moreMenu(tileMenu(j, { look: () => look(j) }), { compact: true });
     more.classList.add("g-more");
     more.tabIndex = -1; // the grid is one tab stop: ⇧F10 or the context-menu key opens this menu from the keyboard
-    const el = h("div", { class: `g-tile${j.kind === "remove_background" ? " cutout" : ""}${isSel(j.id) ? " sel" : ""}`, role: "option", "aria-selected": String(isSel(j.id)), "data-id": j.id,
-      "aria-label": [p.prompt || kindLabel(j.kind), n > 1 && noun(j), video && "video", p.favourite && "favourite"].filter(Boolean).join(", "),
+    const fresh = (j.finished || 0) > seenAt;
+    const el = h("div", { class: `g-tile${j.kind === "remove_background" ? " cutout" : ""}${isSel(j.id) ? " sel" : ""}${fresh ? " new" : ""}`, role: "option", "aria-selected": String(isSel(j.id)), "data-id": j.id,
+      "aria-label": [fresh && "New", p.prompt || kindLabel(j.kind), n > 1 && noun(j), video && "video", p.favourite && "favourite"].filter(Boolean).join(", "),
       onclick: (e) => (selecting || e.metaKey || e.ctrlKey || e.shiftKey ? pick(j.id, e) : select(j.id)),
       ondblclick: () => !selecting && openInStudio(j, 0),
       oncontextmenu: () => !selecting && select(j.id),
@@ -215,6 +217,7 @@ export function galleryView() {
         ? h("img", { src: `/api/jobs/${j.id}/poster`, loading: "lazy", alt: "", onerror: (e) => e.target.replaceWith(media(j.outputs[0])) })
         : media(j.outputs[0]),
       h("span", { class: "g-ck", "aria-hidden": "true", html: I.check }),
+      fresh && h("span", { class: "g-newdot", "aria-hidden": "true" }, "New"),
       (n > 1 || p.favourite) && h("span", { class: "g-tl" }, n > 1 && pillEl("", I.stack, n), p.favourite && h("span", { class: "g-heart", title: "Favourite", html: I.heart })),
       h("span", { class: "g-bl" }, badgeOf(j)),
       video && h("span", { class: "g-br" }, pillEl("", I.play, length ? clock(length) : "Video")),
@@ -324,29 +327,89 @@ export function galleryView() {
     cmpB.title = cmpB.disabled ? "Pick one run of several images to compare them" : "";
   };
 
+  // ---- states: first run, active filters as tokens, no matches (why, and the nearest hit), running, new ----
+  const seenAt = Number(localStorage.getItem("gallery.seen")) || Date.now() / 1000; // what finished since then is New
+  const tokens = h("div", { class: "g-tokens" });
+  const matches = (j, f) => (!f.kind || screenOf(j.kind) === f.kind) && (!f.fav || j.params.favourite) && (!f.model || j.model === f.model)
+    && (!f.q || (j.params.prompt || "").toLowerCase().includes(f.q));
+  const filters = () => ({ kind, fav, model, q: query.toLowerCase() });
+  const apply = (f) => { ({ kind, fav, model } = f); if (f.q !== query.toLowerCase()) { query = f.q; search.value = f.q; } render(); };
+  const clearAll = () => apply({ kind: "", fav: false, model: "", q: "" });
+  const syncTokens = () => {
+    const token = (label, drop) => h("button", { type: "button", class: "g-tok", title: `Remove the filter ${label}`, onclick: () => apply({ ...filters(), ...drop }) },
+      label, h("span", { style: "display:contents", html: I.x }));
+    const all = [query && token(`“${query}”`, { q: "" }), kind && token(KINDS[kind], { kind: "" }), fav && token("Favourites", { fav: false }), model && token(modelName(model), { model: "" })].filter(Boolean);
+    tokens.hidden = !all.length;
+    tokens.replaceChildren(...all, all.length && h("button", { type: "button", class: "g-link", onclick: clearAll }, "Clear all"));
+  };
+  const nounOf = (k, n) => (n === 1 ? { "": "result", image: "image", video: "video", faceswap: "face swap" } : { "": "results", image: "images", video: "videos", faceswap: "face swaps" })[k];
+  const noMatch = (all) => {
+    const f = filters(), what = `${fav ? "favourite " : ""}${nounOf(kind, 2)}`;
+    let near = null;
+    for (const [k, v] of [["kind", ""], ["model", ""], ["fav", false], ["q", ""]]) {
+      if (f[k] === v) continue;
+      const g = { ...f, [k]: v }, hits = all.filter((j) => matches(j, g));
+      if (hits.length) { near = { g, hits }; break; }
+    }
+    const made = model && screenOf(state.models.find((m) => m.id === model)?.kind || "");
+    const why = made && kind && made !== kind ? `${modelName(model)} makes ${nounOf(made, 2)}, not ${nounOf(kind, 2)}. ` : "";
+    const kinds = near && [...new Set(near.hits.map((j) => screenOf(j.kind)))];
+    const hitNoun = near && nounOf(kinds.length === 1 && kinds[0] in KINDS ? kinds[0] : "", near.hits.length);
+    return emptyState({ icon: I.search,
+      title: query ? `No ${what} match “${query}”` : `No ${what}${model ? ` from ${modelName(model)}` : ""}`,
+      text: h("span", {}, why, near && [`There ${near.hits.length === 1 ? "is" : "are"} `, h("b", {}, `${near.hits.length} ${hitNoun}`), " that match."]),
+      actions: [near && { label: `Show the ${near.hits.length} ${hitNoun}`, run: () => apply(near.g) }, { label: "Clear filters", run: clearAll, kind: near ? "secondary" : "primary" }].filter(Boolean) });
+  };
+  const firstRun = () => emptyState({ icon: I.grid, title: "Your pictures and videos land here",
+    text: "Everything you make is saved on this Mac and grouped by day. Search, filters and favourites appear once there is something to sort.",
+    actions: [{ label: "Make an image", icon: I.reuse, run: () => (location.hash = "image") }, { label: "Make a video", icon: I.video, run: () => (location.hash = "video") }],
+    foot: ["Saved in your outputs folder · ", h("button", { type: "button", class: "g-link", onclick: () => api.open("outputs").catch((e) => toast(e.message, true)) }, "Show in Finder")] });
+
+  // a running or waiting job: a placeholder first in Today, its progress updated in place
+  const pendTile = (j) => h("div", { class: "g-tile g-pend", role: "option", "aria-selected": "false", "data-pend": j.id, onclick: () => openInStudio(j, 0) },
+    h("b"), h("small"), h("span", { class: "g-pbar" }, h("i")));
+  const syncPending = () => groups.querySelectorAll(".g-pend").forEach((el) => {
+    const j = state.jobs.get(el.dataset.pend);
+    if (!j) return;
+    const parts = statusText(j).split(" · "), waiting = jobsOf("").filter((x) => x.state === "queued").reverse();
+    const head = j.state === "queued" ? `${kindLabel(j.kind)} · waiting` : parts[0];
+    const sub = j.state === "queued" ? `#${waiting.indexOf(j) + 1} in queue` : parts.find((x) => /left$/.test(x)) || parts[1];
+    el.querySelector("b").textContent = head;
+    el.querySelector("small").textContent = [modelName(j.model), sub].filter(Boolean).join(" · ");
+    el.querySelector("i").style.width = `${Math.round((j.state === "running" ? j.progress || 0 : 0) * 100)}%`;
+    el.setAttribute("aria-label", `${head}, ${el.querySelector("small").textContent}. Opens its screen`);
+  });
+
   let shown; // what the grid shows: a running job's progress ticks leave it alone (they rebuilt every tile, videos too)
   const render = () => {
     syncToolbar();
-    const done = jobsOf(kind).filter(finished);
-    if (model && !jobsOf("").some((j) => finished(j) && j.model === model)) model = "";
-    const q = query.toLowerCase();
-    const list = done.filter((j) => (!fav || j.params.favourite) && (!model || j.model === model) && (!q || (j.params.prompt || "").toLowerCase().includes(q)));
+    const all = jobsOf("").filter(finished);
+    if (model && !all.some((j) => j.model === model)) model = "";
+    const f = filters();
+    const list = all.filter((j) => matches(j, f));
+    const pending = fav ? [] : jobsOf("").filter((j) => (j.state === "running" || j.state === "queued") && matches(j, f))
+      .sort((a, b) => (b.state === "running") - (a.state === "running") || a.created - b.created); // running, then the queue in order
+    syncTokens();
     renderInfo();
-    const key = [kind, fav, model, q, ...list.map((j) => `${j.id}:${j.outputs.join()}:${!!j.params.favourite}:${j.params.duration}`)].join("|");
+    syncPending();
+    const key = [kind, fav, model, f.q, ...pending.map((j) => `${j.id}:${j.state}`), ...list.map((j) => `${j.id}:${j.outputs.join()}:${!!j.params.favourite}:${j.params.duration}`)].join("|");
     if (key === shown) return;
     shown = key;
+    const empty = !all.length && !pending.length;
+    toolbar.hidden = empty;
     const focused = groups.contains(document.activeElement) && document.activeElement.dataset.id;
-    const days = new Map();
+    const days = new Map(pending.length ? [["Today", []]] : []);
     for (const j of list) { const d = dayLabel(j.created); days.set(d, [...(days.get(d) || []), j]); }
-    groups.replaceChildren(...(list.length
-      ? [...days].map(([day, jobs]) => {
-          const files = jobs.reduce((s, j) => s + j.outputs.length, 0);
-          return h("section", { class: "g-day", "aria-labelledby": `g-day-${jobs[0].id}` },
-            h("div", { class: "g-dh" }, h("h2", { id: `g-day-${jobs[0].id}` }, day), h("span", {}, [plural(jobs.length, "run"), files > jobs.length && plural(files, "file")].filter(Boolean).join(" · ")),
-              h("button", { type: "button", class: "g-link g-all g-sel-only", onclick: () => pickAll(jobs.map((j) => j.id)) }, `Select all in ${day}`)),
-            h("div", { class: "g-grid", role: "listbox", "aria-multiselectable": String(selecting), "aria-labelledby": `g-day-${jobs[0].id}` }, jobs.map(tile)));
-        })
-      : [h("p", { style: "color:var(--muted)" }, done.length ? "Nothing matches. Try another search, model or filter." : fav ? "No favourites yet. Press the heart on a result to keep it here." : "Nothing here yet.")]));
+    groups.replaceChildren(...(empty ? [firstRun()] : !days.size ? [noMatch(all)]
+      : [...days].map(([day, jobs]) => {
+          const files = jobs.reduce((s, j) => s + j.outputs.length, 0), making = day === "Today" ? pending : [], id = `g-day-${day.replace(/\W+/g, "-")}`;
+          return h("section", { class: "g-day", "aria-labelledby": id },
+            h("div", { class: "g-dh" }, h("h2", { id }, day),
+              h("span", {}, [jobs.length && plural(jobs.length, "run"), files > jobs.length && plural(files, "file"), making.length && `${making.length} making`].filter(Boolean).join(" · ")),
+              jobs.length > 0 && h("button", { type: "button", class: "g-link g-all g-sel-only", onclick: () => pickAll(jobs.map((j) => j.id)) }, `Select all in ${day}`)),
+            h("div", { class: "g-grid", role: "listbox", "aria-multiselectable": String(selecting), "aria-labelledby": id }, making.map(pendTile), jobs.map(tile)));
+        })));
+    syncPending();
     if (selecting) picked = new Set([...picked].filter((id) => tileOf(id))); // trashed or filtered away
     syncBar();
     rovingFocus(groups, ".g-tile");
@@ -380,11 +443,12 @@ export function galleryView() {
   const doneTop = h("button", { type: "button", class: "g-tbtn act g-sel-only", onclick: () => setSelecting(false) }, "Done");
   [infoBtn, sizeBtn, searchBox].forEach((x) => x.classList.add("g-norm"));
   const toolbar = h("div", { class: "g-toolbar" }, seg, favBtn, modelBtn, h("span", { class: "grow" }), selectBtn, infoBtn, sizeBtn, searchBox, doneTop);
-  const page = h("div", { class: "page g-page" }, h("h1", {}, "Gallery"), toolbar, groups);
+  const page = h("div", { class: "page g-page" }, h("h1", {}, "Gallery"), toolbar, tokens, groups);
   const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, h("div", { class: "g-col" }, page, bar), pane);
   infoBtn.setAttribute("aria-pressed", String(info));
   render();
-  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); };
+  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); localStorage.setItem("gallery.seen", String(Date.now() / 1000)); };
+  if (!localStorage.getItem("gallery.seen")) localStorage.setItem("gallery.seen", String(seenAt));
   return root;
 }
 
@@ -399,3 +463,12 @@ const sizes = new Map();
 const fileSizes = (j) => Promise.all(j.outputs.map((o) => sizes.get(o) ?? sizes.set(o, fetch(mediaUrl(o), { method: "HEAD" })
   .then((r) => Number(r.headers.get("content-length")) || 0).catch(() => 0)).get(o))).then((all) => all.reduce((a, b) => a + b, 0));
 const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+
+// "Video ready" with its picture and a way to it: Play (Quick Look) or Open. app.js shows it when a job finishes.
+export function readyToast(job) {
+  const out = job.outputs[0] || "", video = isVideo(out), p = job.params, length = p.duration ?? p.seconds;
+  toast(h("span", { class: "toast-ready" },
+    out && h("img", { src: video ? `/api/jobs/${job.id}/poster` : mediaUrl(out), alt: "" }),
+    h("span", {}, h("b", {}, `${kindLabel(job.kind)} ready`), h("small", {}, [plainPrompt(p), video && length && clock(length)].filter(Boolean).join(" · ")))),
+  false, { label: video ? "Play" : "Open", run: () => (video ? lightbox(job, { index: 0, onReuse: (x) => openInStudio(x, 0) }) : openInStudio(job, 0)) });
+}
