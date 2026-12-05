@@ -143,7 +143,7 @@ function used(key) {
 function recentRows() {
   const row = (title, key) => {
     const list = used(key);
-    return list.length > 0 && h("div", { class: "fs-ex-row recent", role: "group", "aria-label": `Recent ${title.toLowerCase()}` },
+    return list.length > 0 && h("div", { class: "fs-ex-row fs-recent", role: "group", "aria-label": `Recent ${title.toLowerCase()}` },
       h("span", { class: "fs-ex-k", "aria-hidden": "true" }, title),
       list.map(({ up, label }) => {
         const on = form[key] === up || (nameOf(form[key]) === label && isExample(label));
