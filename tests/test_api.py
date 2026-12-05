@@ -1368,3 +1368,13 @@ def test_face_swap_keeps_the_picked_names_with_the_run(monkeypatch):
     assert job["params"]["source_name"] == "Woman, 30s" and job["params"]["target_name"] == "IMG_2041.jpg"
     saved = [json.loads(line) for line in config.JOBS_FILE.read_text().splitlines()]
     assert any(j["id"] == job["id"] and j["params"]["target_name"] == "IMG_2041.jpg" for j in saved)
+
+
+def test_idle_models_are_unloaded_when_the_app_would_pass_half_the_macs_memory(monkeypatch):
+    from atelier.engines import memory
+
+    unloaded = []
+    monkeypatch.setattr(memory, "over_own_cap", lambda need: True)
+    monkeypatch.setattr(engines, "unload_idle", lambda name, busy: unloaded.append(name) or True)
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "cap"}}).json()["id"])
+    assert job["state"] == "done" and unloaded  # checked even though the image engine may already be loaded

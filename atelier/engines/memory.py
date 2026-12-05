@@ -128,6 +128,15 @@ def _footprint(proc) -> int:
         return 0
 
 
+OWN_CAP = int(psutil.virtual_memory().total * 0.5)  # this app's own footprint: idle models are unloaded above this
+
+
+def over_own_cap(need_bytes: int) -> bool:
+    """Loading `need_bytes` more would put this app over half the Mac's memory (kept-loaded models stack up:
+    SeedVR2 + LTX + Qwen reached 138 GB and, with other apps, ran macOS out of memory on 2026-12-05)."""
+    return _footprint(psutil.Process()) + need_bytes > OWN_CAP
+
+
 def shortfall(need_bytes: int) -> str | None:
     """None when `need_bytes` fits in what macOS can hand out now (free + reclaimable, minus RESERVE); else the stage
     text a waiting job shows, naming other copies of the app and heavy swap."""

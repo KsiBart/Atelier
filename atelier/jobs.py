@@ -327,6 +327,9 @@ class Queue:
         self._using[job.id] = name
         # shortcut: a loaded engine swapping models (Turbo, edit) frees its copy first, so it is not checked. FaceFusion is a
         # subprocess that holds nothing between runs: checked every time
+        if memory.over_own_cap(memory.need(BY_ID[work.model])) and engines.unload_idle(name, self._busy_engines(job)):
+            progress(0, "Freeing memory")  # even when this engine is loaded: it may be about to load another model
+            crashlog.log.info("job %s: unloaded idle models to stay under half the Mac's memory", job.id)
         if name not in engines._loaded or name == "facefusion":
             self._wait_for_memory(job, name, progress, BY_ID[work.model])
         try:
