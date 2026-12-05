@@ -1487,8 +1487,11 @@ def test_routes_that_take_a_json_object_say_400_for_any_other_body():
             assert r.status_code == 400, (url, raw[:10], r.status_code)
 
 
-def test_a_key_that_is_not_utf8_is_refused_with_401():
+@pytest.mark.parametrize("header, status", [(b"Bearer \xff\xfe", 401), ("Bearer clé✓".encode(), 200)])
+def test_a_key_that_is_not_utf8_is_refused_with_401_and_a_utf8_one_matches(header, status):
     import asyncio
+
+    from fastapi.responses import JSONResponse
 
     from atelier.server import LanGuard
 
@@ -1501,13 +1504,13 @@ def test_a_key_that_is_not_utf8_is_refused_with_401():
         return {"type": "http.request", "body": b""}
 
     scope = {"type": "http", "method": "GET", "path": "/api/jobs", "query_string": b"", "client": ("192.168.1.50", 5000),
-             "headers": [(b"authorization", b"Bearer \xff\xfe")]}  # TestClient re-encodes headers: the raw ASGI call keeps the bytes
-    client.put("/api/settings", json={"share_on_network": True, "access_key": "s3cret"})
+             "headers": [(b"authorization", header)]}  # TestClient re-encodes headers: the raw ASGI call keeps the bytes
+    client.put("/api/settings", json={"share_on_network": True, "access_key": "clé✓"})
     try:
-        asyncio.run(LanGuard(app.router)(scope, receive, send))
+        asyncio.run(LanGuard(JSONResponse({}))(scope, receive, send))  # past the guard: a plain 200
     finally:
         client.put("/api/settings", json={"share_on_network": None, "access_key": None})
-    assert sent[0]["status"] == 401
+    assert sent[0]["status"] == status
 
 
 def test_a_new_access_key_refreshes_the_bonjour_announcement(monkeypatch):

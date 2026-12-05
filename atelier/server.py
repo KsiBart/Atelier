@@ -157,9 +157,9 @@ class LanGuard:
 
     @staticmethod
     def _key_ok(scope, key: str) -> bool:
-        auth = dict(scope.get("headers") or []).get(b"authorization", b"").decode("latin-1")  # HTTP's own charset: any bytes decode
-        given = auth.removeprefix("Bearer ").strip() or (parse_qs(scope.get("query_string", b"").decode()).get("key") or [""])[0]
-        return hmac.compare_digest(given.encode(), key.encode())
+        auth = dict(scope.get("headers") or []).get(b"authorization", b"")  # bytes as sent: a non-ASCII key arrives as UTF-8
+        given = auth.removeprefix(b"Bearer ").strip() or (parse_qs(scope.get("query_string", b"").decode()).get("key") or [""])[0].encode()
+        return hmac.compare_digest(given, key.encode())
 
     @staticmethod
     async def _deny(scope, receive, send, status, detail):
