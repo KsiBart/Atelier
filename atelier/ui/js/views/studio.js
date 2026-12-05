@@ -252,7 +252,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
     } else if (mine && ["running", "queued"].includes(sel.state) && look.busy?.(sel)) {
       stage.append(look.busy(sel));
     } else {
-      const [title, text] = EMPTY[kind];
+      const [title, text] = EMPTY[kind] || ["", ""];  // a screen with its own empty state (Face Swap) has no entry here
       stage.append(look.empty?.() || h("div", { class: "empty" }, h("img", { src: "brand/logo.svg" }), h("h2", {}, title), h("p", {}, text)));
     }
     if (sel && (n > 1 || live))
