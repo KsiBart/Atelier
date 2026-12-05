@@ -1,6 +1,6 @@
 // Models screen. One list grouped by what each model unlocks, the models drive up top, and one clear next step per
 // row (Install · size, Pause, Resume, Update, Open licence page). Licence, publisher, Show in Finder and Remove from
-// Mac… live in each row's ⋯.
+// Mac… live in each row's ⋯. With nothing installed it opens on a starter set instead.
 
 import { api, brandName, jobsOf, state, subscribe } from "../store.js";
 import { button, confirmSheet, friendlyError, ICONS, icon, kindLabel, moreMenu, pill } from "../kit.js";
@@ -17,6 +17,11 @@ const GROUPS = [["Image", ICONS.image, ["image"]], ["Video", ICONS.video, ["vide
 const USED_BY = { "qwen-image-2.1": "Image, Avatars", "qwen-image-2.1-turbo": "Image", "ltx-2.5": "Video", "seedvr2-7b": "Upscale",
   birefnet: "Remove background", facefusion: "Face Swap, Avatars" };
 const SCREENS = { image: "Image", video: "Video", faceswap: "Face Swap", avatars: "Avatars", gallery: "Gallery" };
+// first run: the starter set (checked) and what each one is for
+const ESSENTIALS = [["qwen-image-2.1-turbo", "Image · fast drafts, ready first", true], ["birefnet", "Remove background from any result", true],
+  ["seedvr2-7b", "Upscale results ×2 or ×4", true], ["facefusion", "Face Swap and avatar likeness", false]];
+const ALSO = { "qwen-image-2.1": "Best quality", "ltx-2.5": "Video with sound" };
+const PICTURES = [["qwen-image-2.1", "Image"], ["birefnet", "Remove background"], ["seedvr2-7b", "Upscale ×4"], ["ltx-2.5", "Video"]];
 
 const thumb = (id, cls = "mdl-thumb") => h("img", { class: cls, src: `assets/models/${id}.jpg`, alt: "", loading: "lazy" });
 // "13.3", "0.44", "812": GB as the catalog writes them (decimal)
@@ -67,6 +72,7 @@ export function modelsView() {
     try { return JSON.parse(sessionStorage.getItem("models-from") || "null"); } catch { return null; } finally { sessionStorage.removeItem("models-from"); }
   })();
   let disk = null, diskKey = "", checking = false, ringed = false;
+  const checked = new Set(ESSENTIALS.filter((e) => e[2]).map((e) => e[0]));
 
   const checkNote = h("span", { class: "mdl-checked", role: "status" });
   const checkBtn = button("secondary", "Check for updates", { icon: ICON.refresh, onClick: async () => {
@@ -193,6 +199,54 @@ export function modelsView() {
     } catch (e) { toast(e.message, true); }
   }
 
+  // ---- first run: one decision, one primary button --------------------------------------------------------------
+  function starter() {
+    const byId = Object.fromEntries(state.models.map((m) => [m.id, m]));
+    const pick = ESSENTIALS.filter(([id]) => byId[id]);
+    const total = () => pick.filter(([id]) => checked.has(id)).reduce((a, [id]) => a + byId[id].size_gb * 1e9, 0);
+    const go = button("primary", "Install", { icon: "download", onClick: async () => {
+      go.disabled = true;
+      for (const [id] of pick.filter(([i]) => checked.has(i))) {
+        try { await api.install(id); } catch (e) { toast(e.message, true); break; }
+      }
+      go.disabled = false;
+    } });
+    const label = go.lastChild;
+    const note = h("span", { class: "mdl-muted" });
+    const sum = () => {
+      const n = pick.filter(([id]) => checked.has(id)).length, t = total();
+      label.textContent = n ? `Install ${n} ${n === 1 ? "model" : "models"} · ${gbs(t)} GB` : "Pick a model to install";
+      go.disabled = !n;
+      note.textContent = n ? [minutes(t, typicalBps()).replace(/^a/, "A"), disk && `${gbs(Math.max(0, disk.free - t))} GB free after`].filter(Boolean).join(" · ") : "";
+    };
+    const opts = pick.map(([id, meta]) => {
+      const m = byId[id];
+      const box = h("input", { type: "checkbox", checked: checked.has(id), "aria-describedby": `mdl-opt-${id}`,
+        onchange: () => { box.checked ? checked.add(id) : checked.delete(id); opt.classList.toggle("on", box.checked); sum(); } });
+      const opt = h("label", { class: `mdl-opt${checked.has(id) ? " on" : ""}` }, box,
+        h("span", { class: "mdl-opt-text" }, h("b", {}, m.name), h("small", { id: `mdl-opt-${id}` }, meta)),
+        h("span", { class: "mdl-size" }, `${gbs(m.size_gb * 1e9)} GB`));
+      return opt;
+    });
+    sum();
+    const ram = state.system?.ram_total;
+    const mac = [ram && `${Math.round(ram / 2 ** 30)} GB memory`, disk && `${gbs(disk.free)} GB free`].filter(Boolean).join(", ");
+    const also = state.models.filter((m) => ALSO[m.id]);
+    return [
+      h("section", { class: "mdl-start", "aria-labelledby": "mdl-start-title" },
+        h("div", { class: "mdl-start-text" },
+          h("h2", { id: "mdl-start-title" }, "Start with the essentials"),
+          h("p", { class: "mdl-muted" }, `Picked for this Mac${mac ? ` (${mac})` : ""}. Downloads run in the background; you can start making images as soon as the first one lands.`),
+          h("div", { class: "mdl-opts", role: "group", "aria-label": "Starter models" }, opts),
+          h("div", { class: "mdl-go" }, go, note)),
+        h("div", { class: "mdl-pics", "aria-hidden": "true" }, PICTURES.map(([id, cap]) => h("figure", {}, thumb(id, ""), h("figcaption", {}, cap))))),
+      also.length > 0 && h("h2", { class: "mdl-lbl" }, "Also available"),
+      also.length > 0 && h("div", { class: "mdl-also" }, also.map((m) => h("div", { class: "mdl-also-card" }, thumb(m.id),
+        h("div", { class: "mdl-main" }, h("h3", {}, m.name), h("p", {}, ALSO[m.id])),
+        button("secondary", `Install · ${gbs(m.size_gb * 1e9)} GB`, { onClick: () => api.install(m.id).catch((e) => toast(e.message, true)) })))),
+    ];
+  }
+
   // ---- news: models that came out after this version -------------------------------------------------------------
   function news() {
     const items = state.updates?.models?.new || [];
@@ -215,6 +269,12 @@ export function modelsView() {
     sub.textContent = first ? "Nothing installed yet. Everything runs offline once installed." : "Everything runs offline once installed. Install only what you use.";
     // keep keyboard focus across the progress polls: put it back on the same control after the rows are rebuilt
     const active = document.activeElement, row$ = active?.closest?.(".mdl-row"), at = row$ && [...row$.querySelectorAll("button, a")].indexOf(active);
+    if (first) { // rebuilt only when what it says changes: the checkboxes keep their state and focus
+      const k = `first:${Math.round(state.system?.ram_total / 2 ** 30) || ""}:${disk ? Math.round(disk.free / 1e9) : ""}`;
+      if (shown !== k) body.replaceChildren(...starter().filter(Boolean));
+      shown = k;
+      return;
+    }
     // The list's layout is rebuilt only when it changes; otherwise only the rows (and the drive) whose content changed are
     // swapped, so an open ⋯ menu keeps its button and a progress tick leaves the other rows alone.
     const rowKey = (m) => JSON.stringify([m.status, m.update, disk?.free, m.status.state === "downloading" && speeds.get(m.id)?.bps]);
@@ -251,7 +311,7 @@ export function modelsView() {
   }
 
   const off = subscribe((w) => {
-    if (w === "models" || w === "updates") render();
+    if (w === "models" || w === "updates" || (w === "system" && shown.startsWith("first:"))) render();
     if (w === "updates") renderCheck();
   });
   const tick = setInterval(() => { renderCheck(); if (state.models.some((m) => m.status.state === "downloading")) refreshDisk(); }, 15000);
