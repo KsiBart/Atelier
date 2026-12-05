@@ -53,3 +53,79 @@ def test_mask_paints_every_latent_tile_that_holds_border():
     m = np.asarray(mask).reshape(1376 // 16, 16, 768 // 16, 16).min(axis=(1, 3))
     white = (np.asarray(pad) == 255).all(axis=2).reshape(1376 // 16, 16, 768 // 16, 16).any(axis=(1, 3))
     assert (m[white] == 255).all()
+
+
+def _scene(w, h, seed=0):
+    """A textured, non-repeating picture: smooth noise at several scales."""
+    rng = np.random.default_rng(seed)
+    a = sum(np.asarray(Image.fromarray(rng.integers(0, 255, (h // s + 1, w // s + 1, 3), dtype=np.uint8)).resize((w, h), Image.BICUBIC), np.float32) / 3 for s in (16, 32, 64))
+    return Image.fromarray(a.clip(0, 255).astype(np.uint8))
+
+
+def _extended(src, shape, fill):
+    """src on a canvas for `shape`, the new area filled by fill(canvas array, x, y)."""
+    box = outpaint.canvas(*src.size, shape)
+    a = fill(np.zeros((box[1], box[0], 3), np.uint8), box)
+    out = Image.fromarray(a)
+    out.paste(src, box[2:])
+    return out, box
+
+
+def test_check_passes_a_natural_continuation():
+    big = _scene(1600, 900, seed=3)  # the "scene": the original is its middle, the extension the rest
+    src = big.crop((450, 0, 1150, 900))
+    out, box = _extended(src, "16:9", lambda a, b: np.asarray(big.resize((b[0], b[1]))))
+    out.paste(src, box[2:])
+    ok, score, why = outpaint.check(out, box)
+    assert ok, why
+
+
+def test_check_rejects_white_and_flat_borders():
+    src = _scene(700, 900)
+    white, box = _extended(src, "16:9", lambda a, b: a + 255)
+    assert outpaint.check(white, box)[2].startswith("white borders")
+    grey, box = _extended(src, "16:9", lambda a, b: a + 128)
+    ok, _, why = outpaint.check(grey, box)
+    assert not ok and "flat" in why
+
+
+def test_check_rejects_a_mirrored_or_repeated_copy():
+    src = _scene(700, 900, seed=5)
+    s = np.asarray(src)
+
+    def mirror(a, b):
+        x = b[2]
+        a[:, :x] = s[:, :x][:, ::-1]
+        a[:, x + 700 :] = s[:, -(b[0] - x - 700) :][:, ::-1]
+        return a
+
+    def repeat(a, b):
+        x = b[2]
+        a[:, :x] = s[:, -x:]
+        a[:, x + 700 :] = s[:, : b[0] - x - 700]
+        return a
+
+    for fill in (mirror, repeat):
+        out, box = _extended(src, "16:9", fill)
+        ok, _, why = outpaint.check(out, box)
+        assert not ok and "copy" in why, fill.__name__
+
+
+def test_check_rejects_an_extra_face_and_scores_the_worst_highest():
+    big = _scene(1600, 900, seed=3)
+    src = big.crop((450, 0, 1150, 900))
+    good, box = _extended(src, "16:9", lambda a, b: np.asarray(big.resize((b[0], b[1]))))
+    good.paste(src, box[2:])
+    assert outpaint.check(good, box, faces=(1, 2))[2] == "an extra face"
+    white, _ = _extended(src, "16:9", lambda a, b: a + 255)
+    assert outpaint.check(white, box)[1] > outpaint.check(good, box)[1]
+
+
+def test_check_rejects_an_off_white_border_that_is_not_pure_white():
+    src = Image.new("RGB", (700, 900), (120, 110, 100))  # a plain grey-brown backdrop, like a studio portrait
+    src.paste((30, 30, 60), (200, 500, 500, 900))  # a dark sweater
+    paper, box = _extended(src, "16:9", lambda a, b: a + np.array([232, 228, 222], np.uint8))  # off-white, below WHITE's 240
+    ok, _, why = outpaint.check(paper, box)
+    assert not ok and "colour break" in why
+    plain, box = _extended(src, "16:9", lambda a, b: a + np.array([120, 110, 100], np.uint8))  # the backdrop continues
+    assert "colour break" not in outpaint.check(plain, box)[2]

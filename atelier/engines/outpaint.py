@@ -77,3 +77,93 @@ def composite(src, painted, box: tuple[int, int, int, int]):
     out.paste(src.convert("RGB"), inner[:2], keep)
     return out
 
+
+
+# --- the automatic check of a try (engines/mlx_image.py runs up to TRIES and keeps the first that passes) ------------
+
+TRIES = 3
+# Tries after the first steer away from a kept border with true guidance (twice the time): the edit model often
+# keeps the white border of a studio portrait. Without guidance a landscape almost always passes at once.
+RETRY_GUIDANCE = 4.0
+RETRY_NEGATIVE = "white borders, blank margins, empty areas, frame, letterbox, plain white background, panels, seams"
+WHITE, FLAT, COPY, BREAK = 0.15, 0.35, 0.85, 40  # limits: extra near-white share, extra flat share, correlation with
+# the original, colour step across the seam (0-255 RGB distance)
+CHECK_SIZE = 512  # long side the check looks at
+
+
+def check(out, box: tuple[int, int, int, int], faces: tuple[int, int] | None = None) -> tuple[bool, float, str]:
+    """(passed, score: lower is better, what failed) for an extended picture `out` (full canvas, original at box).
+    Fails on borders that stayed white or flat (more than the original has), on a near or mirrored copy of the
+    original in the new area, and on more faces than the original had (faces = (original, result), when counted)."""
+    import numpy as np
+
+    cw, ch, x, y = box
+    k = CHECK_SIZE / max(cw, ch)
+    a = np.asarray(out.convert("RGB").resize((max(1, round(cw * k)), max(1, round(ch * k))))).astype(np.float32)
+    l, t = round(x * k), round(y * k)
+    r, b = a.shape[1] - l if x else a.shape[1], a.shape[0] - t if y else a.shape[0]  # the canvas is centred
+    inside = np.zeros(a.shape[:2], bool)
+    inside[t:b, l:r] = True
+    gray = a.mean(axis=2)
+
+    white = a.min(axis=2) >= 240
+    extra_white = white[~inside].mean() - white[inside].mean()
+    share = _block_mean(inside)  # 1: a block of the original, 0: of the new area
+    flat = _block_std(gray) < 0.25  # no texture at all, like a copied fill (a smooth wall still has some)
+    extra_flat = (flat[share == 0].mean() if (share == 0).any() else 0) - (flat[share == 1].mean() if (share == 1).any() else 0)
+    copy = max(_copy_score(gray, l, t, r, b), _copy_score(gray.T, t, l, b, r))
+    step = max(_seam_step(a, l, t, r, b), _seam_step(a.transpose(1, 0, 2), t, l, b, r))
+    face_dup = bool(faces and faces[1] > faces[0])
+
+    fails = [why for bad, why in ((extra_white > WHITE, "white borders"), (extra_flat > FLAT, "flat borders"),
+                                  (copy > COPY, "a copy of the picture in the new area"), (step > BREAK, "a colour break at the seam"),
+                                  (face_dup, "an extra face")) if bad]
+    score = max(0, extra_white) + max(0, extra_flat) + max(0, copy - 0.5) + step / 100 + face_dup
+    return not fails, round(float(score), 3), ", ".join(fails)
+
+
+def _blocks(v, n=8):
+    h, w = v.shape[0] // n * n, v.shape[1] // n * n
+    return v[:h, :w].reshape(h // n, n, w // n, n)
+
+
+def _block_std(v):
+    return _blocks(v).std(axis=(1, 3))
+
+
+def _block_mean(v):
+    return _blocks(v.astype("float32")).mean(axis=(1, 3))
+
+
+def _seam_step(a, l, t, r, b, n=4) -> float:
+    """How much more the colour changes across a left or right seam than just inside the original: the median, row by
+    row, of the distance between the n px on either side of the seam, minus that between the original's next two
+    n px bands. A continuation changes no more than the picture itself does; an off-white border does."""
+    import numpy as np
+
+    def step(x0, x1):  # x0: n px band ending at the seam side, x1: the band after it
+        return np.linalg.norm(a[t:b, x0:x0 + n].mean(axis=1) - a[t:b, x1:x1 + n].mean(axis=1), axis=1)
+
+    out = []
+    if l >= n:
+        out.append(np.median(step(l - n, l) - step(l, l + n)))
+    if a.shape[1] - r >= n:
+        out.append(np.median(step(r, r - n) - step(r - n, r - 2 * n)))
+    return float(max(out, default=0.0))
+
+
+def _copy_score(g, l, t, r, b) -> float:
+    """Highest correlation between a strip of new area left or right of the original (rows t..b) and any same-size
+    window of the original or its mirror image. Only strips with structure count: smooth walls correlate anyway."""
+    import numpy as np
+
+    best, orig = 0.0, g[t:b, l:r]
+    for strip in (g[t:b, max(0, l - (r - l)):l], g[t:b, r:r + (r - l)]):
+        if strip.shape[1] < 8 or strip.std() < 12:
+            continue
+        sw, s = strip.shape[1], (strip - strip.mean()) / (strip.std() + 1e-6)
+        for src in (orig, orig[:, ::-1]):
+            for x0 in range(0, src.shape[1] - sw + 1, 2):
+                win = src[:, x0:x0 + sw]
+                best = max(best, float((s * (win - win.mean())).mean() / (win.std() + 1e-6)))
+    return best

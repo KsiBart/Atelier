@@ -12,7 +12,8 @@ REST
                                      kind "remove_background", model "birefnet", params image -> a transparent PNG.
                                      Extend (outpaint): an image job (Qwen-Image) with params.image (an upload) and
                                      params.extend {"shape": "16:9"|"9:16"|"4:3"|"3:4"|"1:1"|"21:9"|"margin"}; prompt
-                                     optional (what the new area shows). The original keeps its pixels and size
+                                     optional (what the new area shows). The original keeps its pixels and size; up to 3 checked
+                                     tries, params.extend_note when none passed (the best one is kept)
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
   POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
