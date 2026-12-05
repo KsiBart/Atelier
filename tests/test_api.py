@@ -1265,3 +1265,19 @@ def test_presets_refuse_non_finite_numbers_and_never_drop_a_bad_kind_list():
         assert client.get("/api/prompts").json()["user_file"]  # this Mac sees the path; other devices get None (_local)
     finally:
         server.USER_PROMPTS.unlink(missing_ok=True)
+
+
+def test_face_swap_keeps_the_picked_names_with_the_run(monkeypatch):
+    """Face Swap sends the files' own names (or the examples' labels) with the job; the strip shows them after a restart."""
+    from atelier.engines import facefusion
+
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(facefusion, "swap", lambda sources, target, out, *a, **kw: out.write_bytes(b"jpeg"))
+    face = client.post("/api/samples/face-1.jpg").json()["name"]
+    target = client.put("/api/uploads/IMG_2041.jpg", content=b"jpeg").json()["name"]
+    params = {"source": face, "target": target, "enhance": True, "source_name": "Woman, 30s", "target_name": "IMG_2041.jpg"}
+    job = wait(client.post("/api/jobs", json={"kind": "faceswap", "model": "facefusion", "params": params}).json()["id"])
+    assert job["state"] == "done"
+    assert job["params"]["source_name"] == "Woman, 30s" and job["params"]["target_name"] == "IMG_2041.jpg"
+    saved = [json.loads(line) for line in config.JOBS_FILE.read_text().splitlines()]
+    assert any(j["id"] == job["id"] and j["params"]["target_name"] == "IMG_2041.jpg" for j in saved)
