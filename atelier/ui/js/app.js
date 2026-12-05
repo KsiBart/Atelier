@@ -39,14 +39,16 @@ function route() {
 function activity() {
   for (const kind of Object.keys(KINDS)) {
     const a = document.querySelector(`nav a[data-view="${kind}"]`);
-    const running = jobsOf(kind).some((j) => j.state === "running"), waits = waitingCount(kind), busy = running || waits > 0;
-    a.classList.toggle("busy", running);
+    const runs = jobsOf(kind).filter((j) => j.state === "running"), running = runs.length > 0, waits = waitingCount(kind), busy = running || waits > 0;
+    const mem = running && runs.every(memWait); // can't load its model yet: an amber ring, not the spinner (f-monitor-memory)
+    a.classList.toggle("busy", running && !mem);
+    a.classList.toggle("memwait", mem);
     let count = a.querySelector(".nav-count");
     if (!count) a.append(count = h("span", { class: "nav-count", "aria-hidden": "true" }));
     count.textContent = !running && waits ? String(waits) : "";
     a.classList.toggle("done-new", !busy && unseen.get(kind) === "done");
     a.classList.toggle("err-new", !busy && unseen.get(kind) === "error");
-    a.title = running ? `Running${waits ? ` · ${waits} waiting` : ""}` : waits ? `${waits} waiting`
+    a.title = mem ? "Waiting for memory" : running ? `Running${waits ? ` · ${waits} waiting` : ""}` : waits ? `${waits} waiting`
       : unseen.has(kind) ? (unseen.get(kind) === "error" ? "A job didn't finish" : "New result") : "";
     a.setAttribute("aria-description", a.title); // the count and the dots are not only visual
   }
