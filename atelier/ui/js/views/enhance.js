@@ -33,6 +33,7 @@ export function diffWords(mine, theirs) {
 console.assert(JSON.stringify(diffWords("a cat, sleeping", "A ginger cat sleeping soundly.")) ===
   '[{"text":"A","added":false},{"text":"ginger","added":true},{"text":"cat sleeping","added":false},{"text":"soundly.","added":true}]', "diffWords");
 
+const MAX_PROMPT = 4000; // prompt_helper.MAX_PROMPT
 const hostOf = (url) => { try { return new URL(url).hostname; } catch { return url || ""; } };
 const wait = (s) => (s >= 120 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
 // what each answer looks like: title, pill [word, tone], the buttons' order (the first one is the primary)
@@ -80,6 +81,7 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
     if (btn.hidden) return;
     const text = get().trim();
     if (!text) return toast("Write a prompt first", true);
+    if (text.length > MAX_PROMPT) return toast(`The prompt is over ${MAX_PROMPT} characters: shorten it to enhance it`, true); // the helper is never asked
     const focusIn = card.contains(document.activeElement) || document.activeElement === btn;
     ctrl?.abort();
     const me = (ctrl = new AbortController());
