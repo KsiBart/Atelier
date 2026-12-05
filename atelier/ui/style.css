@@ -1416,7 +1416,7 @@ dialog.av-sheet:not([open]) { display: none; }
 .photo-well .start-side .field { gap: 6px; }
 .photo-well .start-side .field label { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; }
 .photo-well .start-examples:empty { display: none; }
-.icomposer .make-why .link-btn { display: inline; min-height: 0; font-size: inherit; padding: 6px 2px; margin: -6px 0; }
+.icomposer .make-why .link-btn { text-decoration: none; display: inline; min-height: 0; font-size: inherit; padding: 6px 2px; margin: -6px 0; }
 /* 1280×800: Try is one line (More… stays at its end), so Generate never leaves the screen and the photo well shows */
 @media (max-height: 860px) {
   .icomposer .chip-row:has(> .link-btn[aria-expanded="false"]) { flex-wrap: nowrap; overflow: hidden; }
