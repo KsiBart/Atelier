@@ -494,8 +494,9 @@ def run(job, step, progress) -> list[Path]:
             name = f"{uuid.uuid4().hex[:12]}.png"
             frame.replace(config.UPLOADS / name)
             p["image"] = name  # Reuse and the gallery show the start frame; it is an ordinary upload now
+            p["start_drawn"] = True  # drawn here, not given: the face lock's Try again draws a new one
         before = 0 if given else 0.33
-        files = step("ltx_video", job.model, {k: v for k, v in p.items() if k not in ("avatar", "avatars")},
+        files = step("ltx_video", job.model, {k: v for k, v in p.items() if k not in ("avatar", "avatars", "start_drawn")},
                      lambda f, s: progress(before + f * (0.87 - before if lock else 0.97 - before), s), outputs=[])
         if lock:
             clip: list[str | None] = []

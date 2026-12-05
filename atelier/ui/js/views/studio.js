@@ -400,7 +400,8 @@ export function lockCard(job, index) {
   const who = avatarOf(team[0])?.name || "The avatar";
   const retry = button("secondary", "Try again", { icon: "reuse", compact: true, title: `Draw this ${what} again with a new seed and lock the face`, attrs: { "data-act": "lock-retry" },
     onClick: async () => {
-      const params = Object.fromEntries(Object.entries(job.params).filter(([k]) => !RETRY_DROP.includes(k) && k !== "seed"));
+      const drop = ["seed", ...(job.params.start_drawn ? ["image", "start_drawn"] : [])]; // a start frame the run drew is drawn again too
+      const params = Object.fromEntries(Object.entries(job.params).filter(([k]) => !RETRY_DROP.includes(k) && !drop.includes(k)));
       try { await api.submit(job.kind, job.model, job.kind === "image" ? { ...params, count: 1 } : params); toast(`Drawing the ${what} again`); } catch (e) { toast(e.message, true); }
     } });
   const log = button("quiet", "Show log", { compact: true, title: "Open this job in Monitor", attrs: { "data-act": "lock-log" }, onClick: () => showInMonitor(job.id) });
