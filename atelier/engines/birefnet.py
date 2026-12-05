@@ -14,7 +14,7 @@ from safetensors.torch import load_file
 from .. import config
 from ..models import installed_revision
 from . import MEMORY, output_path
-from .memory import cap_torch
+from .memory import cap_torch, empty_torch_cache
 
 SIZE = 1024
 MEAN, STD = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
@@ -64,7 +64,7 @@ class Engine:
             mask = self.mask(im)
         finally:
             if DEVICE == "mps":
-                torch.mps.empty_cache()
+                empty_torch_cache()
                 MEMORY["birefnet"] = torch.mps.current_allocated_memory()
         progress(0.8, f"Cutting out {im.width}×{im.height}")
         out = output_path(job, "png")
@@ -80,4 +80,4 @@ class Engine:
 
         gc.collect()
         if DEVICE == "mps":
-            torch.mps.empty_cache()
+            empty_torch_cache()

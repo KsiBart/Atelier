@@ -53,6 +53,35 @@ def cap_torch() -> int | None:
         return None
 
 
+def empty_torch_cache() -> None:
+    """torch.mps.empty_cache(), without freezing the app: empty_cache waits for every queued GPU command while it holds
+    the GIL, so the server and the window's websocket stopped for as long as the GPU had work queued (5.4 s measured,
+    2026-12-05). synchronize() waits without the GIL; empty_cache then only frees."""
+    import torch
+
+    torch.mps.synchronize()
+    torch.mps.empty_cache()
+
+
+def free_torch_modules(modules, chunk: int = 2 * 2**30) -> None:
+    """Give the GPU memory of these modules back a few GB at a time. Emptying the cache frees every cached buffer in
+    one call that holds the GIL: 0.6 s for LTX-2.5's 66 GB, during which the app does not answer. The modules are
+    unusable afterwards (their weights become meta tensors)."""
+    import torch
+
+    freed = 0
+    for module in modules:
+        for m in module.modules():
+            own = [*m.parameters(recurse=False), *m.buffers(recurse=False)]
+            if any(t.device.type != "meta" for t in own):
+                freed += sum(t.nbytes for t in own)
+                m._apply(lambda t: t.to("meta"), recurse=False)
+                if freed >= chunk:
+                    empty_torch_cache()
+                    freed = 0
+    empty_torch_cache()
+
+
 def release_mlx() -> None:
     """Give memory of dropped MLX models back to macOS: MLX keeps freed buffers in its own cache otherwise, so an
     "unloaded" model still held its tens of GB."""
