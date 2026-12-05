@@ -38,6 +38,12 @@ REST
                                      presets: {image: [...], video: [...]} (yours), user_file, error}
   POST   /api/prompts/presets        {kind, label, prompt, negative_prompt?, params} saves a preset in your prompts file
                                      (same label: replaced); DELETE /api/prompts/presets?kind=&label= removes one
+  GET    /api/prompts/helper         Settings test of the prompt helper (prompt_helper.py): {on, address, local, model,
+                                     models, state: ok|no_model|unreachable|timeout|error, message, warnings}. This Mac only
+  POST   /api/prompts/enhance        {kind: image|video, prompt} -> {enhanced, model, ms, address, local, warnings}: the
+                                     helper's rewrite, shown beside the owner's prompt (never written over it). Errors
+                                     {detail, state}: 409 off / no_model, 502 unreachable / empty / error, 504 timeout,
+                                     400 or 422 blocked. warnings: remote address, low memory. This Mac only
   GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
   POST   /api/pick-folder            native folder dialog (app window only) -> {"path"}
   POST   /api/open/{models|data|logs|prompts} reveal a folder (or your prompts file, created empty) in Finder
@@ -93,7 +99,7 @@ from urllib.parse import parse_qs
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
-from . import avatars, config, crashlog, engines, models, monitor, network, posters, safety, updates
+from . import avatars, config, crashlog, engines, models, monitor, network, posters, prompt_helper, safety, updates
 from .engines import outpaint
 from .jobs import Queue
 
@@ -834,6 +840,26 @@ def delete_preset(kind: str, label: str):
         presets[kind] = keep
         _write_user_prompts(data)
     return {"ok": True}
+
+
+@app.get("/api/prompts/helper")
+async def prompt_helper_status():
+    """The Settings test of the prompt helper: models loaded, or why it can't be used (state + message)."""
+    return await asyncio.to_thread(prompt_helper.status)
+
+
+@app.post("/api/prompts/enhance")
+async def enhance_prompt(request: Request):
+    body = await _body(request)
+    kind, prompt = body.get("kind"), body.get("prompt")
+    if kind not in ("image", "video"):
+        raise HTTPException(400, 'kind: "image" or "video"')
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > prompt_helper.MAX_PROMPT:
+        raise HTTPException(400, f"prompt: text, at most {prompt_helper.MAX_PROMPT} characters")
+    try:  # a slow helper must not stall the event loop
+        return await asyncio.to_thread(prompt_helper.enhance, kind, prompt)
+    except prompt_helper.HelperError as e:
+        return JSONResponse({"detail": e.message, "state": e.state}, status_code=e.status)
 
 
 def _restart_soon():
