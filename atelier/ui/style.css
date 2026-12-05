@@ -677,6 +677,7 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .vform { display: flex; flex-direction: column; gap: 18px; }
 .vform[inert] { opacity: .5; } /* first run: readable, visibly waiting for the model */
 .vcomposer textarea { min-height: 92px; height: 92px; }
+.vcomposer details summary { padding: 4px 0; } /* a 28 px target */
 .vcomposer .field label .opt { text-transform: none; letter-spacing: 0; font-weight: 500; }
 .make-why b { color: var(--text); font-weight: 560; }
 .start-slot { display: flex; align-items: center; gap: 12px; }

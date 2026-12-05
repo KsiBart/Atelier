@@ -187,7 +187,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {} } 
     // the job actually running (the one you are watching first), else the next in line; the rest are counted
     const active = jobs.filter((j) => j.state === "running");
     const waiting = jobs.filter((j) => j.state === "queued");
-    const running = active.find((j) => j.id === sel?.id) || active.at(-1) || waiting.at(-1);
+    const running = [...active, ...waiting].find((j) => j.id === sel?.id) || active.at(-1) || waiting.at(-1); // a selected waiting tile gets its own card and Stop
     const n = slides(sel);
     const focused = document.activeElement;
     const refocus = notes.contains(focused) ? focused.dataset.act : strip.contains(focused) ? focused.dataset.id : null;
