@@ -82,6 +82,8 @@ def check_address(value: str) -> str:
     parts = urllib.parse.urlsplit(value)
     if parts.scheme not in ("http", "https") or not parts.hostname or parts.query or parts.fragment or len(value) > 300:
         raise ValueError("prompt helper address: a full http:// address, such as http://127.0.0.1:47831/v1")
+    if "@" in parts.netloc:  # urllib never sends it as a login, and it would show in every message
+        raise ValueError("prompt helper address: without a user name or password (user:password@)")
     return value
 
 
@@ -89,7 +91,7 @@ _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))  # straig
 
 
 def _where(address: str) -> str:
-    return urllib.parse.urlsplit(address).netloc
+    return urllib.parse.urlsplit(address).netloc.rpartition("@")[2]  # never a password stored before check_address refused it
 
 
 def _call(address: str, path: str, timeout: float, body: dict | None = None) -> dict:

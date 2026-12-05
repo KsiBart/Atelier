@@ -165,7 +165,9 @@ def test_empty_and_noisy_answers(helper):
 def test_remote_address_warns_and_bad_settings_are_refused(helper):
     assert not prompt_helper.is_local("http://192.0.2.10:47832/v1") and prompt_helper.is_local("http://localhost:1/v1")
     assert "Remote" in prompt_helper._warnings("http://192.0.2.10:47832/v1")[0]
-    for bad in ({"prompt_helper_url": "ftp://x"}, {"prompt_helper_url": "127.0.0.1:47831"}, {"prompt_helper_timeout": 0}):
+    assert prompt_helper._where("http://user:secretpw@127.0.0.1:7912/v1") == "127.0.0.1:7912"
+    for bad in ({"prompt_helper_url": "ftp://x"}, {"prompt_helper_url": "127.0.0.1:47831"}, {"prompt_helper_timeout": 0},
+                {"prompt_helper_url": "http://user:secretpw@127.0.0.1:7912/v1"}):
         assert client.put("/api/settings", json=bad).status_code == 400
 
 
