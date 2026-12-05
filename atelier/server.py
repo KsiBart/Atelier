@@ -153,7 +153,8 @@ def dismiss_crash():
 
 @app.get("/api/info")
 def info():
-    return {"name": config.DISPLAY_NAME, "brand": config.BRAND, "version": updates.current(), "key_required": bool(config.settings()["access_key"])}
+    return {"name": config.DISPLAY_NAME, "brand": config.BRAND, "features": config.FEATURES, "version": updates.current(),
+            "key_required": bool(config.settings()["access_key"])}
 
 
 @app.middleware("http")
@@ -205,6 +206,8 @@ async def create_job(request: Request):
 def _create_job(body: dict) -> dict:
     if not isinstance(body, dict) or not isinstance(params := body.get("params") or {}, dict):
         raise HTTPException(400, "body: {kind, model, params} with params an object")
+    if body.get("kind") == "faceswap" and not config.FEATURES.get("face_swap"):
+        raise HTTPException(403, "Face swap is turned off in this build")
     if not isinstance(params.get("prompt", ""), str):
         raise HTTPException(400, "prompt: text")
     if any(str(k).startswith("_") for k in params):  # _refs etc. are set by avatars.py only

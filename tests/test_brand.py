@@ -38,3 +38,16 @@ def test_no_file_hard_codes_the_brand_name():
     hits = [str(p.relative_to(ROOT)) for p in ROOT.rglob("*")
             if p.suffix in {".py", ".js", ".html", ".css"} and name in p.read_text(errors="ignore")]
     assert hits == [], f"{name!r} is hard-coded in {hits}; read it from brand.json instead"
+
+
+def test_app_store_switches_gate_face_swap(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from atelier import server
+
+    assert set(config.FEATURES) >= {"face_swap", "face_lock", "unfiltered"}
+    monkeypatch.setitem(config.FEATURES, "face_swap", False)
+    client = TestClient(server.app)
+    assert client.get("/api/info").json()["features"]["face_swap"] is False
+    r = client.post("/api/jobs", json={"kind": "faceswap", "model": "facefusion", "params": {"source": "a.png", "target": "b.png"}})
+    assert r.status_code == 403

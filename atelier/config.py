@@ -34,6 +34,8 @@ except (OSError, KeyError, tomllib.TOMLDecodeError):
     APP_PKG = "atelier"
 BRAND = json.loads((Path(__file__).parent / "ui/brand/brand.json").read_text())
 DISPLAY_NAME = BRAND["name"]
+# Features the App Store restricts (face swap, face lock, no content filter): one shared switch each (see its _about)
+FEATURES = {k: v for k, v in json.loads((Path(__file__).parent / "ui/brand/features.json").read_text()).items() if not k.startswith("_")}
 
 
 def move_previous_folders(home: Path = Path.home(), volume: Path = Path("/Volumes/AI")) -> list[str]:

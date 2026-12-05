@@ -359,7 +359,7 @@ def test_other_devices_only_when_shared_only_allowed_routes_and_with_the_key():
         client.put("/api/settings", json={"access_key": "s3cret"})
         assert phone.get("/api/jobs").status_code == 401
         info = phone.get("/api/info").json()
-        assert info == {"name": config.DISPLAY_NAME, "brand": config.BRAND, "version": info["version"], "key_required": True}
+        assert info == {"name": config.DISPLAY_NAME, "brand": config.BRAND, "features": config.FEATURES, "version": info["version"], "key_required": True}
         assert phone.get("/brand/brand.json", headers={"Authorization": "Bearer s3cret"}).json()["name"] == config.DISPLAY_NAME  # the phone shows the same brand
         assert phone.get("/api/jobs", headers={"Authorization": "Bearer s3cret"}).status_code == 200
         assert phone.get("/api/system?key=s3cret").status_code == 200

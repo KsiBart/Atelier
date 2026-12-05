@@ -149,6 +149,7 @@ setInterval(() => {
 
 export async function boot() {
   state.brand = await fetch("brand/brand.json").then(r => r.json());
+  state.features = await fetch("brand/features.json").then(r => r.json());  // App Store-restricted switches
   document.title = state.brand.name;
   document.getElementById("brandName").textContent = state.brand.name;
   await Promise.all([api.models(), api.jobs(), api.settings(), api.updates(), api.avatars()]);

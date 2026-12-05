@@ -246,7 +246,7 @@ export function avatarPicker(form, rebuild) {
     h("div", { class: "field" },
       h("label", {}, "Avatars", h("output", {}, n && !ff ? h("a", { href: "#models" }, "Install FaceFusion for the closest likeness") : n > 1 ? "use their names in the prompt" : `up to ${MAX_TEAM}, 2 work best`)),
       h("div", { class: "chips" }, chip(null), ready.map(chip))),
-    n > 0 && ff && h("label", { class: "toggle", title: "FaceFusion puts each avatar's face onto its person in the result: the closest likeness, a few seconds more" }, lock, n > 1 ? "Lock the faces" : "Lock the face"));
+    n > 0 && ff && state.features?.face_lock !== false && h("label", { class: "toggle", title: "FaceFusion puts each avatar's face onto its person in the result: the closest likeness, a few seconds more" }, lock, n > 1 ? "Lock the faces" : "Lock the face"));
 }
 
 // "Mira", "Mira and Tomas", "Mira, Tomas and Kofi"

@@ -359,7 +359,7 @@ def run(job, step, progress) -> list[Path]:
         return _create(job, step, progress)
     p = job.params
     team_ = [get(i) for i in team(p)]
-    lock = p.get("face_lock", True) and facefusion.is_installed()
+    lock = p.get("face_lock", True) and config.FEATURES.get("face_lock") and facefusion.is_installed()
     notes: list[str] = []
     if job.kind == "image":
         photo = config.UPLOADS / p["edit_image"] if p.get("edit_image") else None

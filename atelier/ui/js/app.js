@@ -120,4 +120,8 @@ async function crashNotice() {
   el.hidden = false;
 }
 
-boot().then(() => { route(); badges(); crashNotice(); });
+boot().then(() => {
+  // App Store-restricted features switched off in brand/features.json disappear from the sidebar
+  document.querySelector('nav a[data-view="faceswap"]').hidden = state.features?.face_swap === false;
+  route(); badges(); crashNotice();
+});

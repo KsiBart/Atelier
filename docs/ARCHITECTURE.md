@@ -166,6 +166,8 @@ A job that runs out of memory while another engine's model sits idle in memory (
 
 ## Brand
 
+Features Apple restricts on the App Store (face swap, face lock, no content filter) have one switch each in `atelier/ui/brand/features.json`, shared with the iPhone build: the Mac hides and refuses a feature that is off (`config.FEATURES`, `/api/info` `features`). All are on until a build goes to App Store review.
+
 The product name, short name, repository, website and logo live only in `atelier/ui/brand/` (`brand.json` + `logo.svg`). The Python code reads them through `config.BRAND` / `config.DISPLAY_NAME`, the UI through `brand/brand.json`; `tests/test_brand.py` fails if the name is typed anywhere else under `atelier/`. After changing the logo, `scripts/apply_brand.sh` regenerates the app icon, the Dock icon, `marketing/icon-1024.png` and the DMG background. Folders, log names, the executable and the bundle id (`bundle_id`) follow the brand too. The old name **Atelier** stays only inside: the Python package, `ATELIER_HOME` and Bonjour (`_atelier._tcp`), so the iPhone app keeps finding Macs. The website lives in its own repository, KsiBart/denoir-site.
 
 ## Updates
