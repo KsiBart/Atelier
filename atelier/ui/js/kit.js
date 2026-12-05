@@ -78,7 +78,7 @@ export const ICONS = {
   face: svg('<circle cx="12" cy="9" r="4"/><path d="M4.5 20c1.2-3.6 4-5.6 7.5-5.6s6.3 2 7.5 5.6"/>'),
   // result actions (the Image boards): change this picture / make something new
   upscale: svg('<path d="M4 14v6h6M20 10V4h-6M4 20l7-7M20 4l-7 7"/>'),
-  cutout: svg('<path d="M12 3a5 5 0 0 1 5 5c0 3-2 5-2 7H9c0-2-2-4-2-7a5 5 0 0 1 5-5zM9 19h6M10 22h4"/>'),
+  cutout: svg('<path d="M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4"/><circle cx="12" cy="11" r="3"/>'), // the Gallery badge's cut-out (was a bulb)
   extend: svg('<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M3 9V3h6M21 15v6h-6M3 15v6h6M21 9V3h-6"/>'),
   edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
   animate: svg('<path d="M7 5v14l11-7z"/>'),

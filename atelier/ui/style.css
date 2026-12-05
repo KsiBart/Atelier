@@ -647,6 +647,13 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .g-meta dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .g-acts { display: flex; flex-wrap: wrap; gap: 8px; } /* two labels wider than the pane stack, not overflow */
 .g-acts .bt { flex: 1 1 0; min-width: max-content; height: 34px; padding: 0 8px; }
+/* G4: the primary says where it opens and what comes along; Change / Make groups as in Quick Look; a 150 px preview fits 900 px */
+.g-open small { font-size: 12px; font-weight: 500; } /* not faded: 4.5:1+ on the violet */
+.g-info .g-pv { max-height: 150px; aspect-ratio: auto; height: 150px; }
+.g-group h3 { margin: 0 0 6px; }
+.g-grid2 { display: flex; flex-wrap: wrap; gap: 6px; } /* two a row as they fit: "Remove background" is wider than half the pane */
+.g-grid2 .bt { flex: 1 1 auto; justify-content: flex-start; padding: 0 9px; }
+.g-grid2 .bt svg { color: var(--muted); }
 .g-rows { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
 .g-row { display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; }
 .g-row:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }

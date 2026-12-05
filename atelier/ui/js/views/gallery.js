@@ -5,7 +5,7 @@ import { api, avatarOf, jobsOf, screenOf, state, subscribe, teamOf } from "../st
 import { button, contextMenu, emptyState, fmt, friendlyError, jobTime, kindLabel, modelName, moreMenu, openMenu, rovingFocus, statusText } from "../kit.js";
 import { downloadButton, h, isVideo, lightbox, media, mediaUrl, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
-import { nth, openInStudio, plainPrompt, useIn } from "./studio.js";
+import { lightboxActions, nth, openInStudio, plainPrompt, useIn } from "./studio.js";
 
 const svg = (body, fill = false) => `<svg viewBox="0 0 24 24" aria-hidden="true"${fill ? ' class="f"' : ""}>${body}</svg>`;
 const I = {
@@ -19,7 +19,7 @@ const I = {
   upscaled: svg('<path d="M4 14v6h6M20 10V4h-6M4 20l6-6M20 4l-6 6"/>'),
   cutout: svg('<path d="M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4"/><circle cx="12" cy="11" r="3"/>'),
   open: svg('<path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'),
-  look: svg('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+  zoom: svg('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M11 8v6M8 11h6"/>'),
   reuse: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>'),
   video: svg('<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>'),
   compare: svg('<rect x="3" y="5" width="8" height="14" rx="1.5"/><rect x="13" y="5" width="8" height="14" rx="1.5"/>'),
@@ -89,15 +89,19 @@ const favourite = (j, on = !j.params.favourite) => api.favourite(j.id, on).catch
 const reveal = (j) => api.reveal(j.id).catch(oops);
 const handoff = (kind, j, index = 0) => useIn(kind, j, index).catch(oops);
 
+// "Open in Image": the one name for opening a result on its own screen with its prompt and settings (rule R2 "One name
+// per action"; "Reuse settings" is only said on the screen that made it)
+export const openLabel = (j) => `Open in ${SCREENS[screenOf(j.kind)] || kindLabel(j.kind)}`;
+
 // The ⋯ menu of a tile (and its right-click menu): open first, Move to Trash last, red, with Undo
 function tileMenu(j, { look } = {}) {
   const n = j.outputs.length, video = videoRun(j);
   return () => [
-    { label: "Open", kbd: "↩", icon: I.open, run: () => openInStudio(j, 0) },
-    look && { label: "Quick Look", kbd: "Space", icon: I.look, run: look },
+    { label: openLabel(j), kbd: "↩", icon: I.open, title: "Open it on its screen with its prompt and settings", run: () => openInStudio(j, 0) },
+    look && { label: "Quick Look", kbd: "Space", icon: I.zoom, run: look },
     "-",
-    { label: "Reuse settings", icon: I.reuse, title: "Open it with its prompt and settings filled in", run: () => openInStudio(j, 0) },
-    !video && { label: "Animate in Video", icon: I.video, run: () => handoff("video", j) },
+    !video ? { label: "Animate in Video", icon: I.video, run: () => handoff("video", j) }
+      : state.features?.face_swap !== false && screenOf(j.kind) !== "faceswap" && { label: "Use in Face Swap", icon: I.swap, run: () => handoff("faceswap", j) },
     n > 1 && !video && { label: `Compare the ${n} images`, kbd: "⌘K", icon: I.compare, run: () => openCompare(j) },
     "-",
     { label: j.params.favourite ? "Remove from Favourites" : "Add to Favourites", kbd: "⌘L", icon: I.heart, run: () => favourite(j) },
@@ -253,7 +257,10 @@ export function galleryView() {
     const head = h("div", { class: "g-info-head" }, h("h2", {}, "Info"), h("kbd", { class: "g-k", "aria-hidden": "true" }, "⌘I"));
     if (!j || !finished(j)) return pane.replaceChildren(head, h("p", { class: "g-info-none" }, "Select a picture or video to see its prompt, settings and files."));
     const n = j.outputs.length, i = Math.min(at, n - 1), p = j.params, out = j.outputs[i], video = isVideo(out);
-    const screen = screenOf(j.kind), length = p.duration ?? p.seconds, team = teamOf(p);
+    const length = p.duration ?? p.seconds, team = teamOf(p);
+    const { change, make } = lightboxActions(j, i);
+    const openBtn = button("primary", openLabel(j), { icon: I.open, cls: "g-open", onClick: () => openInStudio(j, i) });
+    openBtn.append(h("small", {}, "· prompt and settings"));
     const seed = typeof p.seed === "number" ? (p.extend ? p.seed : p.seed + nth(out)) : null; // file n of a run: the run's seed + n
     const files = h("dd", {}, `${n} ${(out.split(".").pop() || "").toUpperCase()}`);
     fileSizes(j).then((bytes) => { if (bytes) files.textContent = `${n} ${(out.split(".").pop() || "").toUpperCase()} · ${size(bytes)}`; });
@@ -276,13 +283,13 @@ export function galleryView() {
         row("Length", video && length && fmt.duration(length)),
         row("Made", [fmt.date(j.created), jobTime(j)].filter(Boolean).join(" · ")), // as Quick Look: "Today, 15:18 · 18 s"
         [h("dt", {}, "Files"), files]),
+      // G4: one primary, then the same Change / Make groups as Quick Look, so the next step is one click from the grid
       h("div", { class: "g-acts" },
-        button("primary", `Open in ${SCREENS[screen] || kindLabel(j.kind)}`, { icon: I.open, onClick: () => openInStudio(j, i) }),
-        !video ? button("secondary", "Animate in Video", { icon: I.video, onClick: () => handoff("video", j, i) })
-          : state.features?.face_swap !== false && screen !== "faceswap" && button("secondary", "Use in Face Swap", { icon: I.swap, onClick: () => handoff("faceswap", j, i) })),
+        openBtn),
+      change.length > 0 && h("section", { class: "g-group" }, h("h3", { class: "g-ptitle" }, "Change this picture"), h("div", { class: "g-grid2" }, change)),
+      make.length > 0 && h("section", { class: "g-group" }, h("h3", { class: "g-ptitle" }, "Make something new"), h("div", { class: "g-grid2" }, make)),
       h("div", { class: "g-rows" },
         n > 1 && !video && link(`Compare the ${n} images`, I.compare, () => openCompare(j), "⌘K"),
-        link("Reuse settings", I.reuse, () => openInStudio(j, 0)),
         link("Download", I.download, () => download(j), "⌘S"),
         link("Show in Finder", I.finder, () => reveal(j)),
         link(n > 1 ? `Move ${noun(j)} to Trash` : "Move to Trash", I.trash, () => trashRun(j), "⌘⌫", true))].filter(Boolean));
