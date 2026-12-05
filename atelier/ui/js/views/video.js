@@ -1,7 +1,7 @@
 import { dropZone, h, toast } from "../ui.js";
 import { ago, aspectOf, avatarPicker, fit, generate, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames, withPeople } from "./studio.js";
 import { api, jobsOf, state, subscribe, teamOf } from "../store.js";
-import { button, fmt, icon, makeRow, missingModel, modelName, rovingFocus, statusText, stopButton, waitingIndex } from "../kit.js";
+import { button, didntFinish, fmt, icon, makeRow, missingModel, modelName, rovingFocus, statusText, stopButton, waitingIndex } from "../kit.js";
 import { openQueue } from "./queue.js";
 import { enhancer } from "./enhance.js";
 
@@ -112,17 +112,61 @@ function progressCard(job, { others }) {
     h("div", { class: `bar${loading ? " load" : ""}` }, h("i", { style: `width:${Math.round(p * 100)}%` })));
 }
 
-// The stage while a run has no clip yet (v5): its draft frame or start image at the clip's shape, never the welcome
+// The stage while a run has no clip yet (v5): its draft frame or start image at the clip's shape, never the welcome.
+// A run that didn't finish keeps the same frame, dimmed, with its error card on it (R2 V1).
 let busyEl = null;
 function busyStage(job) {
-  const src = previewOf(job), key = `${job.id}|${src}|${job.state}`;
+  const failed = job.state === "error";
+  const src = failed ? (job.params.image ? `/uploads/${encodeURIComponent(job.params.image)}` : null) : previewOf(job), key = `${job.id}|${src}|${job.state}`;
   if (busyEl?.dataset.key === key) return busyEl;
   const { width = 1280, height = 704 } = job.params;
-  const label = draftReady(job) ? `Draft preview · ${width / 2}×${height / 2}` : src ? "Start image" : job.state === "queued" ? "Waiting to start" : job.params.fast ? "The clip shows here when it is done" : "The draft frame shows here";
-  busyEl = h("figure", { class: "busy-frame", "data-key": key, style: `--ar:${width / height}` },
+  const label = failed ? null : draftReady(job) ? `Draft preview · ${width / 2}×${height / 2}` : src ? "Start image" : job.state === "queued" ? "Waiting to start" : job.params.fast ? "The clip shows here when it is done" : "The draft frame shows here";
+  busyEl = h("figure", { class: `busy-frame${failed ? " failed" : ""}`, "data-key": key, "data-notes": "", style: `--ar:${width / height}` },
     src && h("img", { src, alt: "", onerror: (e) => e.target.remove() }),
-    h("figcaption", {}, label));
+    label && h("figcaption", {}, label));
   return busyEl;
+}
+
+// ---- a run that didn't finish (R2 V1): its own tile and frame, until you remove it -------------------------------
+const removing = new Set(); // runs removed with Undo still possible: hidden here, deleted when the Undo toast goes
+const failedRun = (j) => j.kind === "video" && j.state === "error" && !j.outputs.length && !removing.has(j.id) && !/^Stopped\b/.test(j.error || ""); // a stop is not a failure
+function failTile(j, { sel, pick }) {
+  const why = didntFinish(j), prompt = plainPrompt(j.params) || "Video";
+  return h("div", { class: `thumb fail${sel ? " sel" : ""}`, role: "option", "aria-selected": String(sel), "data-id": j.id, onclick: pick,
+    title: `${why.line} · ${prompt}`, "aria-label": `Didn't finish · ${prompt}` },
+    j.params.image && h("img", { src: `/uploads/${encodeURIComponent(j.params.image)}`, alt: "", onerror: (e) => e.target.remove() }),
+    sel && h("span", { class: "check", "aria-label": "Shown" }),
+    h("span", { class: "fail-mark" }, icon("alert"), "Didn't finish"));
+}
+// Out of memory while another model of this app still holds memory: name it, with the Monitor's own Unload
+const engineModel = (name) => {
+  const ids = state.models.filter((m) => m.engine === name).map((m) => m.id);
+  const last = [...state.jobs.values()].filter((j) => ids.includes(j.model)).sort((a, b) => (b.started || 0) - (a.started || 0))[0];
+  return modelName(last?.model || ids[0]) || name;
+};
+function stillLoaded(job) {
+  if (!/memory/i.test(job.error || "")) return null;
+  const mine = state.models.find((m) => m.id === job.model)?.engine;
+  const others = (state.system?.engines || []).filter((e) => e.name !== mine);
+  if (!others.length) return null;
+  return h("div", { class: "still-loaded" }, others.map((e) => {
+    const name = engineModel(e.name);
+    const row = h("p", {}, h("span", {}, "Still loaded: "), h("b", {}, [name, e.memory && fmt.bytes(e.memory, { memory: true })].filter(Boolean).join(" · ")),
+      button("secondary", "Unload", { compact: true, title: `Free the memory ${name} holds (as Monitor's Unload)`,
+        onClick: () => api.unloadEngine(e.name).then(() => { toast(`${name} unloaded`); row.remove(); }, (err) => toast(`Couldn't unload ${name}: ${err.message}`, true)) }));
+    return row;
+  }));
+}
+
+// The toolbar under a run without a clip (running, waiting or didn't finish): what it is, Reuse settings, Remove
+function runBar(job, { reuse, remove }) {
+  const when = job.state === "error" ? `failed ${since(job)}` : job.state === "queued" ? "waiting" : job.started ? `started ${since({ finished: job.started })}` : "starting";
+  const [first, ...rest] = [plainPrompt(job.params) || "Video", `${secondsOf(job.params)} s`, shapeOf(job.params), job.params.fast ? "Fast" : "Best", modelName(job.model), when].filter(Boolean);
+  return h("div", { class: "result-bar", role: "group", "aria-label": "Run" },
+    h("p", { class: "result-caption", title: job.params.prompt || null }, h("b", {}, first), h("span", { class: "cap-meta" }, rest.join(" · "))),
+    h("div", { class: "result-acts" },
+      button("secondary", "Reuse settings", { icon: "reuse", title: "Put this run's prompt and settings back on the left", onClick: () => reuse(job) }),
+      job.state === "error" && button("secondary", "Remove", { icon: "trash", title: "Remove this run from the strip (Undo in the message)", onClick: () => remove(job) })));
 }
 
 const installedVideo = () => state.models.filter((m) => m.kind === "video" && m.status.state === "installed");
@@ -266,6 +310,10 @@ export function videoView() {
       build();
     },
     look: {
+      failed: failedRun,
+      failTile,
+      errorNote: stillLoaded,
+      bar: (j) => runBar(j, { reuse, remove: removeRun }),
       empty: () => {
         if (installedVideo().length) return null;
         const m = state.models.find((x) => x.kind === "video");
@@ -281,6 +329,14 @@ export function videoView() {
     },
   });
   root.classList.add("studio-video");
+  // Remove a run that didn't finish: gone from the strip at once, deleted when the Undo toast has gone
+  // shortcut: a window closed within those 8 s keeps the run; a server-side undo would need the job record kept
+  function removeRun(job) {
+    removing.add(job.id);
+    root.render();
+    const timer = setTimeout(() => { if (removing.delete(job.id)) api.remove(job.id).catch((e) => toast(e.message, true)); }, 8200);
+    toast("Run removed", false, { label: "Undo", run: () => { clearTimeout(timer); removing.delete(job.id); root.render(); } });
+  }
   return root;
 }
 

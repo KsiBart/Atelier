@@ -1185,7 +1185,7 @@ nav a .nav-count:empty { display: none; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .vseg button.on { background: var(--panel); box-shadow: 0 1px 2px #0002, inset 0 0 0 1px color-mix(in srgb, var(--focus) 60%, transparent); } }
 
 /* the run: its draft frame (or start image) at the clip's shape above the card, never the welcome text */
-.busy-frame { position: relative; margin: 0 0 160px; width: min(100cqw, calc((100cqh - 170px) * var(--ar))); aspect-ratio: var(--ar); border-radius: 12px; overflow: hidden; background: var(--panel-2); box-shadow: 0 30px 80px -30px #000; }
+.busy-frame { position: relative; margin: 0; width: min(100cqw, calc(100cqh * var(--ar))); aspect-ratio: var(--ar); border-radius: 12px; overflow: hidden; background: var(--panel-2); box-shadow: 0 30px 80px -30px #000; }
 .busy-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .busy-frame::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, #ffffff10 50%, transparent 70%); animation: shine 1.8s infinite; }
 .busy-frame figcaption { position: absolute; left: 12px; top: 12px; z-index: 1; padding: 3px 8px; border-radius: 6px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); color: #fff; font-size: 12px; font-weight: 600; }
@@ -1215,6 +1215,19 @@ nav a .nav-count:empty { display: none; }
 .studio-video .result-acts { flex: none; flex-wrap: nowrap; }
 .studio-video .result-acts .grow { display: none; }
 .strip-empty { align-self: flex-end; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+/* R2 V1: a run that didn't finish keeps its tile and frame (a dark frame, its start image dimmed) with the card on it */
+.busy-frame > .stage-notes { left: 16px; right: 16px; bottom: 16px; width: auto; transform: none; }
+.busy-frame > .stage-notes:has(.err-card) { top: 0; bottom: 0; left: 0; right: 0; display: grid; place-items: center; padding: 16px; }
+.busy-frame > .stage-notes .err-card { width: min(460px, 100%); }
+.busy-frame.failed { background: #141418; }
+.busy-frame.failed img { filter: brightness(.38) saturate(.6); }
+.busy-frame.failed::after { content: none; }
+.still-loaded p { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; margin: 8px 0 0; font-size: 12.5px; color: var(--muted); }
+.still-loaded b { color: var(--text); font-weight: 600; }
+.strip .thumb.fail { background: #141418; border-color: color-mix(in srgb, var(--err) 65%, var(--border)); }
+.thumb.fail img { filter: brightness(.4) saturate(.6); }
+.thumb.fail .fail-mark { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; color: #fff; font-size: 11.5px; font-weight: 600; text-align: center; }
+.thumb.fail .fail-mark svg { width: 18px; height: 18px; color: #f87171; }
 .vmissing { width: min(520px, 92%); }
 .vmissing .missing-model { padding: 22px 24px; }
 .vmissing .missing-acts { flex-direction: row-reverse; justify-content: flex-start; }
