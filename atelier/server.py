@@ -104,7 +104,7 @@ from collections import deque
 from dataclasses import asdict
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi import Depends, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse, Response
 from urllib.parse import parse_qs
 from fastapi.staticfiles import StaticFiles
@@ -177,11 +177,17 @@ async def _body(request: Request, empty_ok: bool = False) -> dict:
         return {}
     try:
         body = json.loads(raw)
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: thousands of nested [ [
         raise HTTPException(400, "body: a JSON object") from None
     if not isinstance(body, dict):
         raise HTTPException(400, "body: a JSON object")
     return body
+
+
+async def _json(request: Request) -> dict:
+    """_body() for a route that takes the body as an argument: FastAPI's own 422 for a bad body could turn into a 500
+    (it echoes the input, which JSON cannot hold for 1e400 or deep nesting)."""
+    return await _body(request)
 
 
 @app.get("/api/crash")
@@ -468,7 +474,7 @@ def get_queue():
 
 
 @app.put("/api/queue")
-def reorder_queue(body: dict):
+def reorder_queue(body: dict = Depends(_json)):
     """The queue drawer's drag to reorder: {"waiting": [every waiting job id, in the new order]}."""
     ids = body.get("waiting")
     if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
@@ -480,7 +486,7 @@ def reorder_queue(body: dict):
 
 
 @app.post("/api/jobs/{job_id}/trash")
-def trash_outputs(job_id: str, body: dict):
+def trash_outputs(job_id: str, body: dict = Depends(_json)):
     """Move to Trash (result toolbars, Compare's "Delete the other n"): outputs `indices` go to the Trash, the run keeps
     the rest; every output: the whole run goes ("job": null). Undo with /untrash."""
     indices = body.get("indices")
@@ -498,7 +504,7 @@ def trash_outputs(job_id: str, body: dict):
 
 
 @app.post("/api/jobs/{job_id}/untrash")
-def untrash_outputs(job_id: str, body: dict):
+def untrash_outputs(job_id: str, body: dict = Depends(_json)):
     token = body.get("undo")
     if not isinstance(token, str) or queue._undo.get(token, ("",))[0] != job_id:
         raise HTTPException(404, "nothing to undo")
@@ -530,7 +536,7 @@ async def save_job(job_id: str, index: int | None = None):
 
 
 @app.post("/api/save")
-async def save_jobs(body: dict):
+async def save_jobs(body: dict = Depends(_json)):
     """The Gallery's bulk Download: every file of runs `ids` into one folder the user picks."""
     ids = body.get("ids")
     if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
@@ -954,7 +960,7 @@ def _write_user_prompts(data: dict) -> None:
 
 
 @app.post("/api/prompts/presets")
-def save_preset(body: dict):
+def save_preset(body: dict = Depends(_json)):
     """Save a screen's prompt and settings as a preset (a label you name) in your prompts file, under "presets"."""
     kind, label, prompt, params = body.get("kind"), body.get("label"), body.get("prompt"), body.get("params") or {}
     if kind not in ("image", "video"):
