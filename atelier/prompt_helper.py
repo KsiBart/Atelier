@@ -7,6 +7,7 @@ system proxy. A remote address works, and every answer says so (warnings). This 
 in the helper server: an empty model list is reported as "no model loaded".
 """
 
+import http.client
 import ipaddress
 import json
 import re
@@ -108,6 +109,8 @@ def _call(address: str, path: str, timeout: float, body: dict | None = None) -> 
                                               "again, or allow more time in Settings › Prompt helper.") from None
         raise HelperError(502, "unreachable", f"Nothing answers at {_where(address)}. Is the helper server running? Check "
                                               "the address in Settings › Prompt helper.") from None
+    except http.client.HTTPException as e:  # IncompleteRead: the connection closed partway through the answer
+        raise HelperError(502, "error", f"The helper at {_where(address)} stopped partway through its answer. Try again.") from None
     except (OSError, ValueError) as e:  # a reset connection, or an answer that is not JSON
         raise HelperError(502, "error", f"The helper at {_where(address)} gave an answer this app cannot read ({e}).") from None
 

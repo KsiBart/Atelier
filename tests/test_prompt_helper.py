@@ -25,6 +25,7 @@ class Fake:
     answer = "A ginger cat asleep on a wooden windowsill, rain on the glass, soft grey daylight."
     delay = 0.0
     chat_error = None  # (status, body) to answer the chat with
+    broken = None  # "partial": stop partway through the answer; "silent": close without answering; "drip": a byte at a time
     seen = []
 
 
@@ -49,6 +50,19 @@ class Handler(BaseHTTPRequestHandler):
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         Fake.seen.append(body)
         time.sleep(Fake.delay)
+        if Fake.broken == "silent":
+            return
+        if Fake.broken in ("partial", "drip"):
+            self.send_response(200)
+            self.send_header("Content-Length", "500")
+            self.end_headers()
+            if Fake.broken == "partial":
+                return self.wfile.write(b'{"choices": [{"message": {"content": "A red')
+            for _ in range(40):
+                self.wfile.write(b" ")
+                self.wfile.flush()
+                time.sleep(0.25)
+            return
         if Fake.chat_error:
             return self._send(*Fake.chat_error)
         self._send(200, {"model": body.get("model", "loaded-on-demand"), "choices": [{"message": {"role": "assistant", "content": Fake.answer}}]})
@@ -64,7 +78,7 @@ def server():
 
 @pytest.fixture
 def helper(server):
-    Fake.models, Fake.delay, Fake.chat_error, Fake.seen = ["qwen3.8-flash"], 0.0, None, []
+    Fake.models, Fake.delay, Fake.chat_error, Fake.seen, Fake.broken = ["qwen3.8-flash"], 0.0, None, [], None
     Fake.answer = "A ginger cat asleep on a wooden windowsill, rain on the glass, soft grey daylight."
     config.save_settings({"prompt_helper": True, "prompt_helper_url": server + "/", "prompt_helper_timeout": 5})
     yield server
@@ -193,3 +207,9 @@ def test_helper_calls_the_client_gave_up_on_leave_threads_for_uploads_and_jobs(m
             await asyncio.gather(*calls)
 
     assert asyncio.run(main()) == "upload written"
+
+
+def test_an_answer_cut_off_partway_is_a_502_in_plain_words(helper):
+    Fake.broken = "partial"
+    r = enhance()
+    assert r.status_code == 502 and r.json()["state"] == "error" and "partway" in r.json()["detail"]
