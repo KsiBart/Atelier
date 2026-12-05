@@ -24,6 +24,9 @@ REST
   POST   /api/jobs/{id}/untrash      {undo: token} puts them back in their places (while the app runs) -> job
   POST   /api/jobs/{id}/reveal       shows the output in Finder
   POST   /api/jobs/{id}/save?index=I save dialog (Downloads first), copies output I (or all of them) there -> {"saved": [paths]}
+  GET    /api/queue                  {"waiting": [job ids in the order they will start]} (this copy's queue)
+  PUT    /api/queue                  {"waiting": [the same ids, reordered]} -> the new order; 409 when the list is not
+                                     exactly the waiting jobs (one started or was added meanwhile). This Mac only
   PUT    /api/uploads/{name}         raw file body -> {"name": stored name}
   POST   /api/samples/{file}         copy an example input (ui/assets/samples, listed in index.json) to uploads -> {"name"}
   GET    /api/system                 monitor snapshot (the sampler's, at most 2 s old)
@@ -324,6 +327,23 @@ def delete_job(job_id: str, index: int | None = None):
         raise HTTPException(404)
     queue.delete(job_id, index)
     return {"ok": True}
+
+
+@app.get("/api/queue")
+def get_queue():
+    return {"waiting": queue.waiting()}
+
+
+@app.put("/api/queue")
+def reorder_queue(body: dict):
+    """The queue drawer's drag to reorder: {"waiting": [every waiting job id, in the new order]}."""
+    ids = body.get("waiting")
+    if not isinstance(ids, list) or not all(isinstance(i, str) for i in ids):
+        raise HTTPException(400, "waiting: a list of job ids")
+    try:
+        return {"waiting": queue.reorder(ids)}
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from None
 
 
 @app.post("/api/jobs/{job_id}/trash")

@@ -132,6 +132,21 @@ class Queue:
         for fn in list(self._listeners):  # other windows and phones drop it too
             fn({"id": job_id, "state": "deleted"})
 
+    def waiting(self) -> list[str]:
+        """Ids of this copy's waiting jobs in the order they will start."""
+        with self._cv:
+            return [i for i in self._pending if i in self.jobs]
+
+    def reorder(self, ids: list[str]) -> list[str]:
+        """Put the waiting jobs in this order. `ids` must be exactly the waiting jobs (a job may have started or been
+        added meanwhile: then nothing changes and ValueError says so)."""
+        with self._cv:
+            if len(set(ids)) != len(ids) or set(ids) != set(self._pending):
+                raise ValueError("the queue changed; reload it and try again")
+            self._pending[:] = ids
+            self._cv.notify_all()
+            return list(ids)
+
     def trash(self, job_id: str, indices: list[int]) -> str:
         """Move outputs `indices` of a finished run to the Trash (recoverable, Finder's Put Back works too); the job keeps
         the others, so at least one must stay. Returns an undo token for restore(), valid while this copy runs."""

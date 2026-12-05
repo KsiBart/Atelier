@@ -7,6 +7,7 @@ import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
 import { galleryView, modelsView, monitorView } from "./views/pages.js";
 import { settingsView } from "./views/settings.js";
+import { openQueue } from "./views/queue.js";
 import { videoView } from "./views/video.js";
 
 const VIEWS = { avatars: avatarsView, image: imageView, video: videoView, faceswap: faceswapView, gallery: galleryView, models: modelsView, monitor: monitorView, settings: settingsView };
@@ -112,9 +113,6 @@ function miniMonitor() {
   setGauge(mm.g.ram, s.ram_used / s.ram_total, `${gig(s.ram_used)} G`, `RAM · ${gig(s.ram_total)}`);
   setGauge(mm.g.cpu, (s.cpu_percent ?? 0) / 100, `${Math.round(s.cpu_percent ?? 0)}%`, "CPU");
 }
-
-// The queue: Monitor for now
-function openQueue() { location.hash = "monitor"; }
 
 // The brand block's second line: where this copy runs
 function brandLine() {

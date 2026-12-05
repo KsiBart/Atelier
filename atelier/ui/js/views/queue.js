@@ -1,0 +1,180 @@
+// Queue drawer (i3): slides over from the sidebar job card. The running job (Stop) and the waiting ones, which you
+// reorder by dragging (or with ↑ ↓ on a row's handle) or cancel, plus Cancel waiting. Order: GET/PUT /api/queue.
+
+import { api, jobsOf, screenOf, setting, state, subscribe } from "../store.js";
+import { h, pct, toast } from "../ui.js";
+import { plainPrompt } from "./studio.js";
+
+const KIND = { image: "Image", video: "Video", faceswap: "Face Swap", upscale: "Upscale", remove_background: "Remove background", avatar: "Avatar" };
+const ICON = {
+  image: '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="m21 16-5-5-9 9"/>',
+  video: '<rect x="3" y="6" width="13" height="12" rx="2"/><path d="m16 10 5-3v10l-5-3"/>',
+  faceswap: '<circle cx="9" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c1-3 3.5-4.5 6-4.5s5 1.5 6 4.5M14 14.6c2.4 0 4.5 1.4 5.5 4.4"/>',
+};
+const svg = (paths, cls = "") => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${paths}</svg>`;
+const GRIP = svg('<circle cx="9" cy="6" r="1.2"/><circle cx="15" cy="6" r="1.2"/><circle cx="9" cy="12" r="1.2"/><circle cx="15" cy="12" r="1.2"/><circle cx="9" cy="18" r="1.2"/><circle cx="15" cy="18" r="1.2"/>', "grip");
+const X = svg('<path d="M6 6l12 12M18 6 6 18"/>');
+const RATIOS = { "16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1, "4:3": 4 / 3, "3:4": 3 / 4, "3:2": 3 / 2, "2:3": 2 / 3 };
+const ratio = (w, h) => w && h ? Object.keys(RATIOS).find((r) => Math.abs(RATIOS[r] - w / h) < 0.06) || `${w}×${h}` : "";
+const modelName = (id) => state.models.find((m) => m.id === id)?.name || id;
+
+// "Video · 5 s · 16:9", "Image · 4 images", "Face Swap · video", "Upscale ×2"
+function title(j) {
+  const p = j.params;
+  const more = j.kind === "image" ? (p.count > 1 ? `${p.count} images` : ratio(p.width, p.height))
+    : j.kind === "video" ? [p.frames && p.fps && `${Math.round((p.frames - 1) / p.fps)} s`, ratio(p.width, p.height)].filter(Boolean).join(" · ")
+    : j.kind === "faceswap" ? (/\.(mp4|mov|webm|m4v)$/i.test(p.target || "") ? "video" : "picture")
+    : j.kind === "upscale" ? `×${p.scale || 2}` : "";
+  return [KIND[j.kind] || j.kind, more].filter(Boolean).join(j.kind === "upscale" ? " " : " · ");
+}
+const detail = (j) => [plainPrompt(j.params) || j.params.target || "", modelName(j.model)].filter(Boolean).join(" · ");
+const step = (j) => /GB/.test(j.stage || "") ? "loading model" : (/(\d+)\s*(?:of|\/)\s*(\d+)/.exec(j.stage || "") || []).slice(1).join(" / ");
+function left(j) {
+  if (!j.started || j.progress < 0.05) return "";
+  const rest = (Date.now() / 1000 - j.started) * (1 - j.progress) / j.progress;
+  return rest < 60 ? `~${Math.max(1, rest | 0)} s left` : `~${Math.round(rest / 60)} min left`;
+}
+
+let open = null; // the drawer while it is open
+
+export function openQueue() {
+  if (open) return open.focus();
+  const back = document.activeElement;
+  let order = []; // waiting ids in run order (the server's)
+  let shownRunning = "", shownWaiting = "";
+  const live = h("div", { class: "sr-only", "aria-live": "polite" });
+  const running = h("div", { class: "q-list" });
+  const waiting = h("div", { class: "q-list", role: "list" });
+  const count = h("span", { class: "label" });
+  const cancelAll = h("button", { class: "btn q-cancel-all", onclick: async () => {
+    const ids = waitingJobs().map((j) => j.id);
+    await Promise.all(ids.map((id) => api.cancel(id).catch(() => {})));
+    toast(`Cancelled ${ids.length} waiting ${ids.length === 1 ? "job" : "jobs"}`);
+  } }, "Cancel waiting");
+  const closeBtn = h("button", { class: "btn q-close", title: "Close (Esc)", "aria-label": "Close the queue", html: X, onclick: () => close() });
+  const panel = h("aside", { class: "queue-drawer", role: "dialog", "aria-modal": "true", "aria-labelledby": "queue-title" },
+    h("div", { class: "q-head" }, h("h2", { id: "queue-title" }, "Queue"), closeBtn),
+    h("span", { class: "label" }, "Running"), running,
+    h("div", { class: "q-sub" }, count, h("span", { class: "muted" }, "Runs top to bottom")), waiting,
+    h("div", { class: "q-foot" }, h("span", { class: "muted q-hint" }, ""), cancelAll), live);
+  const scrim = h("div", { class: "queue-scrim", onclick: (e) => { if (e.target === scrim) close(); } }, panel);
+
+  // queued jobs in run order: the server's order first, then any it does not know yet (another copy's), oldest first
+  const waitingJobs = () => {
+    const q = jobsOf().filter((j) => j.state === "queued");
+    const at = (j) => (order.includes(j.id) ? order.indexOf(j.id) : 1e6 + j.created);
+    return q.sort((a, b) => at(a) - at(b));
+  };
+  const refresh = () => api.waiting().then((ids) => { order = ids; render(); }).catch(() => {});
+
+  const move = async (id, to, focus) => {
+    const ids = waitingJobs().map((j) => j.id).filter((x) => order.includes(x));
+    const from = ids.indexOf(id);
+    if (from < 0 || to < 0 || to >= ids.length || to === from) return;
+    ids.splice(to, 0, ...ids.splice(from, 1));
+    order = ids;
+    render();
+    try { order = await api.reorder(ids); } catch (e) { toast(e.message, true); await refresh(); }
+    render();
+    live.textContent = `${title(state.jobs.get(id))} moved to #${order.indexOf(id) + 1}`;
+    if (focus) waiting.querySelector(`[data-id="${id}"] .q-grip`)?.focus();
+  };
+
+  let dragging = null;
+  const row = (j, n) => {
+    const grip = h("button", { class: "q-grip", html: GRIP, title: "Drag, or press ↑ ↓, to move", "aria-label": `Move ${title(j)}, number ${n + 1} of the waiting jobs; use the up and down arrow keys`,
+      onkeydown: (e) => { if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); move(j.id, n + (e.key === "ArrowUp" ? -1 : 1), true); } } });
+    const el = h("div", { class: "q-row", role: "listitem", draggable: "true", "data-id": j.id },
+      grip,
+      h("span", { class: "q-icon", html: svg(ICON[screenOf(j.kind)] || ICON.image) }),
+      h("div", { class: "q-text" }, h("b", {}, title(j)), h("small", {}, detail(j))),
+      h("span", { class: "muted q-num" }, `#${n + 1}`),
+      h("button", { class: "q-x", html: X, title: "Cancel this job", "aria-label": `Cancel ${title(j)}`, onclick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) }));
+    el.ondragstart = (e) => { dragging = j.id; el.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", j.id); };
+    el.ondragend = () => { dragging = null; el.classList.remove("dragging"); waiting.querySelectorAll(".over").forEach((x) => x.classList.remove("over", "below")); };
+    el.ondragover = (e) => {
+      if (!dragging || dragging === j.id) return;
+      e.preventDefault();
+      const below = e.offsetY > el.offsetHeight / 2;
+      waiting.querySelectorAll(".over").forEach((x) => x !== el && x.classList.remove("over", "below"));
+      el.classList.add("over");
+      el.classList.toggle("below", below);
+    };
+    el.ondragleave = () => el.classList.remove("over", "below");
+    el.ondrop = (e) => {
+      e.preventDefault();
+      const ids = waitingJobs().map((x) => x.id);
+      const from = ids.indexOf(dragging), target = n + (el.classList.contains("below") ? 1 : 0);
+      move(dragging, target > from ? target - 1 : target);
+    };
+    return el;
+  };
+
+  const runCard = (j) => {
+    const img = h("img", { alt: "", src: `/api/jobs/${j.id}/preview?t=${Date.now()}`, onerror: (e) => e.target.replaceWith(h("span", { class: "q-icon big", html: svg(ICON[screenOf(j.kind)] || ICON.image) })) });
+    const head = h("b"), eta = h("span", { class: "muted" }), fill = h("i");
+    const el = h("div", { class: "q-run" },
+      h("div", { class: "q-run-top" }, img,
+        h("div", { class: "q-text" }, h("div", { class: "q-line" }, head, eta), h("small", {}, detail(j)), h("div", { class: "bar" }, fill))),
+      h("div", { class: "q-run-acts" }, h("button", { class: "btn", "aria-label": `Stop ${title(j)}`, onclick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) }, "Stop")));
+    el.update = (job) => {
+      head.textContent = `${KIND[job.kind] || job.kind}${step(job) ? ` · ${/loading/.test(step(job)) ? "" : "step "}${step(job)}` : ""}`;
+      eta.textContent = left(job);
+      fill.style.width = pct(job.progress);
+    };
+    return el;
+  };
+
+  const render = () => {
+    const run = jobsOf().filter((j) => j.state === "running").reverse();
+    const runKey = run.map((j) => j.id).join();
+    if (runKey !== shownRunning) {
+      shownRunning = runKey;
+      running.replaceChildren(...(run.length ? run.map(runCard) : [h("p", { class: "muted q-empty" }, "Nothing is running.")]));
+    }
+    run.forEach((j, i) => running.children[i]?.update?.(j));
+    const wait = waitingJobs();
+    const waitKey = wait.map((j) => `${j.id}:${j.params.prompt}`).join();
+    if (waitKey !== shownWaiting) {
+      const focused = document.activeElement?.closest?.(".q-row")?.dataset.id;
+      shownWaiting = waitKey;
+      waiting.replaceChildren(...(wait.length ? wait.map(row) : [h("p", { class: "muted q-empty" }, "No jobs are waiting.")]));
+      if (focused) waiting.querySelector(`[data-id="${focused}"] .q-grip`)?.focus();
+    }
+    count.textContent = `Waiting · ${wait.length}`;
+    cancelAll.disabled = !wait.length;
+    const n = setting("parallel_jobs") || 1;
+    panel.querySelector(".q-hint").textContent = `Drag to reorder. ${n > 1 ? `Up to ${n} jobs run at a time.` : "One job runs at a time."}`;
+  };
+
+  let seen = "";
+  const off = subscribe((w) => {
+    if (w !== "jobs" && !w?.finished) return;
+    const ids = jobsOf().filter((j) => j.state === "queued").map((j) => j.id).sort().join();
+    if (ids !== seen) { seen = ids; refresh(); } // a job joined or left the queue: ask for the order again
+    render();
+  });
+  const keys = (e) => {
+    if (e.key === "Escape") { e.preventDefault(); close(); }
+    else if (e.key === "ArrowLeft" || e.key === "ArrowRight") e.stopPropagation(); // the canvas behind must not flip
+    else if (e.key === "Tab") { // focus stays in the drawer
+      const f = [...panel.querySelectorAll("button:not(:disabled)")];
+      if (e.shiftKey ? document.activeElement === f[0] : document.activeElement === f.at(-1)) { e.preventDefault(); (e.shiftKey ? f.at(-1) : f[0]).focus(); }
+    }
+  };
+  const close = () => {
+    off();
+    document.removeEventListener("keydown", keys, true);
+    scrim.classList.remove("in");
+    setTimeout(() => scrim.remove(), 200);
+    open = null;
+    (back?.offsetParent ? back : document.querySelector(".mm-top"))?.focus(); // "n waiting ›" hides when the queue empties
+  };
+  document.addEventListener("keydown", keys, true);
+  document.body.append(scrim);
+  render();
+  refresh();
+  requestAnimationFrame(() => scrim.classList.add("in"));
+  closeBtn.focus();
+  open = panel;
+}

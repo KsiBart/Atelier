@@ -1094,3 +1094,17 @@ def test_trash_keeps_the_hearted_outputs_and_undo_puts_the_rest_back(monkeypatch
     assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).json()["outputs"] == outs  # back in order
     assert all((config.OUTPUTS / o).exists() for o in outs)
     assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).status_code == 404  # only once
+
+
+def test_reorder_waiting_jobs():
+    post = lambda p: client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": p, "slow": True}}).json()["id"]
+    a = post("a")
+    wait(a, states=("running",))
+    b, c, d = post("b"), post("c"), post("d")
+    assert client.get("/api/queue").json() == {"waiting": [b, c, d]}
+    for bad, code in (({"waiting": "x"}, 400), ({"waiting": [1]}, 400), ({"waiting": [c, b]}, 409), ({"waiting": [b, b, c, d]}, 409), ({"waiting": [d, c, b, "zz"]}, 409)):
+        assert client.put("/api/queue", json=bad).status_code == code
+    assert client.put("/api/queue", json={"waiting": [d, b, c]}).json() == {"waiting": [d, b, c]}
+    done = [wait(i, timeout=10) for i in (a, b, c, d)]
+    started = sorted(done, key=lambda j: j["started"])
+    assert [j["id"] for j in started] == [a, d, b, c]  # runs in the new order
