@@ -203,8 +203,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
     if (e.target.closest("input, textarea, select, .menu, dialog") || document.querySelector(".lightbox")) return;
     const tile = e.target.closest(".strip") && e.target.closest(".thumb"); // the strip's arrows move focus; ⌘ keys act on the shown picture's tile
     if (e.target.closest(".strip") && (!e.metaKey || tile?.dataset.id !== tools?.job?.id)) return;
-    if (e.key === "ArrowLeft") flip(-1);
-    if (e.key === "ArrowRight") flip(1);
+    if (e.key === "ArrowLeft" && !tile) flip(-1);
+    if (e.key === "ArrowRight" && !tile) flip(1);
     if (e.key === "Backspace" && e.metaKey && tools?.job && !["running", "queued"].includes(tools.job.state)) { e.preventDefault(); trashResult(tools.job, tools.index); }
     const it = e.metaKey && (typeof tools?.more === "function" ? tools.more() : tools?.more)?.find((x) => x?.kbd && x.kbd === combo(e)); // ⋯ items read when it opens (Video)
     if (it) { e.preventDefault(); it.run(); }

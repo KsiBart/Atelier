@@ -420,7 +420,7 @@ export function rovingFocus(container, selector) {
     if (i < 0) return;
     const top = (el) => Math.round(el.getBoundingClientRect().top); // not offsetTop: items may sit in their own positioned cells
     const row = all.filter((el) => top(el) === top(all[i])).length || 1; // items per row, for ↑ ↓
-    const to = { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + row, ArrowUp: i - row, Home: 0, End: all.length - 1 }[e.key];
+    const to = e.metaKey || e.ctrlKey || e.altKey ? null : { ArrowRight: i + 1, ArrowLeft: i - 1, ArrowDown: i + row, ArrowUp: i - row, Home: 0, End: all.length - 1 }[e.key]; // ⌘↑ (Reuse settings) is the page's, not a move
     if (to != null) {
       e.preventDefault();
       e.stopPropagation();
