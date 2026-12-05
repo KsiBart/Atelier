@@ -34,6 +34,7 @@ class Model:
     defaults: dict = field(default_factory=dict)  # default generation settings shown in the UI
     license_url: str | None = None
     peak_gb: float = 0  # memory a job takes at its peak, model load included (M5 Ultra, bf16); engines/memory.py waits for it
+    gb_per_mp: float = 0  # upscale: more memory per output megapixel above the first, on top of peak_gb (memory.need)
 
 
 CATALOG: list[Model] = [
@@ -82,7 +83,8 @@ CATALOG: list[Model] = [
         description="Upscale ×2 or ×4 with real added detail.",
         repo="numz/SeedVR2_comfyUI",  # ByteDance's SeedVR2 as safetensors, the files mflux loads (Apache 2.0)
         size_gb=17,
-        peak_gb=37,
+        peak_gb=46,  # up to a 1 MP output; 2026-12-05 footprints: weights and work 24 GB + the MLX cache it may keep
+        gb_per_mp=16,  # cache per output MP: less slows it (4.2 MP: 14 s with 67 GB, 27 s with 16); uncapped it took 74-114 GB at any size
         ignore=("*fp8*", "*3b*", "*sharp*", "README.md", ".gitattributes"),
         license_url="https://huggingface.co/ByteDance-Seed/SeedVR2-7B",
     ),

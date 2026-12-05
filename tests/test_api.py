@@ -74,7 +74,7 @@ engines.ENGINES["birefnet"] = "fake_engine"
 from atelier.engines import memory  # noqa: E402
 
 real_need = memory.need
-memory.need = lambda model: 0  # this Mac's real free memory must not hold up the tests; the memory tests set their own
+memory.need = lambda model, megapixels=0: 0  # this Mac's real free memory must not hold up the tests; the memory tests set their own
 
 from atelier.server import app  # noqa: E402
 
@@ -955,7 +955,7 @@ def mac(monkeypatch):
     monkeypatch.setattr(memory, "RESERVE", 25 * GB)
     monkeypatch.setattr(config, "other_copies", lambda: [types.SimpleNamespace(pid=1)])
     monkeypatch.setattr(memory, "_footprint", lambda p: 75 * GB)
-    monkeypatch.setattr(memory, "need", lambda model: 40 * GB)
+    monkeypatch.setattr(memory, "need", lambda model, megapixels=0: 40 * GB)
     import atelier.jobs as jobs_mod
     monkeypatch.setattr(jobs_mod, "MEMORY_POLL", 0.25)
     engines.unload_all()  # the guard checks only before a model loads
@@ -1016,6 +1016,25 @@ def test_memory_need_is_the_measured_peak_but_never_more_than_a_quiet_mac_has(mo
     for total, gb in ((256, 72), (64, 16), (32, 0)):
         monkeypatch.setattr(memory.psutil, "virtual_memory", lambda t=total: types.SimpleNamespace(total=t * GB))
         assert real_need(models.BY_ID["ltx-2.5"]) == gb * GB
+
+
+def test_upscale_memory_need_grows_with_the_output_size(monkeypatch):
+    from PIL import Image
+
+    from atelier.engines import output_megapixels
+
+    monkeypatch.setattr(memory, "RESERVE", 16 * GB)
+    monkeypatch.setattr(memory.psutil, "virtual_memory", lambda: types.SimpleNamespace(total=256 * GB))
+    seedvr2 = models.BY_ID["seedvr2-7b"]
+    assert real_need(seedvr2) == real_need(seedvr2, 0.5) == 46 * GB  # the floor: up to 1 MP out
+    assert real_need(seedvr2, 2720 * 1536 / 1e6) == 97 * GB  # 46 + 16 x 3.18, rounded up
+    assert real_need(seedvr2, 9.5) == 112 * GB  # 4096-wide x4: capped at half the Mac minus the reserve
+    assert real_need(models.BY_ID["ltx-2.5"], 9.5) == 72 * GB  # other models do not grow
+    Image.new("RGB", (1360, 768)).save(config.UPLOADS / "mp.png")
+    job = lambda kind, scale: types.SimpleNamespace(kind=kind, params={"image": "mp.png", "scale": scale})  # noqa: E731
+    assert output_megapixels(job("upscale", 2)) == 2720 * 1536 / 1e6
+    assert round(output_megapixels(job("upscale", 4)), 2) == 9.47  # long side held to 4096
+    assert output_megapixels(job("video", 2)) == 0
 
 
 def test_deleting_a_running_job_removes_it_for_good():

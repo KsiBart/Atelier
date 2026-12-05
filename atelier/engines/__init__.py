@@ -40,6 +40,28 @@ def fit(aspect: float, pixels: int, engine: str) -> tuple[int, int]:
     return tuple(max(lo, min(hi, int(v * k / step + 0.5) * step)) for v in (w, h))
 
 
+UPSCALE_MAX_SIDE = 4096
+
+
+def upscale_factor(width: int, height: int, scale: float) -> float:
+    """The scale an upscale uses: as asked, lowered so the long side stays within UPSCALE_MAX_SIDE."""
+    return min(float(scale), UPSCALE_MAX_SIDE / max(width, height))
+
+
+def output_megapixels(work) -> float:
+    """An upscale's output size in megapixels, which its memory need grows with (memory.need); 0 for other jobs."""
+    if work.kind != "upscale" or not work.params.get("image"):
+        return 0.0
+    from PIL import Image
+
+    try:
+        with Image.open(config.UPLOADS / work.params["image"]) as im:
+            w, h = im.size
+    except OSError:  # unreadable: the engine reports that; the memory guard must not fail the job
+        return 0.0
+    return w * h * upscale_factor(w, h, work.params.get("scale", 2)) ** 2 / 1e6
+
+
 class Engine(Protocol):
     def run(self, job, model, progress: Progress) -> list[Path]:
         """Run the job; return the files written under config.OUTPUTS."""
