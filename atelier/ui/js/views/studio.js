@@ -28,7 +28,7 @@ export async function useIn(kind, job, index = 0) {
   toUse = { kind: screen, input: kind === "faceswap" ? { target: name }
     : kind === "video" ? { image: name, aspect: (p.width || 1) / (p.height || 1), prompt: "" }
     : kind === "edit" ? { edit_image: name, image: null, prompt: "" }
-    : { image: name, strength: 0.55, prompt: p.prompt || "", width: p.width, height: p.height } };
+    : { image: name, strength: 0.55, prompt: p.prompt || "", width: p.width, height: p.height }, from: { job, index } };
   if (location.hash === `#${screen}`) window.dispatchEvent(new HashChangeEvent("hashchange"));
   else location.hash = screen;
 }
@@ -168,10 +168,12 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
   look = { empty, busy, ...look };
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
+  const from = input && screenOf(toUse.from.job.kind) === kind ? toUse.from : null; // Refine / Edit in Image: the picture used stays on the stage
   toOpen = toUse = null;
   // What the canvas shows: a run and one of its images, flipped with ‹ › and ← →. While an image run renders, the
   // last slide is its live preview (`live`): the picture sharpening step by step, followed until you flip away.
-  let selected = { id: opened?.job.id || jobsOf(kind).find((j) => j.outputs.length)?.id, i: opened?.index || 0, live: false };
+  const first = opened || from;
+  let selected = { id: first?.job.id || jobsOf(kind).find((j) => j.outputs.length)?.id, i: first?.index || 0, live: false };
   const started = new Set(); // running jobs already brought to the canvas
   const liveImg = h("img", { class: "result live", alt: "Live preview" });
   liveImg.onload = () => liveImg.classList.add("ready");
@@ -198,7 +200,9 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
     render();
   };
   const keys = (e) => {
-    if (e.target.closest("input, textarea, select, .strip, .menu, dialog") || document.querySelector(".lightbox")) return;
+    if (e.target.closest("input, textarea, select, .menu, dialog") || document.querySelector(".lightbox")) return;
+    const tile = e.target.closest(".strip") && e.target.closest(".thumb"); // the strip's arrows move focus; ⌘ keys act on the shown picture's tile
+    if (e.target.closest(".strip") && (!e.metaKey || tile?.dataset.id !== tools?.job?.id)) return;
     if (e.key === "ArrowLeft") flip(-1);
     if (e.key === "ArrowRight") flip(1);
     if (e.key === "Backspace" && e.metaKey && tools?.job && !["running", "queued"].includes(tools.job.state)) { e.preventDefault(); trashResult(tools.job, tools.index); }

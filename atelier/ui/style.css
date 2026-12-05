@@ -19,6 +19,7 @@
   --keep: #be185d;     /* kept / favourite, filled: white text 6:1 (R2 "Colour meaning"); violet is only focus and selection */
   --on-keep: #fff;
   --run: #60a5fa;      /* running: pills, the nav spinner, a running tile (6.6:1 on panel-2); violet is only focus and selection */
+  --run-fill: #1d4ed8; /* running, filled under white text (6.7:1): the same dark blue in both themes */
   --keep-ring: #ec4899; /* rings and icons only, never under text */
   --radius: 14px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
@@ -153,7 +154,7 @@ a.btn { text-decoration: none; color: inherit; }
 .stage .result.live.ready { opacity: 1; }
 .thumb.pending img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .9; }
 .thumb.pending span { position: relative; padding: 1px 6px; border-radius: 99px; background: #000a; color: #fff; }
-.thumb .live { position: absolute; inset: auto 0 0 0; padding: 2px 0; background: #1d4ed8e6; color: #fff; font-size: 10.5px; font-weight: 600; text-align: center; }
+.thumb .live { position: absolute; inset: auto 0 0 0; padding: 2px 0; background: color-mix(in srgb, var(--run-fill) 90%, transparent); color: #fff; font-size: 10.5px; font-weight: 600; text-align: center; }
 .nav-arrow { position: absolute; top: 50%; transform: translateY(-50%); width: 42px; height: 42px; border-radius: 50%; border: 0; background: #000a; color: #fff; font-size: 26px; line-height: 1; cursor: pointer; backdrop-filter: blur(6px); z-index: 2; }
 .nav-arrow:hover { background: #000d; }
 .nav-arrow.prev { left: 22px; } .nav-arrow.next { right: 22px; }
@@ -504,6 +505,7 @@ nav a.downloading::after { content: ""; position: absolute; right: 12px; top: 50
 .strip .thumb .badge.meta { top: auto; bottom: 6px; font-size: 10.5px; font-weight: 600; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); white-space: nowrap; }
 .strip .thumb .count { top: 6px; bottom: auto; }
 .strip .thumb.sel .count { top: 20px; } /* clear of the check badge */
+.strip .thumb:has(> .count) .badge:not(.meta) { max-width: calc(100% - 42px); } /* the likeness badge stops short of the count */
 
 /* Compare (G2): whole pictures in a 2×2 (4×2 for more). Pink = kept (ring, filled Keep, Keeper tag), the rest dim; violet
    stays for focus. Z: every picture at 100 % at the same spot. Close top left; the trash is red text, never filled. */
