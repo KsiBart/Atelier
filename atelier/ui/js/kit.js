@@ -29,8 +29,8 @@
 //   emptyState({icon, pictures, title, text, actions, foot}) -> <div>   actions: elements or {label, run, href}; first is primary
 //   missingModel({screen, model, text, name}) -> <div>   "<Screen> needs <Model>", Install <Model> · <size>, Open Models;
 //       name: a shorter display name ("FaceFusion" for "FaceFusion 3.9")
-//   friendlyError(err | job, {kind}) -> {title, reason, action}   never "RuntimeError:"; action {label, href} or null
-//   errorCard(job, {onRetry, onDismiss, extra}) -> <div role="alert">    a failed job's card that stays: title, reason, a way out
+//   friendlyError(err | job, {kind}) -> {title, reason, short, action}   never "RuntimeError:"; action {label, href} or null
+//   errorCard(job, {onRetry, onDismiss, extra}) -> <div role="alert" data-job>   a failed job's card that stays: title, reason, a way out
 //       (extra: more secondary buttons after Try again, e.g. "Use Turbo")
 //   trashResult(job, index) -> Promise<boolean>   output `index` to the Trash, with an Undo toast
 //   kindLabel(kind), modelName(id)          "Face swap", "Qwen-Image 2.1": display names, never ids
@@ -45,8 +45,9 @@
 //       true (binary, as Activity Monitor). gbs(n) is the same number without the unit.
 //   likeness(score) -> {word, tone, title}   "Strong match" ok (>= 0.75) | "Partly alike" warn (0.5-0.75) | "Not alike" err;
 //       score null -> "No face". The number only in `title` (tooltip), Info and the API. pill(word, {tone, title}) shows it.
-//   didntFinish(job) -> {word, title, reason, action, line}   a failed job on a tile, a drawer row, Monitor, a toast:
-//       word "Didn't finish"; title/reason/action as friendlyError; line "Image didn't finish · not enough memory".
+//   didntFinish(job) -> {word, title, reason, short, action, line}   a failed job on a tile, a drawer row, Monitor, a toast:
+//       word "Didn't finish"; title/reason/action as friendlyError; short "Waited 10 min; 21 GB more is needed.";
+//       line "Image didn't finish · not enough memory" (no model name).
 //   failedToast(job)                         a failure on another screen: line + reason, and "Open <Screen>"
 //   faceLockNote(job) -> "Face not locked · <reason>" | ""     faceLockLine(job) -> <p class="lock-note"> (amber) | null
 //   waitingIndex(job) -> n                  "Waiting #n": its place among the waiting jobs only (1-based), 0 if not waiting
