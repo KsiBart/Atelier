@@ -453,3 +453,14 @@ def test_the_record_says_face_lock_did_not_run_without_facefusion():
     a = client.post("/api/avatars", json={"name": "Lock", "photos": [png()]}).json()["avatar"]
     job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "avatar": a["id"], "face_lock": True}}).json()
     assert wait(job["id"])["params"]["face_lock"] is False  # no FaceFusion in tests
+
+
+def test_an_avatar_from_an_html_named_picture_is_not_served_as_a_page():
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), (200, 150, 120)).save(buf, "PNG")
+    up = client.put("/api/uploads/p.html", content=buf.getvalue() + b"<html><script>document.title='x'</script></html>").json()["name"]
+    a = client.post("/api/avatars", json={"name": "Poly", "photos": [up]}).json()["avatar"]
+    assert not a["refs"][0].endswith(".html")
+    r = client.get(a["urls"][0])
+    assert r.status_code == 200 and "html" not in r.headers["content-type"]
+    assert r.headers["content-security-policy"] == "sandbox" and r.headers["x-content-type-options"] == "nosniff"

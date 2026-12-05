@@ -171,6 +171,9 @@ def one_face(photos: list[Path]) -> list[dict] | None:
     return found
 
 
+PICTURE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".heic", ".heif", ".avif", ".gif", ".bmp", ".tif", ".tiff"}
+
+
 def set_refs(a: dict, photos: list[Path], found: list[dict] | None = None) -> dict:
     """Replace the references with these pictures (copied in, so deleting the uploads or results never breaks it).
     `found`: their embeddings, if already measured. Also cuts the face out of the first one for cards and pickers."""
@@ -179,7 +182,8 @@ def set_refs(a: dict, photos: list[Path], found: list[dict] | None = None) -> di
         (d / old).unlink(missing_ok=True)
     a["refs"] = []
     for i, p in enumerate(photos[:MAX_REFS]):
-        name = f"ref-{i}-{uuid.uuid4().hex[:6]}{p.suffix.lower()}"  # a new name each time: no stale picture in a cache
+        ext = p.suffix.lower() if p.suffix.lower() in PICTURE_EXTS else ".png"  # an upload's '.html' must not be served as a page
+        name = f"ref-{i}-{uuid.uuid4().hex[:6]}{ext}"  # a new name each time: no stale picture in a cache
         shutil.copy(p, d / name)
         a["refs"].append(name)
     found = found or embed([d / r for r in a["refs"]])

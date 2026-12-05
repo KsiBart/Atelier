@@ -223,7 +223,7 @@ async def _revalidate_ui(request: Request, call_next):
     response = await call_next(request)
     if not request.url.path.startswith(("/outputs/", "/uploads/", "/avatars/")):
         response.headers["Cache-Control"] = "no-cache"
-    if request.url.path.startswith("/uploads/"):  # any extension is kept: an uploaded .html or .svg must never run as this app
+    if request.url.path.startswith(("/uploads/", "/avatars/")):  # any extension is kept: an uploaded .html or .svg must never run as this app
         response.headers["Content-Security-Policy"] = "sandbox"
         response.headers["X-Content-Type-Options"] = "nosniff"
     return response
