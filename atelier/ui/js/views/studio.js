@@ -543,10 +543,8 @@ export function modelPicker(kind, form) {
 }
 
 export async function generate(kind, form, params, button) {
-  const label = [...button.childNodes];
-  button.disabled = true;
+  button.disabled = true; // no double submit; the label never changes (R2 Make button): the strip shows the new tile
   button.setAttribute("aria-busy", "true"); // keeps the Make gradient: busy, not unavailable
-  button.textContent = "Adding to queue…"; // at once: the click always shows it landed, even while the Mac is busy
   try {
     const job = await api.submit(kind, form.model, params);
     const ahead = [...state.jobs.values()].filter((j) => j.id !== job.id && (j.state === "running" || j.state === "queued")).length;
@@ -554,6 +552,6 @@ export async function generate(kind, form, params, button) {
   } catch (e) {
     toast(e.message, true);
   } finally {
-    setTimeout(() => { button.disabled = false; button.removeAttribute("aria-busy"); button.replaceChildren(...label); }, 400);
+    setTimeout(() => { button.removeAttribute("aria-busy"); button.disabled = false; button.dispatchEvent(new Event("make-ready")); }, 400); // make-ready: a view whose button can be off re-checks why
   }
 }
