@@ -666,3 +666,37 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .sheet h2 { margin: 0 0 6px; font-size: 16px; line-height: 22px; }
 .sheet p { margin: 0 0 18px; color: var(--muted); }
 .sheet-acts { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Avatars (UX review 2026-12-05, boards A1–A4) ── */
+/* A2 · New avatar sheet */
+dialog.sheet.av-sheet { width: min(640px, 92vw); padding: 22px 24px 18px; display: flex; flex-direction: column; gap: 16px; }
+dialog.av-sheet:not([open]) { display: none; }
+.av-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.av-sheet h2 { margin: 0; font-size: 17px; }
+.av-sheet textarea { min-height: 96px; }
+.av-lbl { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; line-height: 16px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.av-lbl small { font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.av-photos { display: flex; gap: 8px; flex-wrap: wrap; }
+.av-photo { position: relative; margin: 0; width: 132px; height: 100px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--panel-2); }
+.av-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.av-badge { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 16px; color: #fff; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); border-radius: 6px; padding: 1px 6px; }
+.av-photo .av-photo-x { position: absolute; top: 5px; right: 5px; background: rgba(0, 0, 0, .55); border-color: transparent; color: #fff; opacity: 0; }
+.av-photo:hover .av-photo-x, .av-photo .av-photo-x:focus-visible { opacity: 1; }
+.av-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 112px; height: 100px; border: 1.5px dashed var(--border); border-radius: 10px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.av-add:hover, .av-add.over { border-color: var(--accent); color: var(--text); }
+.av-who { display: flex; gap: 6px; flex-wrap: wrap; }
+.av-person { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 92px; padding: 4px 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.av-person b { font-weight: 500; margin-top: 3px; }
+.av-person small { font-size: 11px; }
+.av-person.on { color: var(--text); }
+.av-person.on b { font-weight: 650; }
+.av-face { position: relative; width: 68px; height: 68px; border-radius: 50%; border: 2px solid var(--border); background: var(--panel-2); }
+.av-face img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.av-person:hover .av-face { border-color: color-mix(in srgb, var(--text) 30%, var(--border)); }
+.av-person.on .av-face { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 35%, transparent); }
+.av-check { position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: #fff; border: 2px solid var(--panel); }
+.av-check svg { width: 11px; height: 11px; stroke-width: 3.4; }
+.av-consent { display: flex; align-items: center; gap: 9px; font-size: 13px; cursor: pointer; }
+.av-consent input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+.av-note { margin: 0; font-size: 12.5px; line-height: 17px; color: var(--muted); }
+.av-sheet .sheet-acts { margin-top: 2px; padding-top: 14px; border-top: 1px solid var(--border); }
