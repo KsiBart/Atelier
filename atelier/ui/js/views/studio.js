@@ -89,7 +89,9 @@ function resultActions(screen, job, index, onReuse) {
   let upMenu = null;
   up.onclick = (e) => { e.stopPropagation(); if (up.getAttribute("aria-expanded") === "true") upMenu?.close(true); else upMenu = openMenu(up, [a.up2, a.up4]); };
   const p = job.params, seed = typeof p.seed === "number" && !p.extend ? p.seed + nth(job.outputs[index] || "") : null;
-  return { buttons: [up, a.bg, extend, h("span", { class: "bar-sep", "aria-hidden": "true" }), { ...a.edit, label: "Edit…" }, a.animate],
+  // on a narrow canvas (1280 px windows) these two show their icon only; the label stays their accessible name
+  const squeeze = (x) => button("secondary", x.label, { icon: x.icon, title: x.title || x.label, onClick: x.run, cls: "bt-squeeze" });
+  return { buttons: [up, squeeze(a.bg), extend, h("span", { class: "bar-sep", "aria-hidden": "true" }), { ...a.edit, label: "Edit…" }, squeeze(a.animate)],
     after: [pop],
     more: [{ ...a.refine, kbd: "⌘R" }, a.swap, "-", a.copy && { ...a.copy, kbd: "⇧⌘C" }, { ...a.finder, kbd: "⌥⌘R" }, a.reuse && { ...a.reuse, kbd: "⌘↑" }],
     caption: [plainPrompt(p), modelName(job.model), p.width && p.height && `${p.width}×${p.height}`, seed != null && `seed ${seed}`, duration(job)].filter(Boolean) };

@@ -760,3 +760,8 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .lightbox aside > .grow { flex: 1; }
 .lightbox .lb-trash { flex: none; border: 1px solid var(--border); }
 .lightbox .lb-trash kbd { background: none; color: inherit; opacity: .7; font-weight: 500; }
+.studio-image .result-bar { container-type: inline-size; }
+@container (max-width: 700px) {
+  .studio-image .bt-squeeze { width: 32px; padding: 0; }
+  .studio-image .bt-squeeze > span:not(.ic) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}

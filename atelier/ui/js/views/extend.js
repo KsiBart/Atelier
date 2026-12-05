@@ -91,6 +91,10 @@ export function extendButton(job, index = 0) {
   const keys = (e) => {
     if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
     else if (e.key === "Enter" && !e.target.closest("button")) { e.preventDefault(); start(); }
+    else if (e.key === "Tab") { // focus stays in the popover until it closes
+      const f = [...pop.querySelectorAll("button:not(:disabled), input")].filter((x) => x.tabIndex >= 0);
+      if (e.shiftKey ? document.activeElement === f[0] : document.activeElement === f.at(-1)) { e.preventDefault(); (e.shiftKey ? f.at(-1) : f[0]).focus(); }
+    }
     e.stopPropagation(); // ← → stay in the popover: they must not flip the canvas or the lightbox
   };
   pop.addEventListener("keydown", keys);
