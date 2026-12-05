@@ -146,20 +146,47 @@ export function monitorView() {
   return root;
 }
 
+const KIND_LABEL = { image: "Image", video: "Video", faceswap: "Face swap", upscale: "Upscale", remove_background: "Remove background", avatar: "Avatar" };
+const whole = (bytes) => `${(bytes / 2 ** 30).toFixed(bytes >= 10 * 2 ** 30 ? 0 : 1)} GB`; // "61 GB", "2.4 GB"
+// Graphs: the value at the top right, as the design has it ("94% busy", "61 GB of 240 GB")
+const GRAPH_VALUES = [
+  (s) => `${s.gpu_util ?? 0}%<small> busy</small>`,
+  (s) => `${whole(s.gpu_mem_used ?? 0)}<small> of ${whole(s.gpu_limit)}</small>`,
+  (s) => `${whole(s.ram_used)}<small> of ${whole(s.ram_total)}</small>`,
+  (s) => `${Math.round(s.cpu_percent)}%${state.settings?.parallel?.cpu_cores ? `<small> ${state.settings.parallel.cpu_cores} cores</small>` : ""}`,
+];
+const WINDOW = 179; // seconds from the oldest to the newest of the server's 180 samples
+
 function graphs() {
   const cards = METRICS.map(([name]) => {
     const value = h("div", { class: "value" });
-    const canvas = h("canvas", { width: 600, height: 180 });
-    return { name, value, canvas, el: h("div", { class: "card metric" }, h("p", {}, name), value, canvas) };
+    const canvas = h("canvas", { role: "img", "aria-label": `${name}, last 3 minutes` });
+    const collecting = h("span", { class: "collecting" }, "Collecting · fills in over 3 min");
+    return { name, value, canvas, collecting, el: h("div", { class: "card metric" },
+      h("div", { class: "metric-head" }, h("p", {}, name), value),
+      h("div", { class: "plot" }, canvas, collecting),
+      h("div", { class: "axis", "aria-hidden": "true" }, ["−3 min", "−2 min", "−1 min", "now"].map((t) => h("span", {}, t)))) };
   });
   const jobsBody = h("tbody");
-  const disk = h("p");
+  const disk = h("p", { class: "disk" });
+  const sub = h("p", { class: "sub graphs-sub" });
   const render = () => {
     const s = state.system;
+    const end = state.history.at(-1)?.at ?? Date.now() / 1000;
+    // jobs that ran inside the window are shaded on every graph
+    const ran = jobsOf().filter((j) => j.started && (j.finished || end) > end - WINDOW);
+    const spans = ran.map((j) => [j.started, j.finished || end]);
+    const running = ran.find((j) => j.state === "running");
+    const modelName = (id) => state.models.find((m) => m.id === id)?.name || id;
+    sub.textContent = ["Last 3 minutes, one sample a second",
+      running ? `shaded: ${KIND_LABEL[running.kind] || running.kind} job · ${running.stage || pct(running.progress)} (${modelName(running.model)})` : ran.length ? `shaded: ${ran.length === 1 ? "a job" : `${ran.length} jobs`}` : ""].filter(Boolean).join(" · ");
     if (s) {
-      METRICS.forEach(([, frac, label], i) => {
-        cards[i].value.innerHTML = label(s);
-        spark(cards[i].canvas, state.history.map(frac));
+      // Right after the server starts the history is short: say so instead of looking blank
+      const short = !state.history.length || end - state.history[0].at < WINDOW - 10;
+      METRICS.forEach(([, frac], i) => {
+        cards[i].value.innerHTML = GRAPH_VALUES[i](s);
+        cards[i].collecting.hidden = !short;
+        spark(cards[i].canvas, state.history, frac, spans);
       });
       disk.textContent = `${brandName()} drive: ${gb(s.disk_free)} free of ${gb(s.disk_total)} · app memory ${gb(s.app_rss)}`;
     }
@@ -172,9 +199,9 @@ function graphs() {
   render();
   const el = h("div", {},
     h("div", { class: "monitor" }, cards.map((c) => c.el)),
-    h("div", { class: "card", style: "margin-top:16px" }, h("h3", {}, "Jobs"),
+    h("div", { class: "card", style: "margin-top:16px" }, h("h3", {}, "Jobs"), disk,
       h("table", { class: "jobs-table" }, h("thead", {}, h("tr", {}, ["Kind", "Model", "State", "Time", "Prompt"].map((t) => h("th", {}, t)))), jobsBody)));
-  return { el, sub: disk, off };
+  return { el, sub, off };
 }
 
 // --- dashboard layout ---------------------------------------------------------------------------------
@@ -251,19 +278,34 @@ function dashboard() {
   return { el, sub, off };
 }
 
-function spark(canvas, values) {
+// One graph: the samples by time (newest at the right edge), jobs that ran shaded behind, a gradient line and area.
+function spark(canvas, samples, frac, spans = []) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(canvas.clientWidth * dpr), hgt = Math.round(canvas.clientHeight * dpr);
+  if (!w || !hgt) return;
+  if (canvas.width !== w || canvas.height !== hgt) Object.assign(canvas, { width: w, height: hgt });
   const ctx = canvas.getContext("2d");
-  const { width: w, height: hgt } = canvas;
   ctx.clearRect(0, 0, w, hgt);
-  if (values.length < 2) return;
-  const x = (i) => (i / 179) * w;
-  const y = (v) => hgt - 6 - Math.max(0, Math.min(1, v)) * (hgt - 12);
-  const off = 180 - values.length;
-  const grad = ctx.createLinearGradient(x(off), 0, w, 0);
-  grad.addColorStop(0, "#8b5cf6"); grad.addColorStop(0.55, "#ec4899"); grad.addColorStop(1, "#f5a65b");
+  if (!samples.length) return;
+  const end = samples.at(-1).at;
+  const x = (t) => w * (1 - (end - t) / WINDOW);
+  const y = (v) => hgt - 3 * dpr - Math.max(0, Math.min(1, v)) * (hgt - 8 * dpr);
+  ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--text") || "#fff";
+  ctx.globalAlpha = 0.06;
+  for (const [a, b] of spans) {
+    const x0 = Math.max(0, x(a)), x1 = Math.min(w, x(b));
+    if (x1 > x0) ctx.fillRect(x0, 0, Math.max(x1 - x0, dpr), hgt);
+  }
+  ctx.globalAlpha = 1;
+  if (samples.length < 2) return;
+  const first = x(samples[0].at);
+  const line = ctx.createLinearGradient(first, 0, w, 0);
+  line.addColorStop(0, "#8b5cf6"); line.addColorStop(0.55, "#ec4899"); line.addColorStop(1, "#f5a65b");
   ctx.beginPath();
-  values.forEach((v, i) => (i ? ctx.lineTo(x(i + off), y(v)) : ctx.moveTo(x(i + off), y(v))));
-  ctx.strokeStyle = grad; ctx.lineWidth = 3; ctx.stroke();
-  ctx.lineTo(x(179), hgt); ctx.lineTo(x(off), hgt); ctx.closePath();
-  ctx.globalAlpha = 0.12; ctx.fillStyle = grad; ctx.fill(); ctx.globalAlpha = 1;
+  samples.forEach((s, i) => (i ? ctx.lineTo(x(s.at), y(frac(s))) : ctx.moveTo(x(s.at), y(frac(s)))));
+  ctx.strokeStyle = line; ctx.lineWidth = 2 * dpr; ctx.lineJoin = "round"; ctx.stroke();
+  ctx.lineTo(x(end), hgt); ctx.lineTo(first, hgt); ctx.closePath();
+  const area = ctx.createLinearGradient(0, 0, 0, hgt);
+  area.addColorStop(0, "rgba(236, 72, 153, .32)"); area.addColorStop(1, "rgba(139, 92, 246, 0)");
+  ctx.fillStyle = area; ctx.fill();
 }
