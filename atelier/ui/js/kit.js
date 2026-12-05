@@ -26,7 +26,8 @@
 //   emptyState({icon, pictures, title, text, actions, foot}) -> <div>   actions: elements or {label, run, href}; first is primary
 //   missingModel({screen, model, text}) -> <div>   "<Screen> needs <Model>", Install <Model> · <size>, Open Models
 //   friendlyError(err | job, {kind}) -> {title, reason, action}   never "RuntimeError:"; action {label, href} or null
-//   errorCard(job, {onRetry, onDismiss}) -> <div role="alert">    a failed job's card that stays: title, reason, a way out
+//   errorCard(job, {onRetry, onDismiss, extra}) -> <div role="alert">    a failed job's card that stays: title, reason, a way out
+//       (extra: more secondary buttons after Try again, e.g. "Use Turbo")
 //   trashResult(job, index) -> Promise<boolean>   output `index` to the Trash, with an Undo toast
 //   kindLabel(kind), modelName(id)          "Face swap", "Qwen-Image 2.1": display names, never ids
 //   rovingFocus(container, selector)        a grid or strip as one tab stop: arrows, Home, End; ↩ / Space click. Call after each render.
@@ -321,10 +322,11 @@ export function friendlyError(err, { kind } = {}) {
   const technical = prefixed || !reason || /^[a-z]|Traceback|0x[0-9a-f]+|\w+\.\w+\(/.test(reason);
   const rule = RULES.find(([re]) => re.test(raw));
   if (technical) reason = rule?.[2] || "Something went wrong. The details are in Settings → App → Logs.";
-  return { title: rule?.[1] || `${kindLabel(kind)} didn't finish`, reason, action: rule?.[3] || null };
+  const model = rule === RULES[0] && err?.model && modelName(err.model); // "Not enough memory for Qwen-Image 2.1"
+  return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, action: rule?.[3] || null };
 }
 
-export function errorCard(job, { onRetry, onDismiss } = {}) {
+export function errorCard(job, { onRetry, onDismiss, extra = [] } = {}) {
   const { title, reason, action: way } = friendlyError(job);
   return h("div", { class: "err-card", role: "alert" },
     h("span", { style: "display:contents", html: ICONS.alert }),
@@ -332,6 +334,7 @@ export function errorCard(job, { onRetry, onDismiss } = {}) {
     onDismiss && button("quiet", "", { icon: "close", title: "Dismiss", compact: true, onClick: onDismiss }),
     h("div", { class: "err-acts" },
       onRetry && button("primary", "Try again", { compact: true, onClick: onRetry }),
+      extra,
       way && h("a", { class: "bt bt-secondary bt-sm", href: way.href }, way.label),
       !way && button("secondary", "Show log", { compact: true, onClick: () => api.open("logs").catch((e) => toast(e.message, true)) })));
 }

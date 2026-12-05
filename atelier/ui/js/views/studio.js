@@ -240,23 +240,34 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
     // a failed run says why in a card that stays until closed (or the next run of this screen)
     const failed = jobs[0]?.state === "error" && !/^Stopped\b/.test(jobs[0].error || "") && !dismissed.has(jobs[0].id) ? jobs[0] : null;
     const close = (j) => () => { dismissed.add(j.id); render(); };
+    const retry = (j, model = j.model) => async () => {
+      const params = Object.fromEntries(Object.entries(j.params).filter(([k]) => !RETRY_DROP.includes(k)));
+      try { await api.submit(j.kind, model, params); close(j)(); } catch (e) { toast(e.message, true); }
+    };
+    // out of memory with the full image model: the same job on Turbo, when it is installed
+    const lighter = (j) => j.model === "qwen-image-2.1" && /memory/i.test(j.error || "") && state.models.find((m) => m.id === "qwen-image-2.1-turbo")?.status.state === "installed"
+      ? [button("secondary", "Use Turbo", { compact: true, title: "Run the same job on Qwen-Image 2.1 Turbo: less memory, faster", onClick: retry(j, "qwen-image-2.1-turbo") })] : [];
     notes.replaceChildren(...[
-      failed && errorCard(failed, { onDismiss: close(failed), onRetry: async () => {
-        const params = Object.fromEntries(Object.entries(failed.params).filter(([k]) => !RETRY_DROP.includes(k)));
-        try { await api.submit(failed.kind, failed.model, params); close(failed)(); } catch (e) { toast(e.message, true); }
-      } }),
+      failed && errorCard(failed, { onDismiss: close(failed), onRetry: retry(failed), extra: lighter(failed) }),
       running && progressCard(running, active.length + waiting.length - 1, waiting.length - waiting.indexOf(running)),
     ].filter(Boolean));
     stage.append(notes);
     if (refocus && notes.querySelector(`[data-act="${refocus}"]`)) notes.querySelector(`[data-act="${refocus}"]`).focus();
+    // shortcut: line order is oldest first, as the server runs them; a reorder in the queue drawer shows after it starts
+    const line = [...state.jobs.values()].filter((j) => j.state === "queued").sort((a, b) => a.created - b.created);
     strip.replaceChildren(
       ...jobs.slice(0, 40).flatMap((j) => {
         const busy = j.state === "running" || j.state === "queued";
         const pick = () => { selected = { id: j.id, i: 0, live: hasLive(j) && !j.outputs.length }; onReuse?.(j); render(); };
+        if (!j.outputs.length && j.state === "queued") { // a waiting tile says what and where in line: "#1 · 2 images"
+          const n = line.indexOf(j) + 1, what = waitingWhat(j);
+          return [h("div", { class: `thumb pending waiting${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${what} · waiting${n ? `, number ${n} in line` : ""}` },
+            n > 0 && h("span", { class: "q-pos" }, `#${n}`), icon(j.kind === "video" ? "video" : j.kind === "faceswap" ? "face" : "image"), h("span", { class: "q-what" }, what))];
+        }
         if (!j.outputs.length)
-          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },
+          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${kindLabel(j.kind)} · running` },
             hasLive(j) && h("img", { src: previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
-            h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)))] : [];
+            h("span", {}, loading(j) ? "Loading" : pct(j.progress)))] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "",
           role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": j.params.prompt || kindLabel(j.kind),
@@ -341,6 +352,9 @@ export const teamNames = (ids) => {
   const n = ids.map((id) => avatarOf(id)?.name || "Avatar");
   return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0] || "";
 };
+
+// What a waiting job will make: "2 images", "Video", "Upscale"
+const waitingWhat = (j) => (j.kind === "image" && (j.params.count || 1) > 1 ? `${j.params.count} images` : kindLabel(j.kind));
 
 // "Loading model · 12 of 66 GB": the model is being read from disk (engines.read_ahead) -> 12/66, else null
 const loading = (job) => { const m = /(\d+) of (\d+) GB/.exec(job.stage || ""); return m ? m[1] / m[2] : job.stage?.startsWith("Loading model") ? 0 : null; };
