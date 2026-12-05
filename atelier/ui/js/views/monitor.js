@@ -297,7 +297,7 @@ function jobsCard() {
   const side = h("span", { class: "mon-muted" });
   const body = h("tbody");
   const table = h("table", { class: "mon-jobs" },
-    h("thead", {}, h("tr", {}, h("th", { class: "c-pic" }, h("span", { class: "sr-only" }, "Picture")), h("th", {}, "Job"), h("th", {}, "Model"), h("th", {}, "Status"),
+    h("thead", {}, h("tr", {}, h("th", { class: "c-pic" }, h("span", { class: "sr-only" }, "Picture")), h("th", {}, "Job"), h("th", {}, "Model"), h("th", { class: "c-status" }, "Status"),
       h("th", { class: "num" }, "Took"), h("th", { class: "num" }, "When"), h("th", {}, h("span", { class: "sr-only" }, "Actions")))), body);
   const empty = h("div", { class: "mon-empty" });
   const el = h("section", { class: "card mon-jobs-card", "aria-labelledby": "mon-jobs-h" },
@@ -324,7 +324,7 @@ function jobsCard() {
       h("td", { class: "c-job" }, h("div", { class: "mon-job-name" }, jobTitle(j)), h("div", { class: "mon-job-detail" }, jobDetail(j)),
         reason && h("div", { class: "mon-job-why" }, reason)),
       h("td", { class: "mon-muted" }, modelName(j.model)),
-      h("td", {}, status),
+      h("td", { class: "c-status" }, status),
       h("td", { class: "num mon-muted" }, isWait ? "—" : took),
       h("td", { class: "num mon-muted" }, isRun ? "now" : isWait ? "queued" : ago(j.finished || j.created)),
       h("td", { class: `c-acts${isWait || bad ? " always" : ""}` }, h("div", {}, acts)));
