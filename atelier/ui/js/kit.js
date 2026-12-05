@@ -31,6 +31,8 @@
 //   trashResult(job, index) -> Promise<boolean>   output `index` to the Trash, with an Undo toast
 //   kindLabel(kind), modelName(id)          "Face swap", "Qwen-Image 2.1": display names, never ids
 //   rovingFocus(container, selector)        a grid or strip as one tab stop: arrows, Home, End; ↩ / Space click. Call after each render.
+//   player(video) -> <div class="player">   a slim Mac-style bar over a <video> instead of WebKit's controls: play / pause,
+//       time, a scrubber, length, sound, full screen. A click on the picture plays or pauses.
 
 import { api, state } from "./store.js";
 import { downloadButton, duration, h, toast } from "./ui.js";
@@ -61,6 +63,11 @@ export const ICONS = {
   reuse: svg('<path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
   chevron: svg('<path d="m6 9 6 6 6-6"/>'),
+  play: svg('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>'),
+  pause: svg('<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/>'),
+  sound: svg('<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>'),
+  muted: svg('<path d="M4 10v4h4l5 4V6L8 10z"/><path d="m16.5 9.5 5 5M21.5 9.5l-5 5"/>'),
+  fullscreen: svg('<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>'),
 };
 
 export const icon = (name) => h("span", { class: "ic", "aria-hidden": "true", style: "display:contents", html: ICONS[name] || name });
@@ -289,7 +296,7 @@ export function missingModel({ screen, model, text } = {}) {
     box.replaceChildren(
       h("h3", {}, `${screen} needs ${m.name}`),
       h("p", {}, text || "It runs on this Mac: one download, then nothing you make leaves it."),
-      s.error && h("p", { class: "err-text" }, friendlyError(s.error).reason),
+      s.error ? h("p", { class: "err-text" }, friendlyError(s.error).reason) : "", // replaceChildren would print "undefined"
       h("div", { class: "missing-acts" },
         button("primary", busy ? `Downloading${got}` : `Install ${m.name} · ${m.size_gb} GB`, { icon: "download", disabled: busy,
           onClick: () => api.install(m.id).catch((e) => toast(e.message, true)) }),
@@ -374,4 +381,49 @@ export function rovingFocus(container, selector) {
       e.target.click();
     }
   });
+}
+
+// ---- video player ---------------------------------------------------------------------------------------------
+const clock = (s) => { const t = Math.max(0, Math.floor(s || 0)); return `${(t / 60) | 0}:${String(t % 60).padStart(2, "0")}`; };
+
+export function player(video) {
+  video.controls = false;
+  video.muted = false; // the clip has sound; WebKit's controls showed it unmuted too
+  const ctl = (name, title, run) => {
+    const b = h("button", { type: "button", class: "pl-btn", title, "aria-label": title }, icon(name));
+    b.onclick = (e) => { e.stopPropagation(); run(); };
+    return b;
+  };
+  const toggle = () => (video.paused ? video.play().catch(() => {}) : video.pause());
+  const play = ctl("pause", "Pause", toggle);
+  const now = h("span", { class: "pl-time" }, "0:00"), end = h("span", { class: "pl-time end" }, "0:00");
+  const seek = h("input", { type: "range", class: "pl-seek", min: 0, max: 1000, value: 0, "aria-label": "Position" });
+  const sound = ctl("sound", "Mute", () => (video.muted = !video.muted));
+  const wrap = h("div", { class: "player" });
+  const full = ctl("fullscreen", "Full screen", () => (document.fullscreenElement ? document.exitFullscreen() : (wrap.requestFullscreen?.() ?? video.webkitEnterFullscreen?.())));
+  const bar = h("div", { class: "pl-bar", role: "group", "aria-label": "Player", ondblclick: (e) => e.stopPropagation() }, play, now, seek, end, sound, full);
+  let dragging = false;
+  const show = () => {
+    const d = video.duration || 0;
+    play.replaceChildren(icon(video.paused ? "play" : "pause"));
+    play.title = video.paused ? "Play" : "Pause";
+    play.setAttribute("aria-label", play.title);
+    sound.replaceChildren(icon(video.muted ? "muted" : "sound"));
+    sound.title = video.muted ? "Unmute" : "Mute";
+    sound.setAttribute("aria-label", sound.title);
+    now.textContent = clock(video.currentTime);
+    end.textContent = clock(d);
+    if (!dragging && d) seek.value = Math.round((video.currentTime / d) * 1000);
+    seek.style.setProperty("--p", `${seek.value / 10}%`);
+    seek.setAttribute("aria-valuetext", `${clock(video.currentTime)} of ${clock(d)}`);
+  };
+  seek.oninput = () => { dragging = true; if (video.duration) video.currentTime = (seek.value / 1000) * video.duration; show(); };
+  seek.onchange = () => { dragging = false; };
+  for (const ev of ["play", "pause", "timeupdate", "loadedmetadata", "volumechange", "seeked"]) video.addEventListener(ev, show);
+  video.addEventListener("click", toggle);
+  // a window that has not been clicked yet may not start sound on its own: start muted rather than not at all
+  if (video.autoplay) video.play?.()?.catch?.(() => { video.muted = true; video.play().catch(() => {}); });
+  wrap.append(video, bar);
+  show();
+  return wrap;
 }

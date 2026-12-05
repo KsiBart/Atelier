@@ -2,7 +2,7 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, errorCard, icon, kindLabel, modelName, openMenu, pill, resultToolbar, rovingFocus, statusLine, trashResult } from "../kit.js";
+import { button, errorCard, icon, kindLabel, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, trashResult } from "../kit.js";
 import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { extendButton } from "./extend.js";
@@ -77,6 +77,7 @@ function actionsFor(screen, job, index, onReuse, onGo) {
 function resultActions(screen, job, index, onReuse) {
   const video = isVideo(job.outputs[index] || "");
   const a = actionsFor(screen, job, index, onReuse);
+  if (video && screen === "video") return { buttons: [a.reuse, a.swap], more: [{ label: "Show in Gallery", href: "#gallery" }, a.copy, a.finder] }; // ux2 board 2 (v9)
   if (video) return screen === "faceswap" ? { buttons: [a.swap], more: [a.finder, a.reuse] } : { buttons: [a.reuse, a.swap], more: [a.finder, a.copy] };
   const [extend, pop] = extendButton(job, index);
   if (screen === "faceswap")
@@ -145,7 +146,16 @@ export function restore(form, params, sizes = {}) {
   } else form.ratio = Object.keys(sizes).find((r) => sizes[r][0] === form.width && sizes[r][1] === form.height) || "";
 }
 
-export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
+// `look` lets a screen draw parts of the canvas its own way (Video, ux2 board 2); each falls back to the shared one:
+//   empty() -> element | null      the stage with nothing to show (a missing-model card)
+//   busy(job) -> element | null    the stage while a run without outputs works or waits (its draft frame)
+//   progress(job, {others, position}) -> element | null   the progress card
+//   preview(job) -> url | null     the picture behind a running tile's percentage
+//   meta(job) -> text              a tile's badge ("▶ 5 s · 16:9"); its age moves to the tooltip
+//   caption(job, index) -> [first, ...rest]   the result toolbar's caption
+//   player: true                   videos get the Mac-style player bar (kit.js player) instead of WebKit's controls
+//   stripEmpty: text               what the empty strip says
+export function studio(kind, controls, { onReuse, onInput, cleanup, look = {} } = {}) {
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
   toOpen = toUse = null;
@@ -186,14 +196,15 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
 
   const render = () => {
     const jobs = jobsOf(kind);
-    const sel = state.jobs.get(selected.id) || jobs.find((j) => j.outputs.length);
+    const picked = state.jobs.get(selected.id); // a run stopped or failed with nothing to show gives the stage back to the last result
+    const sel = picked && (picked.outputs.length || ["running", "queued"].includes(picked.state)) ? picked : jobs.find((j) => j.outputs.length);
     const mine = sel && sel.id === selected.id; // `sel &&`: with no done jobs both ids are undefined and === would pass
     const live = mine && hasLive(sel) && (selected.live || selected.i >= sel.outputs.length);
     const at = live ? sel.outputs.length : mine ? Math.min(selected.i, Math.max(0, sel.outputs.length - 1)) : 0;
     // the job actually running (the one you are watching first), else the next in line; the rest are counted
     const active = jobs.filter((j) => j.state === "running");
     const waiting = jobs.filter((j) => j.state === "queued");
-    const running = active.find((j) => j.id === sel?.id) || active.at(-1) || waiting.at(-1);
+    const running = [...active, ...waiting].find((j) => j.id === sel?.id) || active.at(-1) || waiting.at(-1); // a selected waiting tile gets its own card and Stop
     const n = slides(sel);
     const focused = document.activeElement;
     const refocus = notes.contains(focused) ? focused.dataset.act : strip.contains(focused) ? focused.dataset.id : null;
@@ -208,25 +219,28 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
     } else if (sel?.outputs?.length) {
       const key = `${sel.id}/${at}/${sel.outputs[at]}`;
       if (shown?.key !== key) {
-        const m = media(sel.outputs[at], { controls: true, autoplay: true });
+        const vid = look.player && isVideo(sel.outputs[at]);
+        const m = media(sel.outputs[at], { controls: !vid, autoplay: true });
         m.classList.add("result");
         if (sel.kind === "remove_background") m.classList.add("cutout");
         m.ondblclick = () => lightbox(sel, { onReuse, index: at });
-        shown = { key, els: [m] };
+        shown = { key, els: [vid ? player(m) : m] };
       }
       stage.append(...shown.els);
       toolKey = `${key}/${sel.state}`;
       if (tools?.key !== toolKey) {
         const busy = sel.state === "running" || sel.state === "queued";
         const acts = resultActions(kind, sel, at, onReuse);
-        const el = resultToolbar(sel, { index: at, ...acts,
+        const el = resultToolbar(sel, { index: at, ...acts, caption: look.caption?.(sel, at),
           trash: { run: () => trashResult(sel, at), disabled: busy, title: busy ? "Wait for the run to finish" : null } });
         shown.els[0].oncontextmenu = (e) => { e.preventDefault(); el.querySelector("[aria-haspopup=menu]").openAt(e.clientX, e.clientY); };
         tools = { key: toolKey, el, job: sel, index: at, more: acts.more };
       }
+    } else if (mine && ["running", "queued"].includes(sel.state) && look.busy?.(sel)) {
+      stage.append(look.busy(sel));
     } else {
       const [title, text] = EMPTY[kind];
-      stage.append(h("div", { class: "empty" }, h("img", { src: "brand/logo.svg" }), h("h2", {}, title), h("p", {}, text)));
+      stage.append(look.empty?.() || h("div", { class: "empty" }, h("img", { src: "brand/logo.svg" }), h("h2", {}, title), h("p", {}, text)));
     }
     if (sel && (n > 1 || live))
       stage.append(...[
@@ -251,7 +265,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
       ? [button("secondary", "Use Turbo", { compact: true, title: "Run the same job on Qwen-Image 2.1 Turbo: less memory, faster", onClick: retry(j, "qwen-image-2.1-turbo") })] : [];
     notes.replaceChildren(...[
       failed && errorCard(failed, { onDismiss: close(failed), onRetry: retry(failed), extra: lighter(failed) }),
-      running && progressCard(running, active.length + waiting.length - 1, waiting.length - waiting.indexOf(running)),
+      running && (look.progress?.(running, { others: active.length + waiting.length - 1, position: waiting.length - waiting.indexOf(running) })
+        || progressCard(running, active.length + waiting.length - 1, waiting.length - waiting.indexOf(running))),
     ].filter(Boolean));
     stage.append(notes);
     if (refocus && notes.querySelector(`[data-act="${refocus}"]`)) notes.querySelector(`[data-act="${refocus}"]`).focus();
@@ -267,22 +282,24 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
             n > 0 && h("span", { class: "q-pos" }, `#${n}`), icon(j.kind === "video" ? "video" : j.kind === "faceswap" ? "face" : "image"), h("span", { class: "q-what" }, what))];
         }
         if (!j.outputs.length)
-          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${kindLabel(j.kind)} · running` },
-            hasLive(j) && h("img", { src: previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
-            h("span", {}, loading(j) ? "Loading" : pct(j.progress)))] : [];
+          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },
+            (hasLive(j) || look.preview?.(j)) && h("img", { src: look.preview?.(j) || previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
+            h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)))] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
-        return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "",
+        return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`,
+          title: look.meta ? [j.params.prompt, `${ago(j.finished || j.created)}${ago(j.finished || j.created) === "now" ? "" : " ago"}`].filter(Boolean).join(" · ") : j.params.prompt || "",
           role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": j.params.prompt || kindLabel(j.kind),
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           thumb(j.outputs[0]),
           j.id === sel?.id && h("span", { class: "check", "aria-label": "Shown" }),
-          !busy && h("span", { class: "badge meta" }, `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
+          !busy && h("span", { class: "badge meta" }, look.meta?.(j) || `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
           badge(j),
           j.outputs.length > 1 && (busy ? h("span", { class: "count" }, j.outputs.length)
             : h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${j.outputs.length} · Compare`)),
           busy && h("span", { class: "live" }, pct(j.progress)))];
       }),
     );
+    if (!strip.children.length && look.stripEmpty) strip.append(h("p", { class: "strip-empty" }, look.stripEmpty));
     rovingFocus(strip, ".thumb");
     if (refocus && strip.querySelector(`.thumb[data-id="${refocus}"]`)) {
       const t = strip.querySelector(`.thumb[data-id="${refocus}"]`);
@@ -303,7 +320,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
         selected = { id: j.id, i: j.outputs.length, live: hasLive(j) };
         liveImg.classList.remove("ready");
       }
-    if (what === "jobs" || what?.finished) render();
+    if (what === "jobs" || what?.finished || (what === "models" && look.empty)) render(); // a model installed: the stage drops its card
   });
   render();
   const tick = setInterval(render, 60000); // the strip's "2 min" ages move on

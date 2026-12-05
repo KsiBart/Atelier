@@ -568,7 +568,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .bt kbd, .btn.make kbd { font: 600 12px var(--font); background: rgba(0, 0, 0, .28); border-radius: 6px; padding: 2px 7px; }
 .bt:disabled, .bt[aria-disabled="true"] { cursor: not-allowed; opacity: .5; filter: none; }
 .bt-make:disabled:not([aria-busy="true"]), .btn.make:disabled:not([aria-busy="true"]) { background: var(--panel-2); color: var(--muted); border: 1px solid var(--border); box-shadow: none; opacity: 1; }
-.btn.make[aria-busy="true"] { opacity: 1; cursor: progress; }
+.btn.make[aria-busy="true"], .bt-make[aria-busy="true"] { opacity: 1; cursor: progress; }
 .make-row { display: flex; flex-direction: column; gap: 8px; }
 .make-why { margin: 0; text-align: center; font-size: 12.5px; color: var(--muted); }
 .make-why:empty { display: none; }
@@ -765,3 +765,87 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
   .studio-image .bt-squeeze { width: 32px; padding: 0; }
   .studio-image .bt-squeeze > span:not(.ic) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+
+/* ── Video (ux2 board 2): Generate video pinned under the settings, the Clip group, a small start-image slot, the run's
+   card and draft frame, one result toolbar row, the Mac-style player. Scoped to this screen. ── */
+.controls.pinned { padding: 0; overflow: hidden; gap: 0; }
+.composer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 26px 22px 20px; display: flex; flex-direction: column; gap: 18px; }
+.composer-foot { padding: 14px 22px 18px; border-top: 1px solid var(--border); background: var(--bg); }
+.vcomposer header .sub { margin: 4px 0 0; }
+.vform { display: flex; flex-direction: column; gap: 18px; }
+.vform[inert] { opacity: .5; } /* first run: readable, visibly waiting for the model */
+.vcomposer textarea { min-height: 92px; height: 92px; }
+.vcomposer details summary { padding: 4px 0; } /* a 28 px target */
+.vcomposer .field label .opt { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.make-why b { color: var(--text); font-weight: 560; }
+.start-slot { display: flex; align-items: center; gap: 12px; }
+.start-slot .drop { flex: none; width: 96px; height: 56px; min-height: 0; border-radius: 10px; }
+.start-slot .drop svg { width: 16px; height: 16px; }
+.start-slot .drop small { display: none; }
+.start-slot .drop img, .start-slot .drop video { max-height: none; object-fit: cover; }
+.start-slot .drop .clear { top: 0; right: 0; width: 28px; height: 28px; border-radius: 0 0 0 10px; }
+.start-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; }
+.start-side .link-btn { font-size: 13px; }
+.start-examples { display: flex; gap: 6px; }
+.start-examples button { padding: 0; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; }
+.start-examples button:hover { border-color: var(--accent); }
+.start-examples img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.vcomposer .clip { gap: 10px; }
+.clip-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.clip-label { font-size: 12.5px; color: var(--muted); }
+.vseg { padding: 2px; gap: 2px; border-radius: 9px; }
+.vseg button { display: inline-flex; align-items: center; height: 28px; padding: 0 12px; font-size: 13px; }
+.vseg button:hover { color: var(--text); }
+.vseg button.on { background: var(--bg); box-shadow: 0 1px 2px #0008, inset 0 0 0 1px color-mix(in srgb, var(--focus) 60%, transparent); }
+.vseg button small { margin-left: 6px; font-size: 11.5px; font-weight: 500; color: var(--muted); }
+.vseg button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+:root[data-theme="light"] .vseg button.on { background: var(--panel); box-shadow: 0 1px 2px #0002, inset 0 0 0 1px color-mix(in srgb, var(--focus) 60%, transparent); }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .vseg button.on { background: var(--panel); box-shadow: 0 1px 2px #0002, inset 0 0 0 1px color-mix(in srgb, var(--focus) 60%, transparent); } }
+
+/* the run: its draft frame (or start image) at the clip's shape above the card, never the welcome text */
+.busy-frame { position: relative; margin: 0 0 160px; width: min(100cqw, calc((100cqh - 170px) * var(--ar))); aspect-ratio: var(--ar); border-radius: 12px; overflow: hidden; background: var(--panel-2); box-shadow: 0 30px 80px -30px #000; }
+.busy-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.busy-frame::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, #ffffff10 50%, transparent 70%); animation: shine 1.8s infinite; }
+.busy-frame figcaption { position: absolute; left: 12px; top: 12px; z-index: 1; padding: 3px 8px; border-radius: 6px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); color: #fff; font-size: 12px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .busy-frame::after { animation: none; } }
+.vcard { gap: 14px; padding: 16px 18px 18px; }
+.vcard-head { display: flex; align-items: flex-start; gap: 10px; }
+.vcard-head > div { flex: 1; min-width: 0; }
+.vcard h3 { margin: 0; font-size: 15px; line-height: 20px; }
+.vcard p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.vcard .link-btn { min-height: 28px; font-size: 13px; justify-self: start; }
+.vsteps { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; }
+.vstep { display: flex; align-items: flex-start; gap: 10px; }
+.vstep b { display: block; font-size: 13px; font-weight: 600; }
+.vstep small { display: block; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vstep.next b { color: var(--muted); font-weight: 560; }
+.vstep .dot { position: relative; flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--border); }
+.vstep.done .dot { background: var(--ok); border-color: var(--ok); }
+.vstep.done .dot::after { content: ""; position: absolute; left: 5px; top: 1.5px; width: 4px; height: 8px; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.vstep.now .dot { border-color: color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .vstep.now .dot { animation: none; border-color: var(--accent); } }
+
+/* the result toolbar as one row: caption (prompt / 5 s · 16:9 · Best · model · age), buttons, ⋯, Download */
+.studio-video .result-bar { flex-direction: row; align-items: center; gap: 12px; }
+.studio-video .result-caption { flex: 1; min-width: 0; white-space: normal; }
+.studio-video .result-caption b, .studio-video .result-caption .cap-meta { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.studio-video .result-caption .cap-meta::before { content: none; }
+.studio-video .result-acts { flex: none; flex-wrap: nowrap; }
+.studio-video .result-acts .grow { display: none; }
+.strip-empty { align-self: flex-end; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+.vmissing { width: min(520px, 92%); }
+.vmissing .missing-model { padding: 22px 24px; }
+.vmissing .missing-acts { flex-direction: row-reverse; justify-content: flex-start; }
+
+/* Mac-style player (kit.js player): a slim translucent bar inside the clip */
+.player { position: relative; display: grid; }
+.pl-bar { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-radius: 12px; background: rgba(20, 20, 26, .62); backdrop-filter: blur(18px); color: #fff; }
+.pl-btn { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px; background: none; color: #fff; cursor: pointer; }
+.pl-btn:hover { background: rgba(255, 255, 255, .14); }
+.pl-btn svg { width: 16px; height: 16px; }
+.pl-btn:focus-visible, .pl-seek:focus-visible { outline: 2px solid #a78bfa; outline-offset: 2px; }
+.pl-time { min-width: 30px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.pl-time.end { opacity: .8; }
+.pl-seek { flex: 1; min-width: 40px; height: 28px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
+.pl-seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff var(--p, 0%), rgba(255, 255, 255, .28) var(--p, 0%)); }
+.pl-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0008; }

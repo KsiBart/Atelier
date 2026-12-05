@@ -1,17 +1,140 @@
-import { dropZone, h, slider } from "../ui.js";
-import { aspectOf, avatarPicker, fit, generate, goLabel, modelPicker, promptChips, recentPanel, restore, studio, teamNames } from "./studio.js";
-import { teamOf } from "../store.js";
+import { dropZone, h, toast } from "../ui.js";
+import { ago, aspectOf, avatarPicker, fit, generate, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames } from "./studio.js";
+import { api, jobsOf, state, subscribe, teamOf } from "../store.js";
+import { button, icon, makeRow, missingModel, modelName, rovingFocus, statusText } from "../kit.js";
+import { openQueue } from "./queue.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
+const LENGTHS = [3, 5, 8, 10]; // seconds; [URGENT] fixed steps instead of the 2-10 s slider (ux2 board 2, v1)
 const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatars: [], face_lock: true };
 // "Original": the start image's shape at the pixel count of the model's default size, on LTX's grid (engines.GRID)
 const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
 
+// ---- how long a clip takes: the last runs on this Mac, per mode, scaled by frames × pixels ----------------------
+// shortcut: linear in frames × pixels and blind to model loading; good to "about N min", fit a curve if it is off
+const BASE = 121 * 1280 * 704, DEFAULT_SECONDS = { best: 360, fast: 120 }; // 5 s at 16:9 on an M3 Ultra, before any run
+function rate(fast) {
+  const runs = jobsOf("video").filter((j) => j.kind === "video" && j.state === "done" && j.started && j.finished && !!j.params.fast === fast && j.params.frames && j.params.width).slice(0, 5);
+  if (!runs.length) return DEFAULT_SECONDS[fast ? "fast" : "best"] / BASE;
+  return runs.reduce((s, j) => s + (j.finished - j.started) / (j.params.frames * j.params.width * j.params.height), 0) / runs.length;
+}
+const estimate = (fast) => rate(fast) * (form.seconds * form.fps + 1) * form.width * form.height + (form.avatars?.length && !form.image ? 60 : 0);
+const about = (s) => (s < 60 ? "under a minute" : `about ${Math.round(s / 60)} min`);
+const approx = (s) => (s < 60 ? "<1 min" : `~${Math.round(s / 60)} min`);
+const clock = (s) => { const t = Math.max(0, Math.floor(s)); return `${(t / 60) | 0}:${String(t % 60).padStart(2, "0")}`; };
+
+// ---- a clip's facts: "5 s", "16:9" -------------------------------------------------------------------------------
+const RATIOS = [["16:9", 16 / 9], ["9:16", 9 / 16], ["1:1", 1], ["3:2", 3 / 2], ["2:3", 2 / 3], ["4:3", 4 / 3], ["3:4", 3 / 4]];
+const shapeOf = (p) => {
+  if (!p.width || !p.height) return "";
+  const r = p.width / p.height, near = RATIOS.find(([, x]) => Math.abs(x - r) / x < 0.03);
+  return near ? near[0] : `${p.width}×${p.height}`;
+};
+const secondsOf = (p) => Math.round(p.duration ?? ((p.frames || 1) - 1) / (p.fps || 24));
+const since = (j) => { const a = ago(j.finished || j.created); return a === "now" ? "just now" : `${a} ago`; };
+
+// ---- a run's phases, from the engine's stage text (engines/ltx_video.py, avatars.py) -------------------------------
+const ORDER = ["wait", "load", "frame", "draft", "pass", "upscale", "refine", "encode"];
+function phaseOf(job) {
+  const s = job.stage || "";
+  if (job.state === "queued") return "wait";
+  if (/^Loading|\d+ of \d+ GB/.test(s)) return "load";
+  if (/^Start frame/.test(s)) return "frame";
+  if (/^Draft/.test(s)) return "draft";
+  if (/^Upscaling/.test(s)) return "upscale";
+  if (/^Refine/.test(s)) return "refine";
+  if (/^(Encoding|Locking|Measuring)/.test(s)) return "encode";
+  if (/^step/.test(s)) return "pass";
+  return "load";
+}
+const draftReady = (job) => !job.params.fast && ["upscale", "refine", "encode"].includes(phaseOf(job));
+// the picture of a run before it has a clip: the draft's first frame (server PREVIEWS), else the start image
+const previewOf = (job) => draftReady(job) ? `/api/jobs/${job.id}/preview?s=draft`
+  : job.params.image ? `/uploads/${encodeURIComponent(job.params.image)}` : null;
+
+const marks = new Map(); // job id -> {phase: when first seen}, for "Draft ✓ 0:41"
+function mark(job) {
+  const m = marks.get(job.id) || marks.set(job.id, {}).get(job.id);
+  m[phaseOf(job)] ??= Date.now() / 1000;
+  return m;
+}
+
+const ordinal = (n) => `${n}${[, "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th"}`;
+
+// The running or waiting card (ux2 board 2, v6 + v7): what it does in the mode you picked, time so far and left, Stop
+function progressCard(job, { others }) {
+  const stop = button("secondary", "Stop", { icon: "stop", compact: true, title: "Stop this video", attrs: { "data-act": "stop" },
+    onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) });
+  const queue = (label) => h("button", { class: "link-btn", "data-act": "queue", title: "Open the queue: reorder or stop jobs", onclick: () => openQueue() }, label);
+  if (job.state === "queued") {
+    const all = [...state.jobs.values()];
+    const running = all.filter((j) => j.state === "running");
+    const ahead = all.filter((j) => j.state === "queued" && j.created < job.created).length;
+    const n = running.length + ahead + 1;
+    const first = running[0];
+    const left = first && first.progress >= 0.03 && first.started ? ((Date.now() / 1000 - first.started) * (1 - first.progress)) / first.progress : null;
+    const after = first ? `Starts after ${statusText(first).split(" · ")[0]}${!ahead && left != null ? `, in ${about(left)}` : ""}` : "Starts when the Mac has room";
+    return h("div", { class: "progress-card vcard", role: "status" },
+      h("div", { class: "vcard-head" },
+        h("div", {}, h("h3", {}, n > 1 ? `${ordinal(n)} in line` : "Next in line"), h("p", {}, after)),
+        stop),
+      queue("Queue ›"));
+  }
+  const m = mark(job), phase = phaseOf(job), now = Date.now() / 1000;
+  const elapsed = job.started ? now - job.started : 0;
+  const p = job.progress || 0;
+  const left = phase !== "load" && p >= 0.03 && p < 1 ? (elapsed * (1 - p)) / p : null;
+  const steps = job.params.fast ? [["One pass", ["pass"]], ["Save", ["encode"]]]
+    : [["Draft", ["draft"]], ["Upscale", ["upscale"]], ["Refine", ["refine", "encode"]]];
+  if (teamOf(job.params).length && !job.params.image) steps.unshift(["Start frame", ["frame"]]);
+  const at = ORDER.indexOf(phase);
+  const stepNo = /step (\d+)\s*\/\s*(\d+)/.exec(job.stage || "");
+  const rows = steps.map(([name, phases], i) => {
+    const first = ORDER.indexOf(phases[0]), last = ORDER.indexOf(phases.at(-1));
+    const state_ = at > last ? "done" : at >= first ? "now" : "next";
+    let sub;
+    if (state_ === "done") {
+      const t0 = m[phases[0]], t1 = steps[i + 1] && m[steps[i + 1][1][0]];
+      sub = t0 && t1 ? clock(t1 - t0) : "Done";
+    } else if (state_ === "now") {
+      sub = phase === "encode" ? (job.stage?.startsWith("Encoding") ? "Saving the file" : job.stage) : stepNo ? `step ${stepNo[1]} of ${stepNo[2]}` : phase === "upscale" ? "a few seconds" : "starting";
+    } else sub = i === steps.length - 1 && left != null ? about(left) : "next";
+    return h("li", { class: `vstep ${state_}` }, h("span", { class: "dot", "aria-hidden": "true" }),
+      h("div", {}, h("b", {}, name), h("small", {}, sub)), h("span", { class: "sr-only" }, state_ === "done" ? "done" : state_ === "now" ? "in progress" : "to do"));
+  });
+  const loading = phase === "load";
+  return h("div", { class: "progress-card vcard", role: "status" },
+    h("div", { class: "vcard-head" },
+      h("div", {},
+        h("h3", {}, loading ? "Loading the video model" : "Making your video"),
+        h("p", {}, loading ? job.stage || "Starting" : [elapsed >= 1 && `${clock(elapsed)} so far`, left != null && `${about(left)} left`].filter(Boolean).join(" · ") || "Starting")),
+      others > 0 && queue(`${others} waiting ›`), stop),
+    h("ol", { class: "vsteps" }, rows),
+    h("div", { class: `bar${loading ? " load" : ""}` }, h("i", { style: `width:${Math.round(p * 100)}%` })));
+}
+
+// The stage while a run has no clip yet (v5): its draft frame or start image at the clip's shape, never the welcome
+let busyEl = null;
+function busyStage(job) {
+  const src = previewOf(job), key = `${job.id}|${src}|${job.state}`;
+  if (busyEl?.dataset.key === key) return busyEl;
+  const { width = 1280, height = 704 } = job.params;
+  const label = draftReady(job) ? `Draft preview · ${width / 2}×${height / 2}` : src ? "Start image" : job.state === "queued" ? "Waiting to start" : job.params.fast ? "The clip shows here when it is done" : "The draft frame shows here";
+  busyEl = h("figure", { class: "busy-frame", "data-key": key, style: `--ar:${width / height}` },
+    src && h("img", { src, alt: "", onerror: (e) => e.target.remove() }),
+    h("figcaption", {}, label));
+  return busyEl;
+}
+
+const installedVideo = () => state.models.filter((m) => m.kind === "video" && m.status.state === "installed");
+
 export function videoView() {
-  const go = h("button", { class: "btn primary make" });
-  goLabel(go, "Generate video");
-  const controls = h("div", { class: "controls" });
+  const go = button("make", "Generate video", { kbd: "⌘↩", cls: "go" });
+  const foot = makeRow(go);
+  const body = h("div", { class: "composer-body" });
+  const controls = h("div", { class: "controls pinned vcomposer" }, body, h("div", { class: "composer-foot" }, foot));
+  let missing = null; // the missing-model card, kept so its download progress and focus survive redraws
   const reuse = (job) => {
     restore(form, { ...job.params, avatars: teamOf(job.params), model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
     if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
@@ -21,18 +144,59 @@ export function videoView() {
   };
   const recent = recentPanel("video", form, SIZES, { reuse, rebuild: () => build(),
     settings: () => ({ width: form.width, height: form.height, seconds: form.seconds, fps: form.fps, fast: form.fast }) });
+
+  // the line under Generate video: what you get and about how long it takes (v2), or why it is off (v13)
+  const why = foot.querySelector(".make-why");
+  const showFoot = () => {
+    if (!installedVideo().length) return foot.setReason("Install a video model first", true);
+    if (!go.hasAttribute("aria-busy")) go.disabled = false; // not while generate() adds it to the queue
+    const busy = [...state.jobs.values()].some((j) => j.state === "running" || j.state === "queued");
+    why.replaceChildren(`${form.seconds} s · ${form.ratio || shapeOf(form)} · ${busy ? "" : `${form.width}×${form.height} · `}${form.fast ? "Fast" : "Best"} · `,
+      h("b", {}, about(estimate(form.fast))), busy ? " · joins the queue" : " on this Mac"); // one line: the size makes way for the queue
+  };
+
+  // a segmented control: one tab stop, arrows move, ↩ / Space pick
+  const seg = (name, options, value, pick) => {
+    const g = h("div", { class: "seg vseg", role: "radiogroup", "aria-label": name }, options.map(([v, label, small, title]) =>
+      h("button", { type: "button", role: "radio", "aria-checked": String(v === value), class: v === value ? "on" : "", title: title || null, "data-k": `${name}:${v}`, onclick: () => pick(v) },
+        label, small && h("small", {}, small))));
+    rovingFocus(g, "button");
+    g.querySelectorAll("button").forEach((b) => (b.tabIndex = b.classList.contains("on") || (!g.querySelector(".on") && b === g.firstChild) ? 0 : -1));
+    return h("div", { class: "clip-row" }, h("span", { class: "clip-label" }, name), g);
+  };
+
+  const startImage = (pickImage) => {
+    const zone = dropZone({ label: icon("plus"), value: form.image, onChange: pickImage });
+    zone.setAttribute("aria-label", form.image ? "Start image: click to replace" : "Start image: drop an image or click to choose");
+    zone.setAttribute("role", "button");
+    zone.onkeydown = (e) => { if ((e.key === "Enter" || e.key === " ") && e.target === zone) { e.preventDefault(); zone.click(); } };
+    const examples = h("div", { class: "start-examples" });
+    // "scene": example start images without people (index.json); Image keeps its own "start" row
+    fetch("assets/samples/index.json").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) =>
+      examples.replaceChildren(...list.filter((x) => x.use.includes("scene")).slice(0, 4).map((x) =>
+        h("button", { type: "button", title: x.label, "aria-label": `Use the example ${x.label}`, onclick: async () => {
+          try { pickImage((await api.useSample(x.file)).name); } catch (e) { toast(e.message, true); }
+        } }, h("img", { src: `assets/samples/${x.file}`, alt: "", loading: "lazy" })))));
+    return h("div", { class: "start-slot" }, zone,
+      h("div", { class: "start-side" },
+        h("span", {}, form.image ? "Drop another image or " : "Drop an image or ", h("button", { type: "button", class: "link-btn", onclick: () => zone.click() }, "Choose…")),
+        examples));
+  };
+
   const build = () => {
+    const focusKey = controls.contains(document.activeElement) ? document.activeElement.dataset.k : null;
+    const ready = installedVideo().length > 0;
     const av = form.avatars?.length ? teamNames(form.avatars) : "";
-    const prompt = h("textarea", { placeholder: av ? `Where ${av} ${form.avatars.length > 1 ? "are" : "is"} and what happens: "${form.avatars.length > 1 ? "they walk along the shore at sunset, talking" : "walks along the shore at sunset, waves, wind"}"…` : "Describe the scene, the motion and the camera. Mention sounds and speech too." }, form.prompt);
+    const prompt = h("textarea", { "data-k": "prompt", "aria-label": "Prompt", placeholder: av ? `Where ${av} ${form.avatars.length > 1 ? "are" : "is"} and what happens: "${form.avatars.length > 1 ? "they walk along the shore at sunset, talking" : "walks along the shore at sunset, waves, wind"}"…` : "Describe the scene, the motion and the camera. Mention sounds and speech too." }, form.prompt);
     prompt.oninput = () => (form.prompt = prompt.value);
     prompt.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.click(); }; // a handler that returns false cancels the key
-    const neg = h("input", { type: "text", placeholder: "Things to avoid (optional)", value: form.negative_prompt });
+    const neg = h("input", { type: "text", placeholder: "Things to avoid (optional)", value: form.negative_prompt, "aria-label": "Things to avoid" });
     neg.oninput = () => (form.negative_prompt = neg.value);
-    const seed = h("input", { type: "number", placeholder: "Random", value: form.seed });
+    const seed = h("input", { type: "number", placeholder: "Random", value: form.seed, "aria-label": "Seed" });
     seed.oninput = () => (form.seed = seed.value);
-    const ratios = [form.image && form.aspect && "Original", ...Object.keys(SIZES)].filter(Boolean).map((r) =>
-      h("button", { class: `chip${r === form.ratio ? " on" : ""}`, title: r === "Original" ? "The start image's own shape" : null,
-        onclick: () => { if (r === "Original") original(); else { form.ratio = r; [form.width, form.height] = SIZES[r]; } build(); } }, r));
+    const fps = h("input", { type: "range", min: 12, max: 30, step: 1, value: form.fps, "aria-label": "Frame rate" });
+    const fpsOut = h("output", {}, `${form.fps} fps`);
+    fps.oninput = () => { form.fps = Number(fps.value); fpsOut.textContent = `${form.fps} fps`; showFoot(); };
     // a new start image switches to its own shape; removing it brings back 16:9 if Original was on
     const pickImage = async (n) => {
       form.image = n;
@@ -40,43 +204,76 @@ export function videoView() {
       if (n) try { form.aspect = await aspectOf(n); original(); } catch { form.aspect = null; } // unreadable here: keep the shape
       if (form.image === n) build();
     };
-    controls.replaceChildren(...[
-      h("h1", {}, "Video"),
-      h("p", { class: "sub" }, av && !form.image ? `${av} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Realistic short clips with sound, from text or a start image."),
-      modelPicker("video", Object.assign(form, { onModel: build })),
-      avatarPicker(form, build),
-      h("div", { class: "field" }, h("label", {}, "Prompt"), prompt, promptChips("video", form, SIZES, build, { style: false })),
-      h("div", { class: "field" }, h("label", {}, "Start image (optional)"),
-        dropZone({ label: "Animate an image", value: form.image, onChange: pickImage, examples: "start" })),
-      h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
-      slider("Length", form, "seconds", { min: 2, max: 10, fmt: (v) => `${v} s` }),
-      h("div", { class: "field" }, h("label", {}, "Mode", h("output", {}, form.fast ? "one pass at full size" : "draft, upscale, refine")),
-        h("div", { class: "chips" }, [["Quality", false], ["Fast", true]].map(([name, fast]) =>
-          h("button", { class: `chip${form.fast === fast ? " on" : ""}`, onclick: () => { form.fast = fast; build(); } }, name)))),
-      h("details", {}, h("summary", {}, "Advanced"), h("div", {},
-        h("div", { class: "field" }, h("label", {}, "Negative prompt"), neg),
-        slider("Frame rate", form, "fps", { min: 12, max: 30, fmt: (v) => `${v} fps` }),
-        h("div", { class: "field" }, h("label", {}, "Seed"), seed))),
-      h("div", { class: "go-row" }, go),
-      recent,
+    const shapes = [form.image && form.aspect && "Original", ...Object.keys(SIZES)].filter(Boolean);
+    const lengths = LENGTHS.includes(form.seconds) ? LENGTHS : [...LENGTHS, form.seconds].sort((a, b) => a - b); // a reused 7 s clip keeps its length
+    const people = avatarPicker(form, build);
+    const hint = people.querySelector?.('a[href="#avatars"]'); // v14: this screen makes clips, not pictures
+    if (hint) hint.textContent = "Create an avatar to keep the same person in every clip ›";
+    body.replaceChildren(...[
+      h("header", {}, h("h1", {}, "Video"),
+        h("p", { class: "sub" }, av && !form.image ? `${av} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Short clips with sound, from a prompt or a start image.")),
+      h("div", { class: "vform", inert: !ready, "aria-disabled": String(!ready) },
+        ready && modelPicker("video", Object.assign(form, { onModel: build })),
+        h("div", { class: "field" }, h("label", {}, "Prompt"), prompt, promptChips("video", form, SIZES, build, { style: false })),
+        h("div", { class: "field" }, h("label", {}, "Start image", h("span", { class: "opt" }, "optional")), startImage(pickImage)),
+        people,
+        h("div", { class: "field clip" }, h("label", {}, "Clip"),
+          seg("Shape", shapes.map((r) => [r, r, null, r === "Original" ? "The start image's own shape" : null]), form.ratio, (r) => {
+            if (r === "Original") original(); else { form.ratio = r; [form.width, form.height] = SIZES[r]; }
+            build();
+          }),
+          seg("Length", lengths.map((s) => [s, `${s} s`]), form.seconds, (s) => { form.seconds = s; build(); }),
+          seg("Quality", [[false, "Best", approx(estimate(false)), "Draft at half size, upscale, then refine at full size"], [true, "Fast", approx(estimate(true)), "One pass at full size: quicker, a little less detail"]],
+            form.fast, (f) => { form.fast = f; build(); })),
+        h("details", {}, h("summary", {}, "Advanced: avoid, frame rate, seed"), h("div", {},
+          h("div", { class: "field" }, h("label", {}, "Things to avoid"), neg),
+          h("div", { class: "field" }, h("label", {}, "Frame rate", fpsOut), fps),
+          h("div", { class: "field" }, h("label", {}, "Seed"), seed))),
+        recent),
     ].filter(Boolean));
+    showFoot();
+    if (focusKey) controls.querySelector(`[data-k="${CSS.escape(focusKey)}"]`)?.focus();
   };
   go.onclick = () => {
+    if (go.disabled) return;
     const { prompt, negative_prompt, width, height, seconds, fps, seed, image, fast } = form;
     const avatars = form.avatars?.length ? form.avatars : null;
     const shape = image && form.ratio === "Original" ? "original" : null; // the server sizes it from the image
     generate("video", form, { prompt, negative_prompt, width, height, shape, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast, avatars, face_lock: avatars ? form.face_lock : null }, go);
   };
   build();
-  return studio("video", controls, {
+  // a model installed (or removed) here or in Models, avatars loaded after the screen opened; the queue moves the foot
+  let had = installedVideo().length;
+  const off = subscribe((w) => {
+    if (w === "models" && installedVideo().length !== had) { had = installedVideo().length; build(); }
+    else if (w === "avatars") build();
+    else if (w === "jobs" || w?.finished) showFoot();
+  });
+  const root = studio("video", controls, {
     onReuse: reuse,
-    cleanup: recent.cleanup,
+    cleanup: () => { off(); recent.cleanup(); },
     onInput: (p) => {  // a start image from another screen keeps its own shape
       Object.assign(form, { image: p.image, aspect: p.aspect });
       original();
       build();
     },
+    look: {
+      empty: () => {
+        if (installedVideo().length) return null;
+        const m = state.models.find((x) => x.kind === "video");
+        return m && (missing ??= h("div", { class: "vmissing" }, missingModel({ screen: "Video", model: m, text: "It runs on this Mac. Install it once, then make clips offline." })));
+      },
+      busy: busyStage,
+      progress: progressCard,
+      preview: previewOf,
+      meta: (j) => `▶ ${secondsOf(j.params)} s · ${shapeOf(j.params)}`,
+      caption: (j) => [plainPrompt(j.params) || "Video", `${secondsOf(j.params)} s`, shapeOf(j.params), j.params.fast ? "Fast" : "Best", modelName(j.model), since(j)],
+      player: true,
+      stripEmpty: "Your videos will line up here.",
+    },
   });
+  root.classList.add("studio-video");
+  return root;
 }
 
 // Avatars → "Use in Video": a clip of that person (a start frame is drawn first)
