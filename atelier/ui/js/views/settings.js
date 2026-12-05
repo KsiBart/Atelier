@@ -2,7 +2,7 @@
 
 import { api, brandName, state, subscribe } from "../store.js";
 import { h, toast } from "../ui.js";
-import { button, pill } from "../kit.js";
+import { button, gbs, pill } from "../kit.js";
 
 const LABELS = {
   bf16: "Full", 8: "8-bit", 4: "4-bit", coreml: "Neural Engine", cpu: "CPU",
@@ -75,12 +75,8 @@ const restartNow = () => api.restart().then(() => setTimeout(() => location.relo
 const pending = (...keys) => keys.some((k) => state.settings.restart_pending?.includes(k));
 const restartNotice = (text) => h("div", { class: "banner" }, h("span", {}, text), button("secondary", "Restart now", { onClick: restartNow, attrs: { "data-fk": "restart" } }));
 
-// Sizes as the rest of the app shows them (Monitor: binary GB), "812 GB", "2.4 GB", "1.6 TB"
-const size = (bytes) => {
-  const g = bytes / 2 ** 30;
-  if (g >= 1000) return `${+(g / 1024).toFixed(1)} TB`;
-  return `${g >= 10 ? Math.round(g) : +g.toFixed(1)} GB`;
-};
+// Disk sizes as Models and Monitor show them (decimal, as Finder): "812 GB", "2.4 GB", "1.6 TB"
+const size = (bytes) => (bytes >= 1e12 ? `${+(bytes / 1e12).toFixed(1)} TB` : `${gbs(bytes)} GB`);
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 const ICON_DRIVE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h.01"/></svg>';
 let storageInfo = null; // GET /api/storage, fetched when Settings opens and after a folder changes
@@ -111,7 +107,7 @@ function folder(key, title, hint, what) {
     const path = await api.pickFolder().catch((e) => toast(e.message, true));
     if (path) save({ [key]: path });
   };
-  const used = what === "models" ? state.models.filter((m) => m.status?.state === "installed").reduce((n, m) => n + m.size_gb * 2 ** 30, 0) : f?.used;
+  const used = what === "models" ? state.models.filter((m) => m.status?.state === "installed").reduce((n, m) => n + m.size_gb * 1e9, 0) : f?.used;
   const tone = what === "models" ? "var(--accent)" : "var(--accent-2)";
   return h("div", { class: "set-row full" },
     h("div", { class: "set-folder-head" },

@@ -197,6 +197,8 @@ export function confirmSheet({ title, text = "", ok = "Delete", danger = true })
 // ---- names ----------------------------------------------------------------------------------------------------
 const KINDS = { image: "Image", video: "Video", faceswap: "Face swap", upscale: "Upscale", remove_background: "Remove background", avatar: "Avatar" };
 export const kindLabel = (kind) => KINDS[kind] || kind || "Job";
+// Disk space in decimal GB, as Finder and the model catalog count it: "13.3", "0.44", "812" (memory stays binary, as Activity Monitor)
+export const gbs = (bytes) => { const g = bytes / 1e9; return g >= 100 ? String(Math.round(g)) : String(Number(g.toFixed(g < 1 ? 2 : 1))); };
 export const modelName = (id) => state.models.find((m) => m.id === id)?.name || id || "";
 
 // ---- result toolbar -------------------------------------------------------------------------------------------

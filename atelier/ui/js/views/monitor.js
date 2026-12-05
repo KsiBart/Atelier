@@ -3,7 +3,7 @@
 // list (readable names, a status word, one or two things to do per row, empty and first-minutes states).
 
 import { api, brandName, jobsOf, screenOf, state, subscribe } from "../store.js";
-import { button, emptyState, friendlyError, icon, kindLabel, modelName, pill, statusText } from "../kit.js";
+import { button, emptyState, friendlyError, gbs, icon, kindLabel, modelName, pill, statusText } from "../kit.js";
 import { h, mediaUrl, toast } from "../ui.js";
 import { openQueue } from "./queue.js";
 import { openInStudio, plainPrompt } from "./studio.js";
@@ -79,7 +79,7 @@ export function monitorView() {
     if (w === "jobs" || w === "models" || w === "system") jobs.render(); // system: once a second, for the running time
     if (w === "jobs" || w === "models") memory.render();
     const s = state.system;
-    drive.textContent = s?.models_free != null ? `Models folder · ${gb(s.models_free)} free` : "";
+    drive.textContent = s?.models_free != null ? `Models folder · ${gbs(s.models_free)} GB free` : "";
   };
   const off = subscribe(render);
   ["system", "jobs"].forEach(render);

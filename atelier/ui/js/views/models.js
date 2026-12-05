@@ -3,7 +3,7 @@
 // Mac… live in each row's ⋯. With nothing installed it opens on a starter set instead.
 
 import { api, brandName, jobsOf, state, subscribe } from "../store.js";
-import { button, confirmSheet, friendlyError, ICONS, icon, kindLabel, moreMenu, pill } from "../kit.js";
+import { button, confirmSheet, friendlyError, gbs, ICONS, icon, kindLabel, moreMenu, pill } from "../kit.js";
 import { h, toast } from "../ui.js";
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
@@ -24,8 +24,6 @@ const ALSO = { "qwen-image-2.1": "Best quality", "ltx-2.5": "Video with sound" }
 const PICTURES = [["qwen-image-2.1", "Image"], ["birefnet", "Remove background"], ["seedvr2-7b", "Upscale ×4"], ["ltx-2.5", "Video"]];
 
 const thumb = (id, cls = "mdl-thumb") => h("img", { class: cls, src: `assets/models/${id}.jpg`, alt: "", loading: "lazy" });
-// "13.3", "0.44", "812": GB as the catalog writes them (decimal)
-const gbs = (bytes) => { const g = bytes / 1e9; return g >= 100 ? String(Math.round(g)) : String(Number(g.toFixed(g < 1 ? 2 : 1))); };
 const openUrl = (url) => h("a", { href: url, target: "_blank", rel: "noopener" }).click();
 const ago = (t) => { const s = Date.now() / 1000 - t; return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
 const minutes = (bytes, bps) => { const m = bytes / bps / 60; return m < 1.5 ? "about a minute" : m < 90 ? `about ${Math.round(m)} min` : `about ${Math.round(m / 60)} h`; };
