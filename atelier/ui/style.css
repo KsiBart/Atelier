@@ -504,7 +504,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 :root[data-theme="light"] .btn.danger-fill { color: #b91c1c; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .btn.danger-fill { color: #b91c1c; } }
 .toast.has-act { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
-.toast-act { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 650; cursor: pointer; }
+.toast-act { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 650; cursor: pointer; white-space: nowrap; flex: none; }
 .toast-act:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 /* Queue drawer (i3): slides over from the right; running job with Stop, waiting jobs to drag (or ↑ ↓) and cancel */
