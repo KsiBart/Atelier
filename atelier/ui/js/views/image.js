@@ -192,6 +192,22 @@ export function imageView() {
     generate("image", form, { prompt, style, negative_prompt, width, height, shape, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null, edit_image, avatars, face_lock: avatars ? form.face_lock : null, ...(avatars?.length === 1 && { vary_expression: form.vary_expression !== false, vary_hair: !!form.vary_hair }) }, go);
   };
   build();
+  // 1280×800: the one-line Try row shows only chips that fit whole before More… (no sliver, and no hidden chip in the Tab order)
+  const short = matchMedia("(max-height: 860px)");
+  const fitTry = () => {
+    const row = body.querySelector(".chip-row:has(> .link-btn[aria-expanded=false])");
+    if (!row) return;
+    const chips = [...row.querySelectorAll(":scope > .chip")];
+    chips.forEach((c) => (c.style.display = ""));
+    if (!short.matches || !row.offsetWidth) return; // not on screen yet: the ResizeObserver comes back
+    const end = row.getBoundingClientRect().right - row.querySelector(":scope > .link-btn").offsetWidth - 8;
+    const cut = chips.findIndex((c) => c.getBoundingClientRect().right > end);
+    if (cut >= 0) chips.slice(cut).forEach((c) => (c.style.display = "none"));
+  };
+  const watch = new MutationObserver(fitTry); // the chips arrive after build (api.prompts)
+  watch.observe(body, { childList: true, subtree: true });
+  const sized = new ResizeObserver(fitTry); // on screen, and a window resized across 860 px high
+  sized.observe(body);
   // a model installed or removed here or in Models, avatars loaded after the screen opened; the queue moves the foot
   let had = installed().length;
   const off = subscribe((w) => {
@@ -201,7 +217,7 @@ export function imageView() {
   });
   const root = studio("image", controls, {
     onReuse: reuse,
-    cleanup: () => { off(); recent.cleanup(); enh.cleanup(); },
+    cleanup: () => { off(); watch.disconnect(); sized.disconnect(); recent.cleanup(); enh.cleanup(); },
     overlay: enh.card,
     onInput: (p) => { // Refine in Image (the photo well in Redraw it) or Edit in Image (the result as the photo to edit)
       restore(form, { edit_image: null, avatars: [], ...p }, SIZES); measure(build); build();
