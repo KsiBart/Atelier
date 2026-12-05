@@ -166,7 +166,8 @@ def last_crash() -> dict | None:
     """What was running when the previous run died, for the banner; None once dismissed or if it ended cleanly."""
     if not _last or _last.get("dismissed"):
         return None
-    return {"started": _last.get("started"), "at": _last.get("at"), "jobs": list((_last.get("jobs") or {}).values())}
+    # each job with its id: the UI hides the note on the screen that shows that job's own error card
+    return {"started": _last.get("started"), "at": _last.get("at"), "jobs": [{**j, "id": i} for i, j in (_last.get("jobs") or {}).items()]}
 
 
 def lost_jobs() -> dict:

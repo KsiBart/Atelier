@@ -52,6 +52,7 @@ def test_crash_during_a_job_is_reported_and_recorded():
         crashlog.start("9.9.9")
         c = crashlog.last_crash()
         assert c["jobs"][0]["kind"] == "video" and c["jobs"][0]["fast"] and c["jobs"][0]["size"] == "768x512"
+        assert c["jobs"][0]["id"] == job.id  # the UI matches it to the job's error card
         assert "secret" not in (config.LOGS / "last-crash.json").read_text()  # no prompts in logs
 
         q = Queue.__new__(Queue)  # only the history part, no worker threads

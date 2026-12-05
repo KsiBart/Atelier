@@ -60,7 +60,7 @@
 //   Colours (style.css :root): --keep #be185d (filled kept / favourite, white text --on-keep), --keep-ring #ec4899 (rings,
 //       icons only). Violet (--accent, --focus) is only focus and selection. Danger is red text (.bt-danger), never filled.
 
-import { api, screenOf, state } from "./store.js";
+import { api, brandName, screenOf, state } from "./store.js";
 import { downloadButton, h, toast } from "./ui.js";
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
@@ -347,11 +347,13 @@ const RULES = [ // [test, title, reason when the text is technical, way out]
   [/not installed|install it from the models/i, "A model is missing", "Install it from the Models screen.", { label: "Open Models", href: "#models" }],
   [/no space left|disk is full|ENOSPC/i, "The disk is full", "Free some space, or choose another folder in Settings.", { label: "Open Settings", href: "#settings" }],
   [/^Stopped\b/i, "Stopped", "", null],
-  [/stopped unexpectedly/i, "The app quit during this job", "", null],
+  [/stopped unexpectedly/i, "The app quit during this job", (j) => `${brandName()} quit while making this ${WHAT[j?.kind] || "job"}${made(j)}. Your other results and the queue are safe.`, null, true],
   [/could not be read|cannot identify image/i, "This file could not be read", "Try a JPEG or PNG.", null],
   [/content check stopped/i, "FaceFusion's content check stopped this swap", "FaceFusion checks every target before it swaps and refused this one. Nothing was saved. Another target usually works.", null, true],
   [/no face found|no source face/i, "No face found", "Use a photo where the face is clear.", null, true],
 ];
+const WHAT = { image: "image", video: "video", faceswap: "face swap", upscale: "upscale", remove_background: "background removal", avatar: "avatar" };
+const made = (j) => { const m = j?.model && modelName(j.model), p = j?.params || {}; const x = [m, p.width && p.height && `${p.width}×${p.height}`].filter(Boolean); return x.length ? ` (${x.join(", ")})` : ""; };
 // "Not enough memory to load Qwen-Image 2.1 after waiting 10 minutes. 66 GB needed, 45 GB free. Close other apps, then try again."
 // -> "Waited 10 min for memory; 66 GB needed, 45 GB free. Close…": its own sentence, never cut at the dot in "2.1"
 const memoryReason = (text) => {
@@ -367,7 +369,7 @@ export function friendlyError(err, { kind } = {}) {
   let reason = raw.replace(/^[A-Z]\w*(?:Error|Exception): /, "").split("\n")[0];
   const technical = prefixed || !reason || /^[a-z]|Traceback|0x[0-9a-f]+|\w+\.\w+\(/.test(reason);
   const rule = RULES.find(([re]) => re.test(raw));
-  if (technical || rule?.[4]) reason = rule?.[2] || "Something went wrong. The details are in Settings → About → Logs."; // [4]: our words always
+  if (technical || rule?.[4]) reason = (typeof rule?.[2] === "function" ? rule[2](err) : rule?.[2]) || "Something went wrong. The details are in Settings → About → Logs."; // [4]: our words always
   const model = rule === RULES[0] && err?.model && modelName(err.model); // "Not enough memory for Qwen-Image 2.1"
   if (rule === RULES[0]) reason = memoryReason(reason) || rule[2]; // the title says it already
   return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, action: rule?.[3] || null };
@@ -375,7 +377,7 @@ export function friendlyError(err, { kind } = {}) {
 
 export function errorCard(job, { onRetry, onDismiss, extra = [] } = {}) {
   const { title, reason, action: way } = friendlyError(job);
-  return h("div", { class: "err-card", role: "alert" },
+  return h("div", { class: "err-card", role: "alert", "data-job": job?.id || null }, // data-job: the crash note hides behind its own job's card
     h("span", { style: "display:contents", html: ICONS.alert }),
     h("div", {}, h("h3", {}, title), reason && h("p", {}, reason)),
     onDismiss && button("quiet", "", { icon: "close", title: "Dismiss", compact: true, onClick: onDismiss }),

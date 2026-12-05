@@ -40,14 +40,14 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
-  display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); background: var(--bg); color: var(--text);
+  display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); background: var(--bg); color: var(--text);
   font: 14px/20px var(--font); /* whole-pixel line heights keep edges below them on whole pixels (crisp chip borders) */ -webkit-font-smoothing: antialiased; overflow: hidden;
 }
 button, input, textarea, select { font: inherit; color: inherit; }
 svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
 /* sidebar */
-.sidebar { display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--border); padding: 18px 12px; -webkit-app-region: drag; min-width: 0; overflow-x: hidden; overflow-y: auto; }  /* a long job line must never widen the sidebar over the screen */
+.sidebar { grid-column: 1; grid-row: 1 / -1; display: flex; flex-direction: column; background: var(--panel); border-right: 1px solid var(--border); padding: 18px 12px; -webkit-app-region: drag; min-width: 0; overflow-x: hidden; overflow-y: auto; }  /* a long job line must never widen the sidebar over the screen */
 .brand { display: flex; align-items: center; gap: 11px; font-weight: 650; font-size: 18px; padding: 4px 8px 22px; letter-spacing: -.01em; }
 .brand img { width: 40px; height: 40px; border-radius: 10px; }
 nav { display: flex; flex-direction: column; gap: 2px; -webkit-app-region: no-drag; }
@@ -77,8 +77,8 @@ svg .knob { fill: var(--panel); }
 .bar i { display: block; height: 100%; background: var(--accent-grad); border-radius: 99px; transition: width .4s; }
 
 /* main views */
-main { overflow: hidden; height: 100vh; }
-.studio { display: grid; grid-template-columns: 380px 1fr; height: 100%; }
+main { grid-column: 2; grid-row: 2; overflow: hidden; min-height: 0; height: 100%; } /* row 1: the crash strip (rule R2 "Feedback placement") */
+.studio { display: grid; grid-template-columns: 380px 1fr; grid-template-rows: minmax(0, 1fr); height: 100%; }
 .controls { overflow-y: auto; padding: 26px 22px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 18px; }
 .controls h1, .page h1 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 680; letter-spacing: -.02em; }
 .sub { color: var(--muted); margin: -12px 0 0; }
@@ -126,7 +126,7 @@ a.btn { text-decoration: none; color: inherit; }
 .examples img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
 /* canvas */
-.canvas { display: flex; flex-direction: column; min-width: 0; height: 100vh; }
+.canvas { display: flex; flex-direction: column; min-width: 0; min-height: 0; height: 100%; }
 .stage { flex: 1; display: grid; place-items: center; padding: 28px; min-height: 0; position: relative; container-type: size; }
 .stage .result { max-width: 100cqw; max-height: 100cqh; /* % max-height does not resolve in this grid; container units do */ border-radius: 12px; box-shadow: 0 30px 80px -30px #000; background: var(--panel); }
 .stage .result.cutout, .cutout img { background: repeating-conic-gradient(var(--panel-2) 0 25%, var(--border) 0 50%) 0 0 / 16px 16px; } /* transparency shows as a checkerboard */
@@ -373,14 +373,14 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 @media (max-width: 1100px) { .mon-now { flex-wrap: wrap; } .mon-now-body { flex-basis: calc(100% - 70px); } .mon-now-acts { margin-left: 70px; } .mon-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* Crash note (board 1-status-feedback): in the screen above its content, amber info icon, a reassurance line, Show log, × */
-.crash { flex: none; gap: 12px; justify-content: flex-start; margin: 16px 28px 0; padding: 8px 10px 8px 14px; border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: color-mix(in srgb, var(--warn) 9%, var(--panel)); }
+/* The crash note: one strip above the screen, its own grid row, never inside the screen's layout; one line, the rest in its tooltip */
+.crash { grid-column: 2; grid-row: 1; min-width: 0; gap: 12px; justify-content: flex-start; margin: 12px 16px 0; padding: 7px 8px 7px 14px; border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: color-mix(in srgb, var(--warn) 9%, var(--panel)); }
 .crash[hidden] { display: none; }
 .crash > .ic svg { width: 18px; height: 18px; flex: none; color: var(--warn); }
-.crash p { flex: 1; margin: 0; font-size: 13px; line-height: 18px; }
+.crash p { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .crash .muted { color: var(--muted); }
 .crash .bt { flex: none; }
 .crash .bt-icon:last-child { color: var(--muted); }
-main > :not(.studio) > .crash { margin: 0 0 16px; }
 .toast { position: fixed; right: 20px; bottom: 20px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 11px 15px; opacity: 0; transform: translateY(8px); transition: .2s; pointer-events: none; max-width: 420px; z-index: 20; }
 .toast.show { opacity: 1; transform: none; }
 .toast.err { border-color: var(--err); }
