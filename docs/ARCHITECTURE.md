@@ -35,7 +35,7 @@ DeNoir Studio is one Python process with three layers. The UI never talks to a m
 | `atelier/jobs.py` | `Job` record and `Queue`: submit, cancel, delete, history in `jobs.jsonl`, events to the UI. |
 | `atelier/models.py` | `CATALOG` of models, install state, the downloader (keeps only the weight shards a repo's index uses; plain HTTP, not Xet, which hung with no error; a stalled file resumes and retries; progress moves inside big files). |
 | `atelier/monitor.py` | Snapshot of machine stats, read once a second by the websocket. |
-| `atelier/posters.py` | Poster frames: a video result's first frame as `<name>.poster.jpg` next to it and its length (`params.duration`), made when the job finishes or on the first `GET /api/jobs/{id}/poster` for older videos. The Gallery shows it with a play badge instead of a black tile. |
+| `atelier/posters.py` | Poster frames: a video result's first frame as `<name>.poster.jpg` next to it and its length (`params.duration`), made when the job finishes or on the first `GET /api/jobs/{id}/poster` for older videos. The Gallery shows it with a play badge instead of a black tile. `frame()` reads any one frame (the last, or the one at a time) for `POST /api/jobs/{id}/frame` (Video's Continue clip). |
 | `atelier/avatars.py` | Avatars: the store (`<data>/avatars/<id>/`), face embeddings and likeness scores, and the multi-step avatar jobs (references → Qwen-Image edit → FaceFusion lock → score). See [AVATARS.md](AVATARS.md). |
 | `atelier/engines/face_embed.py` | ArcFace face embeddings, run with FaceFusion's own Python (its venv has onnxruntime and the models). |
 | `atelier/mcp_server.py` | MCP server for agents (`atelier-mcp`): image and video tools over the REST API. See [API.md](API.md). |

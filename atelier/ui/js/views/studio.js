@@ -79,7 +79,6 @@ function resultActions(screen, job, index, onReuse, actions) {
   const video = isVideo(job.outputs[index] || "");
   const a = { ...actionsFor(screen, job, index, onReuse), extend: () => extendButton(job, index) };
   if (actions) return actions(job, index, a);
-  if (video && screen === "video") return { buttons: [a.reuse, a.swap], more: [{ label: "Show in Gallery", href: "#gallery" }, a.copy, a.finder] }; // ux2 board 2 (v9)
   if (video) return screen === "faceswap" ? { buttons: [a.swap], more: [a.finder, a.reuse] } : { buttons: [a.reuse, a.swap], more: [a.finder, a.copy] };
   const [extend, pop] = extendButton(job, index);
   // Image (board 1-result-toolbar): change this picture | make something new, ⋯ with shortcuts, Download last
@@ -202,7 +201,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
     if (e.key === "ArrowLeft") flip(-1);
     if (e.key === "ArrowRight") flip(1);
     if (e.key === "Backspace" && e.metaKey && tools?.job && !["running", "queued"].includes(tools.job.state)) { e.preventDefault(); trashResult(tools.job, tools.index); }
-    const it = e.metaKey && tools?.more?.find((x) => x?.kbd && x.kbd === combo(e));
+    const it = e.metaKey && (typeof tools?.more === "function" ? tools.more() : tools?.more)?.find((x) => x?.kbd && x.kbd === combo(e)); // ⋯ items read when it opens (Video)
     if (it) { e.preventDefault(); it.run(); }
   };
   document.addEventListener("keydown", keys);

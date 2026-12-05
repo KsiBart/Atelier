@@ -1168,6 +1168,8 @@ nav a .nav-count:empty { display: none; }
 .start-slot .drop .clear { top: 0; right: 0; width: 28px; height: 28px; border-radius: 0 0 0 10px; }
 .start-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; font-size: 13px; }
 .start-side .link-btn { font-size: 13px; }
+.start-side b { color: var(--text); font-weight: 600; }
+.start-kept { color: var(--muted); } /* R2 V4: "16:9 kept · Remove" under "Last frame of …" */
 .start-examples { display: flex; gap: 6px; }
 .start-examples button { padding: 0; width: 44px; height: 44px; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); background: var(--panel-2); cursor: pointer; }
 .start-examples button:hover { border-color: var(--accent); }

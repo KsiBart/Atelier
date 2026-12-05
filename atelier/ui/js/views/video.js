@@ -7,7 +7,8 @@ import { enhancer } from "./enhance.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
 const LENGTHS = [3, 5, 8, 10]; // seconds; [URGENT] fixed steps instead of the 2-10 s slider (ux2 board 2, v1)
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatars: [], face_lock: true, vary_expression: true, vary_hair: false };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatars: [], face_lock: true, vary_expression: true, vary_hair: false,
+  from: null }; // from: the start image is a frame of a clip (R2 V4): {label: "Last frame", prompt}
 // "Original": the start image's shape at the pixel count of the model's default size, on LTX's grid (engines.GRID)
 const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
@@ -201,6 +202,12 @@ function runBar(job, { reuse, remove }) {
       job.state === "error" && button("secondary", "Remove", { icon: "trash", title: "Remove this run from the strip (Undo in the message)", onClick: () => remove(job) })));
 }
 
+// ⋯ and toolbar icons of a clip (R2 V4): every menu row has one
+const TILES = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>';
+const NEXT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
+const FRAME = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9h18"/></svg>';
+const short = (text, n = 26) => (text.length > n ? `${text.slice(0, n - 2).trimEnd()}…` : text);
+
 const installedVideo = () => state.models.filter((m) => m.kind === "video" && m.status.state === "installed");
 
 export function videoView() {
@@ -213,6 +220,7 @@ export function videoView() {
   const hasClips = () => jobsOf("video").some((j) => j.kind === "video" && j.outputs.length);
   let clipsShown = hasClips();
   const reuse = (job) => {
+    form.from = null;
     restore(form, { ...job.params, avatars: teamOf(job.params), model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
     if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
     const img = form.image;
@@ -228,8 +236,9 @@ export function videoView() {
     if (!installedVideo().length) return foot.setReason("Install a video model first", true);
     if (!go.hasAttribute("aria-busy")) go.disabled = false; // not while generate() adds it to the queue
     const busy = [...state.jobs.values()].some((j) => j.state === "running" || j.state === "queued");
-    why.replaceChildren(`${form.seconds} s · ${form.ratio || shapeOf(form)} · ${busy ? "" : `${form.width}×${form.height} · `}${form.fast ? "Fast" : "Best"} · `,
-      h("b", {}, about(estimate(form.fast))), busy ? " · joins the queue" : " on this Mac"); // one line: the size makes way for the queue
+    const cont = form.image && form.from; // one line: the size makes way for the queue or the continued clip
+    why.replaceChildren(`${form.seconds} s · ${form.ratio || shapeOf(form)} · ${busy || cont ? "" : `${form.width}×${form.height} · `}${form.fast ? "Fast" : "Best"} · `,
+      h("b", {}, about(estimate(form.fast))), cont ? " · continues a clip" : busy ? " · joins the queue" : " on this Mac");
   };
 
   // a segmented control: one tab stop, arrows move, ↩ / Space pick
@@ -254,6 +263,12 @@ export function videoView() {
         h("button", { type: "button", title: x.label, "aria-label": `Use the example ${x.label}`, onclick: async () => {
           try { pickImage((await api.useSample(x.file)).name); } catch (e) { toast(e.message, true); }
         } }, h("img", { src: `assets/samples/${x.file}`, alt: "", loading: "lazy" })))));
+    if (form.image && form.from) // a frame of a clip: say which, and that its shape is kept (R2 V4)
+      return h("div", { class: "start-slot from" }, zone,
+        h("div", { class: "start-side" },
+          h("span", {}, h("b", {}, form.from.label), ` of “${short(form.from.prompt)}”`),
+          h("span", { class: "start-kept" }, `${form.ratio === "Original" ? "Its shape" : form.ratio} kept · `,
+            h("button", { type: "button", class: "link-btn", onclick: () => pickImage(null) }, "Remove"))));
     return h("div", { class: "start-slot" }, zone,
       h("div", { class: "start-side" },
         h("span", {}, form.image ? "Drop another image or " : "Drop an image or ", h("button", { type: "button", class: "link-btn", onclick: () => zone.click() }, "Choose…")),
@@ -281,6 +296,7 @@ export function videoView() {
     // a new start image switches to its own shape; removing it brings back 16:9 if Original was on
     const pickImage = async (n) => {
       form.image = n;
+      form.from = null;
       if (!n && form.ratio === "Original") { form.ratio = "16:9"; [form.width, form.height] = SIZES["16:9"]; }
       if (n) try { form.aspect = await aspectOf(n); original(); } catch { form.aspect = null; } // unreadable here: keep the shape
       if (form.image === n) build();
@@ -332,12 +348,36 @@ export function videoView() {
     else if (w === "avatars") build();
     else if (w === "jobs" || w?.finished) { showFoot(); if (!had && hasClips() !== clipsShown) build(); }
   });
+  // Continue clip (R2 V4): a frame of the clip becomes the start image at the clip's shape; its prompt comes back,
+  // selected, for you to change
+  const playhead = () => document.querySelector(".studio-video .stage video")?.currentTime || 0;
+  const continueFrom = async (job, index, at) => {
+    try {
+      const { name } = await api.frameOf(job.id, index, at === "last" ? "last" : at.toFixed(2));
+      const p = job.params, ratio = Object.keys(SIZES).find((r) => SIZES[r][0] === p.width && SIZES[r][1] === p.height);
+      Object.assign(form, { image: name, aspect: p.width / p.height, prompt: plainPrompt(p), ratio: ratio || "Original",
+        from: { label: at === "last" ? "Last frame" : `Frame at ${clock(at)}`, prompt: plainPrompt(p) || "your clip" } });
+      [form.width, form.height] = ratio ? SIZES[ratio] : [p.width, p.height];
+      build();
+      const box = controls.querySelector("textarea");
+      box?.focus();
+      box?.select();
+    } catch (e) { toast(e.message, true); }
+  };
+  const clipActions = (job, index, a) => ({
+    buttons: [{ label: "Continue clip", icon: NEXT, title: "Start the next clip from this one's last frame; its prompt comes back for you to change", run: () => continueFrom(job, index, "last") }, a.reuse, a.swap],
+    more: () => [
+      { label: "Use this frame as start image", icon: FRAME, kbd: clock(playhead()), title: "The frame at the playhead becomes the start image", run: () => continueFrom(job, index, playhead()) },
+      { label: "Continue from the last frame", icon: NEXT, run: () => continueFrom(job, index, "last") },
+      "-", { label: "Show in Gallery", icon: TILES, href: "#gallery" }, a.copy, a.finder],
+  });
   const root = studio("video", controls, {
     onReuse: reuse,
+    actions: clipActions,
     cleanup: () => { off(); recent.cleanup(); enh.cleanup(); },
     overlay: enh.card,
     onInput: (p) => {  // a start image from another screen keeps its own shape
-      Object.assign(form, { image: p.image, aspect: p.aspect });
+      Object.assign(form, { image: p.image, aspect: p.aspect, from: null });
       original();
       build();
     },
@@ -375,7 +415,7 @@ export function videoView() {
 
 // Avatars → "Use in Video": a clip of that person (a start frame is drawn first)
 export function useAvatarInVideo(id) {
-  Object.assign(form, { avatars: [id], image: null, prompt: "" });
+  Object.assign(form, { avatars: [id], image: null, prompt: "", from: null });
   if (form.ratio === "Original") { form.ratio = "16:9"; [form.width, form.height] = SIZES["16:9"]; }
   location.hash = "video";
 }

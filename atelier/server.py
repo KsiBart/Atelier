@@ -27,6 +27,8 @@ REST
                                      a video job's params.duration is its length in seconds
   POST   /api/jobs/{id}/favourite    {on: bool}: marks the run a favourite (params.favourite) or not
   POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
+  POST   /api/jobs/{id}/frame?index=I&at=last|SECONDS  one frame of video output I (the last, or the one shown at
+                                     SECONDS) saved into uploads as a PNG, to continue a clip from it -> {"name"}
   POST   /api/jobs/{id}/cancel
   DELETE /api/jobs/{id}?index=I      removes the job and its files (or only output I)
   POST   /api/jobs/{id}/trash        {indices: [I, ...]} moves those outputs of a finished run to the macOS Trash (all of
@@ -132,7 +134,7 @@ def _lan_allowed(method: str, path: str) -> bool:
     if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs", "/api/prompts", "/api/avatars") or path.startswith(("/api/jobs/", "/api/avatars/", "/outputs/", "/uploads/", "/avatars/", "/assets/samples/", "/brand/"))):
         return True
     return (
-        (method == "POST" and (path in ("/api/jobs", "/api/avatars") or (path.startswith("/api/jobs/") and path.endswith(("/cancel", "/use")))
+        (method == "POST" and (path in ("/api/jobs", "/api/avatars") or (path.startswith("/api/jobs/") and path.endswith(("/cancel", "/use", "/frame")))
                                or (path.startswith("/api/avatars/") and path.endswith(("/draw", "/accept", "/detect")))))
         or (method in ("PATCH", "DELETE") and path.startswith("/api/avatars/"))
         or (method == "DELETE" and path.startswith("/api/jobs/"))
@@ -466,6 +468,30 @@ def use_result(job_id: str, index: int = 0):
         raise HTTPException(404, f"{src.name} is no longer in the results folder")
     stored = f"{uuid.uuid4().hex[:12]}{src.suffix.lower()}"
     shutil.copy(src, config.UPLOADS / stored)
+    return {"name": stored}
+
+
+@app.post("/api/jobs/{job_id}/frame")
+def frame_of_result(job_id: str, index: int = 0, at: str = "last"):
+    """A frame of a video result becomes an upload (Video's Continue clip / Use this frame as start image)."""
+    job = queue.jobs.get(job_id)
+    if not job or not 0 <= index < len(job.outputs) or not job.outputs[index].lower().endswith(posters.VIDEO):
+        raise HTTPException(404)
+    try:
+        seconds = None if at == "last" else float(at)
+    except ValueError:
+        seconds = -1.0
+    if seconds is not None and not (math.isfinite(seconds) and seconds >= 0):
+        raise HTTPException(400, 'at: "last" or the time in seconds')
+    src = config.OUTPUTS / job.outputs[index]
+    if not src.is_file():
+        raise HTTPException(404, f"{src.name} is no longer in the results folder")
+    try:
+        img = posters.frame(src, seconds)
+    except Exception:
+        raise HTTPException(404, "no frame: the video cannot be read") from None
+    stored = f"{uuid.uuid4().hex[:12]}.png"
+    img.save(config.UPLOADS / stored)
     return {"name": stored}
 
 

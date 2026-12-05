@@ -1388,6 +1388,27 @@ def test_a_video_made_before_posters_gets_one_on_first_request():
     assert client.get(f"/api/jobs/{job['id']}/poster?index=3").status_code == 404
 
 
+def test_a_frame_of_a_clip_becomes_an_upload_to_continue_from():
+    from PIL import Image
+    from atelier.server import _lan_allowed
+
+    job = wait(client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "a", "fake_mp4": True}}).json()["id"])
+    last = client.post(f"/api/jobs/{job['id']}/frame")
+    assert last.status_code == 200, last.text
+    img = Image.open(config.UPLOADS / last.json()["name"])
+    assert img.format == "PNG" and img.size == (64, 48) and img.getpixel((32, 24))[2] > 150  # the last frame (blue)
+    first = client.post(f"/api/jobs/{job['id']}/frame?at=0").json()["name"]
+    assert Image.open(config.UPLOADS / first).getpixel((32, 24))[0] > 150  # the frame shown at 0 s (red)
+    later = client.post(f"/api/jobs/{job['id']}/frame?at=0.5").json()["name"]
+    assert Image.open(config.UPLOADS / later).getpixel((32, 24))[2] > 150
+    for bad in ("soon", "-1", "nan", "inf"):
+        assert client.post(f"/api/jobs/{job['id']}/frame?at={bad}").status_code == 400
+    assert client.post(f"/api/jobs/{job['id']}/frame?index=2").status_code == 404
+    image = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "b"}}).json()["id"])
+    assert client.post(f"/api/jobs/{image['id']}/frame").status_code == 404  # a picture has no frames
+    assert _lan_allowed("POST", f"/api/jobs/{job['id']}/frame")  # the phone may continue a clip too, as with /use
+
+
 def test_favourite_a_run_and_it_survives_a_restart():
     job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "c"}}).json()["id"])
     assert client.post(f"/api/jobs/{job['id']}/favourite", json={"on": True}).json()["params"]["favourite"] is True
