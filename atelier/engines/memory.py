@@ -39,7 +39,10 @@ def free_and_file_cache() -> tuple[int, int]:
 def budget(own: int, ceiling: int) -> int:
     """Bytes the engine may hold for the next job. `own` = what it holds now, `ceiling` = GPU recommended working set."""
     free, file_cache = free_and_file_cache()
-    return max(MINIMUM, min(ceiling, own + free + file_cache - RESERVE))
+    # never below what shortfall() let the job start with: on 2026-12-05 a video waited for 72 GB by `available`, then
+    # vm_stat's count capped it at 62 GB and it failed with out-of-memory while the room was there
+    room = max(free + file_cache, psutil.virtual_memory().available)
+    return max(MINIMUM, min(ceiling, own + room - RESERVE))
 
 
 def cap_torch() -> int | None:
