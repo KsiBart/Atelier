@@ -123,9 +123,20 @@ def listing() -> list[dict]:
     return sorted(out, key=lambda a: a["created"], reverse=True)
 
 
+def sources(a: dict) -> list[dict]:
+    """A photo avatar's photos: [{"url", "person": True when the avatar's person is in it}], in the order they were
+    given. Avatars made before every photo was kept list only the ones the person is in."""
+    if a.get("source") != "photos" or not a.get("person"):
+        return []
+    has = {f["photo"] for f in a["person"]["faces"]}
+    names = a.get("sources") or sorted(has)
+    return [{"url": f"/avatars/{a['id']}/sources/{n}", "person": n in has} for n in names]
+
+
 def public(a: dict) -> dict:
     """What clients see: no embedding (512 numbers), reference URLs instead of file names."""
-    return {k: v for k, v in a.items() if k not in ("embedding", "person")} | {
+    return {k: v for k, v in a.items() if k not in ("embedding", "person", "sources")} | {
+        "sources": sources(a),
         "has_embedding": a.get("embedding") is not None,
         "checked": "thumb" in a,  # faces counted (avatars saved before 2026-12-05 are counted once, by check_old)
         "urls": [f"/avatars/{a['id']}/{r}" for r in a["refs"]],
@@ -518,6 +529,9 @@ def _create(job, step, progress) -> list[Path]:
     try:
         if photo:
             files = _heads(a, job, step, progress)
+            names = a.get("sources") or sorted({f["photo"] for f in a["person"]["faces"]})
+            order = sorted(a["person"]["faces"], key=lambda f: -_area(f["box"]))[:MAX_REFS]  # as _heads cut them out
+            ref_sources = [names.index(f["photo"]) for f in order]
         else:
             front = step("mlx_image", job.model, {"prompt": FRONT.format(desc=p["description"].strip().rstrip(".")), "_refs": [],
                                                   "width": 896, "height": 1152, "count": 1, "seed": seed},
@@ -532,6 +546,7 @@ def _create(job, step, progress) -> list[Path]:
         a = get(a["id"])
         if photo:  # its identity stays the person in the photos; each drawn picture is measured against it
             a["embedding"] = a["person"]["embedding"]
+            a["ref_sources"] = ref_sources  # cut-out k came from photo ref_sources[k] (an index into sources)
             a["likeness"] = scores(a, refs(a))
             low = [x for x in a["likeness"] if x is not None and x < WEAK]
             a["state"], a["error"] = "draft", (f"The drawn pictures look only partly like the person ({min(low):.2f}). "
@@ -605,11 +620,12 @@ def from_person(name: str, detection: str, person: str) -> dict:
          "job": None, "embedding": None, "error": None, "thumb": None, "source": "photos"}
     src = _path(a["id"]) / "sources"
     src.mkdir(parents=True)
-    names = {}
-    for f in p["faces"]:
-        photo = d["photos"][f["photo"]]
-        names.setdefault(f["photo"], f"photo-{len(names)}{photo.suffix.lower()}")
-        shutil.copy(photo, src / names[f["photo"]])
+    # every photo given, in the order given, so the avatar can show which ones the person is in ("Photo 1 · someone else")
+    names = {n: f"photo-{n}{photo.suffix.lower()}" for n, photo in enumerate(d["photos"])}
+    for n, photo in enumerate(d["photos"]):
+        shutil.copy(photo, src / names[n])
+    a["sources"] = [names[n] for n in range(len(d["photos"]))]
+    a["person_n"] = d["people"].index(p) + 1  # "Person 2", as the New avatar sheet called them
     m = np.mean([f["embedding"] for f in p["faces"]], axis=0)
     a["person"] = {"faces": [{"photo": names[f["photo"]], "box": f["box"]} for f in p["faces"]],
                    "embedding": (m / np.linalg.norm(m)).round(5).tolist()}

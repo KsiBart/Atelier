@@ -364,6 +364,21 @@ def test_group_photos_ask_which_person_then_draw_a_draft(monkeypatch, seen):
     assert client.post(f"/api/avatars/{a['id']}/accept").status_code == 409
 
 
+def test_a_photo_avatar_lists_every_photo_and_which_show_the_person(monkeypatch):
+    one, two, three = png(size=(200, 120)), png(size=(200, 120)), png(size=(200, 120))
+    _group_embed(monkeypatch, {one: "a", two: "bc", three: "a"})
+    real = avatars.models.is_installed
+    monkeypatch.setattr(avatars.models, "is_installed", lambda m: m.id != "birefnet" and real(m))
+    found = client.post("/api/avatars/detect", json={"photos": [one, two, three]}).json()
+    c = next(p for p in found["people"] if p["in"] == [1] and p["photos"] == 1 and p["id"] == "p2")
+    body = client.post("/api/avatars", json={"name": "Only", "detection": found["detection"], "person": c["id"]}).json()
+    wait(body["job"]["id"])
+    a = client.get(f"/api/avatars/{body['avatar']['id']}").json()
+    assert [x["person"] for x in a["sources"]] == [False, True, False]  # "From 1 of 3 photos": photo 2 is them
+    assert a["person_n"] == 3 and a["ref_sources"] == [1]  # their one cut-out came from photo 2
+    assert all(client.get(x["url"]).status_code == 200 for x in a["sources"])
+
+
 def test_detect_needs_a_face_and_a_fresh_detection(monkeypatch):
     empty = png()
     _group_embed(monkeypatch, {empty: ""})

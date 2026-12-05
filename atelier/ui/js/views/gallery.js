@@ -109,8 +109,13 @@ function tileMenu(j, { look } = {}) {
   ];
 }
 
+// Avatars' "Used in 5 pictures": the Gallery filtered to what was made with that avatar (a token, like the other filters)
+let personNext = "";
+export function showPersonInGallery(id) { personNext = id; location.hash = "gallery"; }
+
 export function galleryView() {
-  let kind = "", fav = false, query = "", model = "";
+  let kind = "", fav = false, query = "", model = "", person = personNext;
+  personNext = "";
   let big = localStorage.getItem("gallery.big") === "1", info = localStorage.getItem("gallery.info") === "1";
   const groups = h("div", { class: "g-days" });
 
@@ -336,14 +341,15 @@ export function galleryView() {
   const seenAt = Number(localStorage.getItem("gallery.seen")) || Date.now() / 1000; // what finished since then is New
   const tokens = h("div", { class: "g-tokens" });
   const matches = (j, f) => (!f.kind || screenOf(j.kind) === f.kind) && (!f.fav || j.params.favourite) && (!f.model || j.model === f.model)
-    && (!f.q || (j.params.prompt || "").toLowerCase().includes(f.q));
-  const filters = () => ({ kind, fav, model, q: query.toLowerCase() });
-  const apply = (f) => { ({ kind, fav, model } = f); if (f.q !== query.toLowerCase()) { query = f.q; search.value = f.q; } render(); };
-  const clearAll = () => apply({ kind: "", fav: false, model: "", q: "" });
+    && (!f.person || teamOf(j.params).includes(f.person)) && (!f.q || (j.params.prompt || "").toLowerCase().includes(f.q));
+  const filters = () => ({ kind, fav, model, person, q: query.toLowerCase() });
+  const apply = (f) => { ({ kind, fav, model, person = "" } = f); if (f.q !== query.toLowerCase()) { query = f.q; search.value = f.q; } render(); };
+  const clearAll = () => apply({ kind: "", fav: false, model: "", person: "", q: "" });
   const syncTokens = () => {
     const token = (label, drop) => h("button", { type: "button", class: "g-tok", title: `Remove the filter ${label}`, onclick: () => apply({ ...filters(), ...drop }) },
       label, h("span", { style: "display:contents", html: I.x }));
-    const all = [query && token(`“${query}”`, { q: "" }), kind && token(KINDS[kind], { kind: "" }), fav && token("Favourites", { fav: false }), model && token(modelName(model), { model: "" })].filter(Boolean);
+    const all = [query && token(`“${query}”`, { q: "" }), kind && token(KINDS[kind], { kind: "" }), fav && token("Favourites", { fav: false }), model && token(modelName(model), { model: "" }),
+      person && token(`With ${avatarOf(person)?.name || "an avatar"}`, { person: "" })].filter(Boolean);
     tokens.hidden = !all.length;
     tokens.replaceChildren(...all, ...(all.length ? [h("button", { type: "button", class: "g-link", onclick: clearAll }, "Clear all")] : []));
   };
@@ -351,7 +357,7 @@ export function galleryView() {
   const noMatch = (all) => {
     const f = filters(), what = `${fav ? "favourite " : ""}${nounOf(kind, 2)}`;
     let near = null;
-    for (const [k, v] of [["kind", ""], ["model", ""], ["fav", false], ["q", ""]]) {
+    for (const [k, v] of [["kind", ""], ["model", ""], ["fav", false], ["person", ""], ["q", ""]]) {
       if (f[k] === v) continue;
       const g = { ...f, [k]: v }, hits = all.filter((j) => matches(j, g));
       if (hits.length) { near = { g, hits, k }; break; }
@@ -359,7 +365,7 @@ export function galleryView() {
     const made = model && screenOf(state.models.find((m) => m.id === model)?.kind || "");
     const why = made && kind && made !== kind ? `${modelName(model)} makes ${nounOf(made, 2)}, not ${nounOf(kind, 2)}. ` : "";
     const kinds = near && [...new Set(near.hits.map((j) => screenOf(j.kind)))];
-    const dropped = { kind: `the ${KINDS[kind]} filter`, model: `the ${modelName(model)} filter`, fav: "the Favourites filter", q: `the search “${query}”` };
+    const dropped = { kind: `the ${KINDS[kind]} filter`, model: `the ${modelName(model)} filter`, fav: "the Favourites filter", person: `the ${avatarOf(person)?.name || "avatar"} filter`, q: `the search “${query}”` };
     const hitNoun = near && nounOf(kinds.length === 1 && kinds[0] in KINDS ? kinds[0] : "", near.hits.length);
     return emptyState({ icon: I.search,
       title: query ? `No ${what} match “${query}”` : `No ${what}${model ? ` from ${modelName(model)}` : ""}`,
@@ -406,7 +412,7 @@ export function galleryView() {
     syncTokens();
     renderInfo();
     syncPending();
-    const key = [kind, fav, model, f.q, ...pending.map((j) => `${j.id}:${j.state}`), ...list.map((j) => `${j.id}:${j.outputs.join()}:${!!j.params.favourite}:${j.params.duration}`)].join("|");
+    const key = [kind, fav, model, person, f.q, ...pending.map((j) => `${j.id}:${j.state}`), ...list.map((j) => `${j.id}:${j.outputs.join()}:${!!j.params.favourite}:${j.params.duration}`)].join("|");
     if (key === shown) return;
     shown = key;
     const empty = !all.length && !pending.length;

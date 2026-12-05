@@ -1298,10 +1298,21 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-rename { width: 100%; font-size: 15px; font-weight: 650; padding: 1px 6px !important; }
 .av-meta { margin: 0; font-size: 12px; line-height: 17px; color: var(--muted); }
 .av-nolock { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
-.av-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.av-acts { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
 .av-acts .bt { max-width: 100%; min-width: 0; } /* "Keep <a long name>" ends in … inside the card instead of running past it */
 .av-acts .bt > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .av-card .bar { height: 6px; }
+/* A2: cards that say what is happening */
+.av-top { position: relative; }
+.av-flag { position: absolute; top: 10px; right: 10px; }
+.av-flag .pill { background: color-mix(in srgb, var(--panel) 82%, transparent); backdrop-filter: blur(6px); }
+.av-skel q { position: absolute; inset: 14px 14px auto 14px; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; font-size: 12.5px; line-height: 18px; font-style: italic; color: var(--muted); quotes: "\201C" "\201D"; }
+.av-skel.now { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--accent) 70%, transparent); }
+.av-skel.now small { color: var(--accent); }
+.av-status { margin: 0; font-size: 13px; line-height: 18px; font-weight: 560; color: var(--text); font-variant-numeric: tabular-nums; }
+.av-used { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
+.av-used:hover { color: var(--text); }
+.av-acts .grow { flex: 1; }
 /* A4 · empty state: the kit's empty state, two-choice-tiles variant */
 .empty-state.av-empty { max-width: 680px; margin-top: 60px; gap: 14px; }
 .av-empty .empty-pics { margin-bottom: 10px; align-items: center; }
