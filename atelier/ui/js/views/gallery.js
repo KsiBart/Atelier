@@ -138,6 +138,7 @@ export function galleryView() {
   const syncToolbar = () => {
     seg.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.kind === kind); b.setAttribute("aria-pressed", String(b.dataset.kind === kind)); });
     favBtn.classList.toggle("act", fav);
+    searchBox.classList.toggle("g-q", !!query); // shrunk to its icon, it still shows a search is on
     favBtn.setAttribute("aria-pressed", String(fav));
     modelBtn.classList.toggle("act", !!model);
     modelBtn.replaceChildren(`Model: ${model ? modelName(model) : "All"}`, h("span", { style: "display:contents", html: I.down }));
