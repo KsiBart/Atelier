@@ -24,7 +24,7 @@ Data lives outside the repo: Settings → Storage, default `/Volumes/AI/Atelier`
 |---|---|---|
 | Image, Qwen-Image 2.1 (and Turbo) | mflux / MLX | 1360×768, 40 steps ≈ 34 s warm; ~28 GB loaded |
 | Video, LTX-2.5, text and image to video, with sound | diffusers / PyTorch MPS | Quality 5 s at 1280×704 ≈ 53 s; Fast 2 s at 768×512 ≈ 14 s; 66 GB loaded, ~72 GB peak |
-| Face swap, FaceFusion 3.9.2 (own venv, content filter on) | subprocess | photo ≈ 20 s |
+| Face swap, FaceFusion 3.9.2 (own venv, content filter on) | subprocess | photo ≈ 20 s; 97 frames at 1280×704 ≈ 5 s on Core ML, ≈ 40 s with Enhance face (CPU) |
 | Monitor (graphs + dashboard), Gallery, Models, Settings, tier auto-tuning | | |
 | App updates from GitHub releases; model update / new-release checks | | |
 | MCP server + REST API for agents (docs/API.md) | | |
