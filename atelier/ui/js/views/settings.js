@@ -259,7 +259,7 @@ function helperBody(rerender) {
   const free = sys ? sys.ram_total - sys.ram_used : null;
   const enough = free != null && free - Math.max(16 * GB, sys.ram_total * 0.1) >= 32 * GB;
   return [
-    ...group(null, row("Enhance prompts", "Adds an Enhance button by the prompt on Image and Video. Off until you turn it on.", toggle("prompt_helper", "Enhance prompts"))),
+    ...group(null, row("Enhance prompts", `Adds an Enhance button by the prompt on Image and Video.${v.prompt_helper ? "" : " Off until you turn it on."}`, toggle("prompt_helper", "Enhance prompts"))),
     ...group("Server",
       row("Address", "Any OpenAI-style server, such as Strata. 127.0.0.1 means this Mac.", address),
       !local && host && fullRow(h("div", { class: "banner set-remote", role: "note" }, h("span", {}, h("b", {}, "Remote address. "),
@@ -313,16 +313,17 @@ function aboutBody() {
     fullRow(h("div", { class: "set-notes" }, h("b", {}, "What's new"),
       lines.length ? h("ul", {}, lines.map((l) => h("li", {}, l))) : null,
       a.latest.url && h("a", { class: "set-link", href: a.latest.url, target: "_blank", rel: "noopener" }, "Full release notes ↗")))];
-  } else top = [row(h("span", { class: "set-big" }, `${name} ${a?.current ?? ""}`), a?.error ? `${a.error.replace(/ \(\w+\)$/, "")}, so updates could not be checked. Try Check now when you are online.` : "Up to date.")];
+  } else top = [row(h("span", { class: "set-big" }, `${name} ${a?.current ?? ""}`), a?.error ? `${a.error.replace(/ \(\w+\)$/, "")}, so updates could not be checked. Try Check for updates when you are online.` : "Up to date.")];
   top[0].classList.add("set-hero");
   top[0].prepend(logo);
 
-  const check = h("button", { class: "set-link", "data-fk": "check-now", onclick: async (e) => {
-    const b = e.currentTarget;
-    b.disabled = true; b.textContent = "Checking…";
-    // a success re-renders the page; a failure puts the link back
-    await api.checkUpdates().catch((err) => { toast(err.message, true); b.disabled = false; b.textContent = "Check now"; b.focus(); });
-  } }, "Check now");
+  // a button with the same name as on Models, not a link that reads as the switch's label
+  const check = button("secondary", "Check for updates", { attrs: { "data-fk": "check-now" }, onClick: async (e) => {
+    const b = e.currentTarget, label = b.lastChild;
+    b.disabled = true; label.textContent = "Checking…";
+    // a success re-renders the page; a failure puts the button back
+    await api.checkUpdates().catch((err) => { toast(err.message, true); b.disabled = false; label.textContent = "Check for updates"; b.focus(); });
+  } });
   return [
     h("div", { class: "set-group" }, top),
     ...group("Automatic checks",
@@ -421,7 +422,7 @@ export function settingsView() {
     panes.forEach((el, k) => (el.hidden = k !== id));
     links.forEach((a, k) => { a.classList.toggle("on", k === id); a.toggleAttribute("aria-current", k === id); });
     body.scrollTop = 0;
-    if (id === "helper" && !helper && !testing) testHelper(rerender); // tested when first shown: it asks the helper server
+    if (id === "helper" && !helper && !testing && state.settings.values.prompt_helper) testHelper(rerender); // tested when first shown while on: it asks the helper server
   };
   const badges = () => {
     const n = state.updates?.app?.available ? 1 : 0;
