@@ -202,10 +202,14 @@ Christmas sweater by a window); 8 scenes, same seeds, Turbo unless noted, scored
 | Same, face lock aimed at the real photos instead | 0.65 (the lock lowered both: 0.66 → 0.63 / 0.65) | nothing |
 | The head cut from each photo (2.2 face heights square) | 0.88 | the hat (3 of 8), window, sweater |
 | That with the background removed onto grey | 0.87 | the hat (3 of 8) |
-| **That, plus "no hat or other headwear unless the description names one"** | **0.84** (one 0.60, which the lock lifts) | nothing |
+| That, plus "no hat or other headwear unless the description names one" | 0.84 (one 0.60) | nothing on Turbo; the sweater in 3 of 8 on base |
+| **Hair to neck only (2 face heights, centred higher), plus "unless the description names clothing, plain everyday clothes, not those in image 1"** | **0.85** (min 0.79) | nothing |
+
+End to end through the app (base model, 40 steps, face lock on, the 2.2-face-height crop): the draft's cut-outs score
+0.92 against the photos, scenes 0.84 mean (0.70–0.88) where the redrawn draft gave 0.60.
 
 So a draft made from photos is now the person's head and hair cut out of each photo they are in (largest first, up
-to 4, BiRefNet onto grey, `_heads`), and nothing is redrawn: the draft shows those cut-outs with their likeness, and
+to 4, hair to neck, BiRefNet onto grey, `_heads`), and nothing is redrawn: the draft shows those cut-outs with their likeness, and
 Try again is gone (cutting out gives the same result each time; Choose another person and Delete remain). Scene and
 group prompts say no headwear unless the description names it. Limits: a neighbour's head close to the person can
 stay in the cut-out; clothing colours from the crop sometimes show in a sleeve.

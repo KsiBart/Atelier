@@ -72,7 +72,8 @@ def scene_prompt(scene: str) -> str:
     in most scenes (docs/AVATARS.md). Expression, angle, clothes and background are freed explicitly, or they come along."""
     return (f"A photo of the person from image 1, {scene.strip().rstrip('.')}. Keep the identity from image 1: face shape, "
             "features, skin and hair. Their expression, head angle, pose, clothing and background follow this description, "
-            "not image 1. No hat or other headwear unless the description names one. One person. Realistic photograph.")
+            "not image 1. Unless the description names clothing, plain everyday clothes, not those in image 1. No hat or other "
+            "headwear unless the description names one. One person. Realistic photograph.")
 
 
 # --- the store --------------------------------------------------------------------------------------------------------
@@ -304,8 +305,8 @@ def group_prompt(names: list[str], scene: str, photo: bool = False) -> str:
         return (f"{which[0].upper()}{which[1:]}. In image 1: {scene.strip().rstrip('.')}. Put {who} into image 1 as described; "
                 f"keep image 1's place, people, light and camera. {keep} Realistic photograph.")
     return (f"{which[0].upper()}{which[1:]}. A photo of {who}, {scene.strip().rstrip('.')}. {keep} Their clothing, pose and "
-            "background follow this description, not the images. No hats or other headwear unless the description names "
-            "them. Realistic photograph.")
+            "background follow this description, not the images; unless it names clothing, plain everyday clothes, not "
+            "those in the images. No hats or other headwear unless the description names them. Realistic photograph.")
 
 
 def _image_params(team_: list[dict], p: dict, width: int, height: int, seed: int, photo: Path | None = None) -> dict:
@@ -602,7 +603,7 @@ def _face_upload(photo: Path, box: list) -> str:
 
 
 def _heads(a: dict, job, step, progress) -> list[Path]:
-    """The person's head and hair from each photo they are in (largest first, up to MAX_REFS): a square 2.2 face heights
+    """The person's head and hair from each photo they are in (largest first, up to MAX_REFS): a square 2 face heights
     wide, on plain grey with the background removed (BiRefNet, when installed), so the photo's room, clothes and
     neighbours do not come along into scenes. Measured on real photos: 0.84 likeness in scenes, nothing leaked."""
     from PIL import Image, ImageOps
@@ -613,7 +614,7 @@ def _heads(a: dict, job, step, progress) -> list[Path]:
     for k, f in enumerate(faces):
         x1, y1, x2, y2 = f["box"]
         h = y2 - y1
-        cx, cy, r = (x1 + x2) / 2, (y1 + y2) / 2 - 0.15 * h, 1.1 * h  # a little above the face's centre: the hair
+        cx, cy, r = (x1 + x2) / 2, (y1 + y2) / 2 - 0.25 * h, 1.0 * h  # hair to neck: lower, the photo's clothes came along
         box = (round(cx - r), round(cy - r), round(cx + r), round(cy + r))
         with Image.open(d / "sources" / f["photo"]) as im:
             im = ImageOps.exif_transpose(im).convert("RGB")
