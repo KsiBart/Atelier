@@ -506,9 +506,11 @@ export function avatarsView() {
     const now = was && cards.querySelector(`.av-card[data-id="${was[0]}"]`);
     if (was) (now ? [...now.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent) === was[1]) || now.querySelector(".bt-icon, button") : add)?.focus();
   };
-  // job progress redraws the cards only while one is being drawn, and never under your typing
+  // job progress redraws the cards only while one is being drawn, and never under your typing (a focused button is kept
+  // by render, so the new card that gets the keyboard still counts up)
+  const typing = () => cards.contains(document.activeElement) && document.activeElement.matches("input, textarea, select, [contenteditable]");
   const off = subscribe((w) => {
-    if (w === "avatars" || (w === "jobs" && state.avatars.some((a) => a.state === "creating") && !cards.contains(document.activeElement))) render();
+    if (w === "avatars" || (w === "jobs" && state.avatars.some((a) => a.state === "creating") && !typing())) render();
   });
   render();
   const root = h("div", { class: "page" },
