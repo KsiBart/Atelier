@@ -190,6 +190,26 @@ contact sheet `build/avatars/variety.jpg`): likeness 0.91 → **0.82** mean (min
 ArcFace marks smiles and turned heads down, and the face lock still lifts any face below 0.75), and the faces' mutual
 similarity 0.95 → **0.81**: the old row is one frontal stare eight times, the new one laughs, smiles and turns.
 
+## Avatars from real photos (2026-12-05): the person's own head, not a redrawn portrait
+
+Measured on two real photos of one consenting person (a close-up in a big straw hat, and a half-body shot with a
+Christmas sweater by a window); 8 scenes, same seeds, Turbo unless noted, scored against the face in the photos:
+
+| References drawn from | Likeness in scenes | What leaked |
+|---|---|---|
+| The photos as they are (an avatar made straight from photos) | 0.87 mean | the hat (2 of 8), the sweater, the window and tree |
+| The draft as built in v2: cut out, then redrawn as a studio portrait, side view and full body (base model, lock on) | 0.60 mean (0.56–0.66); the redrawn pictures themselves only 0.67–0.72 | nothing |
+| Same, face lock aimed at the real photos instead | 0.65 (the lock lowered both: 0.66 → 0.63 / 0.65) | nothing |
+| The head cut from each photo (2.2 face heights square) | 0.88 | the hat (3 of 8), window, sweater |
+| That with the background removed onto grey | 0.87 | the hat (3 of 8) |
+| **That, plus "no hat or other headwear unless the description names one"** | **0.84** (one 0.60, which the lock lifts) | nothing |
+
+So a draft made from photos is now the person's head and hair cut out of each photo they are in (largest first, up
+to 4, BiRefNet onto grey, `_heads`), and nothing is redrawn: the draft shows those cut-outs with their likeness, and
+Try again is gone (cutting out gives the same result each time; Choose another person and Delete remain). Scene and
+group prompts say no headwear unless the description names it. Limits: a neighbour's head close to the person can
+stay in the cut-out; clothing colours from the crop sometimes show in a sleeve.
+
 ## Version 2 (built 2026-12-05): group photos, several avatars, avatars in a photo
 
 The owner's asks: give photos with several people and say which one is the avatar, see the avatar drawn from that

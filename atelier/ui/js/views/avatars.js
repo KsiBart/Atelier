@@ -41,7 +41,7 @@ export function avatarsView() {
         if (fromPhotos) {
           await api.createAvatar({ name: form.name, detection: form.detection, person: form.person });
           Object.assign(form, { name: "", person: null }); // the photos stay: Choose another person picks again from them
-          toast("Drawing them: portrait, side view, full body. Check the result below.");
+          toast("Cutting them out of your photos. Check the result below.");
         } else {
           await api.createAvatar({ name: form.name, description: form.description });
           Object.assign(form, { name: "", description: "" });
@@ -72,7 +72,7 @@ export function avatarsView() {
       fromPhotos && people,
       h("p", { class: "sub" }, form.from === "describe"
         ? "Draws a front portrait, a side view and a full body (a minute or two). Every picture of this avatar starts from them."
-        : "The person you pick is cut out of the photo and drawn as a portrait, a side view and a full body. You check them before the avatar is saved. Use only fictional people or people who agreed to it."),
+        : "The person you pick is cut out of each photo they are in: head and hair, without the background. You check them before the avatar is saved. Use only fictional people or people who agreed to it."),
       h("div", { class: "actions" }, go),
     ].filter(Boolean)); // replaceChildren would print false as text
   };
@@ -80,7 +80,7 @@ export function avatarsView() {
   const card = (a) => {
     const job = a.job && state.jobs.get(a.job);
     const busy = a.state === "creating";
-    const draft = a.state === "draft"; // drawn from your photo: check it, then Accept
+    const draft = a.state === "draft"; // cut out of your photos: check it, then Accept
     const rename = h("input", { type: "text", value: a.name, maxlength: 60, class: "avatar-name", title: "Rename" });
     rename.onchange = () => api.patchAvatar(a.id, { name: rename.value }).catch((e) => toast(e.message, true));
     const desc = h("textarea", {}, a.description || "");
@@ -95,7 +95,7 @@ export function avatarsView() {
           a.likeness?.[i] != null && h("figcaption", { title: "Face match with the person in your photos (above 0.5: the same person)" }, a.likeness[i].toFixed(2))))
         : (job?.outputs || []).map((o) => h("img", { src: `/outputs/${o}`, alt: "" }))),
       h("h3", {}, rename, busy && h("span", { class: "tag warn" }, "Drawing"), draft && h("span", { class: "tag warn" }, "Check me"), a.state === "error" && h("span", { class: "tag err" }, "Failed")),
-      draft && h("p", { class: "sub" }, "Drawn from your photo. Is this the person?"),
+      draft && h("p", { class: "sub" }, "Cut out of your photos. Is this the person?"),
       busy && job && h("div", {}, h("small", { class: "sub" }, job.state === "queued" ? "Waiting in queue" : job.stage || "Starting"),
         h("div", { class: "bar" }, h("i", { style: `width:${pct(job.progress)}` }))),
       a.error && h("p", { class: "err-text" }, a.error),
@@ -107,7 +107,6 @@ export function avatarsView() {
           onclick: () => api.drawAvatar(a.id, { description: desc.value }).then(() => toast("Drawing again…"), (e) => toast(e.message, true)) }, "Redraw"))),
       h("div", { class: "actions" }, ...(draft ? [
         h("button", { class: "btn primary", onclick: () => api.acceptAvatar(a.id).then(() => toast(`${a.name} is ready`), (e) => toast(e.message, true)) }, "Accept"),
-        h("button", { class: "btn", title: "Draw them again from the same photo", onclick: () => api.drawAvatar(a.id).then(() => toast("Drawing again…"), (e) => toast(e.message, true)) }, "Try again"),
         h("button", { class: "btn", title: "Drop this one and pick someone else in your photos", onclick: async () => {
           try { await api.deleteAvatar(a.id); } catch (e) { return toast(e.message, true); }
           form.from = "photos";
