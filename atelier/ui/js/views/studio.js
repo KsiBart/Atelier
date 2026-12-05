@@ -103,7 +103,7 @@ export function lightboxActions(job, index = 0, onGo) {
   const b = (x) => x && button("secondary", x.label, { icon: x.icon, title: x.title, onClick: x.run });
   if (isVideo(job.outputs[index] || "")) return { change: [], make: [b(a.swap)].filter(Boolean) };
   const [extend] = extendButton(job, index);
-  return { change: [b(a.up2), b(a.up4), b(a.bg), extend], make: [b({ ...a.edit, label: "Edit…" }), b(a.animate), b({ ...a.refine, label: "Refine" }), b(a.swap)].filter(Boolean) };
+  return { change: [b(a.up2), b(a.up4), b(a.bg), extend], make: [b({ ...a.edit, label: "Edit…" }), b(a.animate), job.kind !== "faceswap" && b({ ...a.refine, label: "Refine" }), b(a.swap)].filter(Boolean) };
 }
 // output n of a run is saved as <job id>-n.png (engines.output_path): its seed is the run's seed + n
 export const nth = (path) => Number(/-(\d+)\.\w+$/.exec(path)?.[1] || 0);

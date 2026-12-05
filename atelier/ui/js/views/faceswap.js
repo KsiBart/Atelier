@@ -439,10 +439,12 @@ export function faceswapView() {
   const watch = new MutationObserver(() => beforeAfter(stage));
   watch.observe(stage, { childList: true });
   beforeAfter(stage);
-  let was = setup(), mine = own();
+  // Recent as shown: rebuilt when a swap adds a face or target to it (or the first own swap folds the examples)
+  const recent = () => (own() ? [used("source"), used("target")].flat().map((x) => x.up).join() : "");
+  let was = setup(), mine = recent();
   const off = subscribe((what) => {
     if (what === "models" && setup() !== was) { was = setup(); build(); }
-    else if (what === "jobs" && own() !== mine) { mine = own(); build(); } // the first swap of your own: Recent, examples fold
+    else if (what === "jobs" && recent() !== mine) { mine = recent(); build(); }
     else if (what === "jobs" || what === "models") reason();
   });
   const keys = (e) => { // ⌘↩ swaps from anywhere on this screen; ⌘C and ⌥⌘R act on the result shown
