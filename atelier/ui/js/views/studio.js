@@ -91,7 +91,7 @@ function resultActions(screen, job, index, onReuse) {
   const [extend, pop] = extendButton(job, index);
   if (screen === "faceswap")
     return { buttons: [a.animate, a.edit], after: [pop],
-      more: [a.up2, a.up4, a.bg, { label: "Extend…", run: () => extend.click() }, a.refine, "-", a.finder, a.swap, a.reuse] };
+      more: [a.up2, a.up4, a.bg, { label: "Extend…", icon: "extend", run: () => extend.openFrom(document.querySelector(".canvas .result-bar [aria-haspopup=menu]")) }, a.refine, "-", a.finder, a.swap, a.reuse] };
   // Image (board 1-result-toolbar): change this picture | make something new, ⋯ with shortcuts, Download last
   const up = button("secondary", "Upscale", { icon: "upscale", title: "Upscale ×2 or ×4", attrs: { "aria-haspopup": "menu", "aria-expanded": "false" } });
   up.append(icon("chevron"));
