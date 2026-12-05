@@ -34,3 +34,12 @@ def test_unload_one_engine_refused_while_it_runs_a_job():
     assert "mlx_image" in [e["name"] for e in engines.loaded()]
     assert client.post("/api/engines/mlx_image/unload").status_code == 200
     assert "mlx_image" not in [e["name"] for e in engines.loaded()]
+
+
+def test_an_mlx_engines_memory_counts_mlxs_cache_too(monkeypatch):
+    import sys
+    import types
+
+    wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x"}}).json()["id"])
+    monkeypatch.setitem(sys.modules, "mlx.core", types.SimpleNamespace(get_active_memory=lambda: 30 * GB, get_cache_memory=lambda: 60 * GB))
+    assert next(e for e in engines.loaded() if e["name"] == "mlx_image")["memory"] == 90 * GB

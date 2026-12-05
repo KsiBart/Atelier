@@ -113,7 +113,8 @@ def loaded() -> list[dict]:
     for name in _loaded:
         mem = None
         if name in ("mlx_image", "mlx_upscale") and "mlx.core" in sys.modules:
-            mem = sys.modules["mlx.core"].get_active_memory()
+            mx = sys.modules["mlx.core"]
+            mem = mx.get_active_memory() + mx.get_cache_memory()  # freed buffers MLX keeps still count in the footprint
         else:  # torch's MPS counters wait for the engine's GPU work: never call them from the Monitor's thread
             mem = MEMORY.get(name)
         out.append({"name": name, "memory": mem})
