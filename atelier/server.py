@@ -1043,13 +1043,15 @@ def delete_preset(kind: str, label: str):
 
 # Its own threads: a call keeps running after the client gives up (Stop, Keep mine) until the helper answers or times
 # out, and in the default pool those calls would leave none for uploads and new jobs.
-_HELPER_POOL = ThreadPoolExecutor(4, thread_name_prefix="prompt-helper")
+# Enough that calls given up on (each ends at the helper's wait) don't hold back new ones; the Settings test has its own.
+_HELPER_POOL = ThreadPoolExecutor(16, thread_name_prefix="prompt-helper")
+_STATUS_POOL = ThreadPoolExecutor(2, thread_name_prefix="prompt-helper-status")
 
 
 @app.get("/api/prompts/helper")
 async def prompt_helper_status():
     """The Settings test of the prompt helper: models loaded, or why it can't be used (state + message)."""
-    return await asyncio.get_running_loop().run_in_executor(_HELPER_POOL, prompt_helper.status)
+    return await asyncio.get_running_loop().run_in_executor(_STATUS_POOL, prompt_helper.status)
 
 
 @app.post("/api/prompts/enhance")

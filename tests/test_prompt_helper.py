@@ -231,6 +231,33 @@ def test_a_models_answer_that_is_not_an_object_is_a_plain_error(helper):
         assert r.status_code == 502 and r.json()["state"] == "error"
 
 
+def test_enhance_calls_given_up_on_never_hold_back_the_settings_test(monkeypatch):
+    import asyncio
+
+    from starlette.requests import Request
+
+    from atelier import server
+
+    release = threading.Event()
+    monkeypatch.setattr(prompt_helper, "enhance", lambda kind, prompt: release.wait(10) and {"enhanced": prompt})
+    monkeypatch.setattr(prompt_helper, "status", lambda: {"state": "ok"})
+
+    async def receive():
+        return {"type": "http.request", "body": b'{"kind": "image", "prompt": "a red bicycle"}'}
+
+    async def main():
+        ask = lambda: server.enhance_prompt(Request({"type": "http", "method": "POST", "path": "/", "headers": []}, receive))
+        calls = [asyncio.create_task(ask()) for _ in range(5)]  # Stop pressed five times: the calls run on
+        await asyncio.sleep(0.2)
+        try:
+            return await asyncio.wait_for(server.prompt_helper_status(), 2)
+        finally:
+            release.set()
+            await asyncio.gather(*calls)
+
+    assert asyncio.run(main()) == {"state": "ok"}
+
+
 def test_an_answer_cut_off_partway_is_a_502_in_plain_words(helper):
     Fake.broken = "partial"
     r = enhance()
