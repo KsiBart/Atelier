@@ -5,6 +5,7 @@ Every change is published to subscribers (the UI's websocket) and finished jobs 
 """
 
 import json
+import re
 import shutil
 import threading
 import time
@@ -418,7 +419,11 @@ class Queue:
             if (known and known.finished) or info.get("model_id") not in BY_ID:
                 continue
             job = known or Job(kind=info["kind"], model=info["model_id"], params={}, id=job_id)
-            job.state, job.started = "error", info.get("started")
+            # what it saved before the crash (outputs/<day>/<id>[-n].<ext>; only the submit line is on disk): kept, as after a quit
+            saved = [p for p in config.OUTPUTS.glob(f"*/{job_id}*") if re.fullmatch(rf"{job_id}(-\d+)?\.\w+", p.name)]
+            saved.sort(key=lambda p: int(m.group(1)) if (m := re.search(r"-(\d+)\.", p.name)) else 0)
+            job.outputs = [str(p.relative_to(config.OUTPUTS)) for p in saved]
+            job.state, job.started = "cancelled" if job.outputs else "error", info.get("started")
             job.error = f"{config.DISPLAY_NAME} stopped unexpectedly while running this job. Details: Settings → About → Logs."
             self.jobs[job_id] = job
             self._finish(job)

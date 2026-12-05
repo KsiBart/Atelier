@@ -56,8 +56,13 @@ def test_crash_during_a_job_is_reported_and_recorded():
 
         q = Queue.__new__(Queue)  # only the history part, no worker threads
         q.jobs, q._listeners, q._cv = {}, [], threading.Condition()
+        day = config.OUTPUTS / "2026-12-05"
+        day.mkdir(parents=True, exist_ok=True)
+        for name in (f"{job.id}-1.png", f"{job.id}.png", f"{job.id}-1.raw.png", f"{job.id}.poster.jpg"):  # saved before the crash
+            (day / name).write_bytes(b"png")
         q._record_lost_jobs()
-        assert q.jobs[job.id].state == "error" and "stopped unexpectedly" in q.jobs[job.id].error
+        assert q.jobs[job.id].state == "cancelled" and "stopped unexpectedly" in q.jobs[job.id].error
+        assert q.jobs[job.id].outputs == [f"2026-12-05/{job.id}.png", f"2026-12-05/{job.id}-1.png"]  # in the run's order, in the gallery
         assert crashlog.lost_jobs() == {}  # recorded once, not again at the next start
 
         crashlog.dismiss()
