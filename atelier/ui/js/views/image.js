@@ -27,7 +27,8 @@ export function imageView() {
   const reuse = (job) => { restore(form, { edit_image: null, style: "", ...job.params, prompt: plainPrompt(job.params), ...(job.params.extend && { image: null }), avatars: teamOf(job.params), model: job.model }, SIZES); measure(build); build(); };
   const recent = recentPanel("image", form, SIZES, { reuse, rebuild: () => build(),
     settings: () => ({ width: form.width, height: form.height, count: form.count, steps: form.steps, guidance: form.guidance, style: form.style || null }) });
-  const enh = enhancer("image", { get: () => form.prompt, model: () => form.model, hidden: () => !!form.edit_image,
+  const ready = () => state.models.some((m) => m.kind === "image" && m.status.state === "installed");
+  const enh = enhancer("image", { get: () => form.prompt, model: () => form.model, hidden: () => !!form.edit_image || !ready(),
     set: (text) => { form.prompt = text; build(); controls.querySelector("textarea")?.focus(); } });
   const build = () => {
     const picker = modelPicker("image", Object.assign(form, { onModel: build }));
@@ -36,6 +37,8 @@ export function imageView() {
     const av = form.avatars?.length ? teamNames(form.avatars) : "";
     const edit = !!form.edit_image; // with a photo the prompt is an instruction and the job edits that photo
     goLabel(go, edit ? "Edit photo" : "Generate");
+    go.disabled = !ready(); // the card above says why: the job would only fail with "unknown model None"
+    if (ready()) go.removeAttribute("title"); else go.title = "Install an image model first";
     const many = form.avatars?.length > 1;
     const prompt = h("textarea", { autofocus: true, placeholder: edit && av ? `Put ${av} into the photo: "${many ? "they sit on the bench, talking" : "sitting on the bench, reading"}"…`
       : edit ? "Change her jacket to a red raincoat…" : many ? `${av} play chess in a café, autumn light…` : av ? "On a beach at sunset, white linen shirt, waist-up…" : "A cinematic portrait of…" }, form.prompt);
