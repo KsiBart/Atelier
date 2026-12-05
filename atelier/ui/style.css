@@ -193,14 +193,6 @@ button.tag { cursor: pointer; font: inherit; font-size: 11.5px; }
 .card .actions { margin-top: auto; display: flex; gap: 8px; align-items: center; }
 .err-text { color: var(--err); font-size: 12.5px; }
 
-.monitor { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
-.metric .value { font-size: 28px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
-.metric .value small { font-size: 14px; color: var(--muted); font-weight: 500; }
-.metric canvas { width: 100%; height: 90px; }
-.jobs-table { width: 100%; border-collapse: collapse; font-size: 13px; }
-.jobs-table td, .jobs-table th { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); }
-.jobs-table th { color: var(--muted); font-weight: 600; font-size: 12px; }
-
 /* lightbox */
 .lightbox { position: fixed; inset: 0; background: #000d; backdrop-filter: blur(8px); display: grid; grid-template-columns: 1fr 340px; z-index: 10; }
 .lightbox .media { display: grid; place-items: center; padding: 30px; min-width: 0; }
@@ -237,28 +229,55 @@ button.tag { cursor: pointer; font: inherit; font-size: 11.5px; }
 .banner { display: flex; gap: 14px; align-items: center; justify-content: space-between; padding: 12px 16px; border-radius: 12px; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
 input[type=password] { width: 100%; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; outline: none; }
 
-/* monitor dashboard layout */
-.dash { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-.dash .wide { grid-column: span 4; }
-.dash .half { grid-column: span 2; }
-.gauge { display: grid; place-items: center; gap: 6px; padding: 22px 12px; text-align: center; }
-.gauge svg { width: 132px; height: 132px; transform: rotate(-90deg); }
-.gauge circle { fill: none; stroke-width: 10; }
-.gauge .track { stroke: var(--panel-2); }
-.gauge .fill { stroke: url(#gauge-grad); stroke-linecap: round; transition: stroke-dashoffset .6s; }
-.gauge .num { margin-top: -96px; height: 70px; max-width: 100px; font-size: clamp(16px, 1.6vw, 24px); white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
-.gauge .num small { display: block; font-size: 11.5px; color: var(--muted); font-weight: 500; }
-.gauge .label { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .06em; }
-.membar { display: flex; height: 22px; border-radius: 8px; overflow: hidden; background: var(--panel-2); }
-.membar span { height: 100%; transition: width .6s; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); margin-top: 10px; }
-.legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
-.timeline { display: flex; flex-direction: column; gap: 8px; }
-.timeline .row { display: grid; grid-template-columns: 90px 1fr 70px; gap: 12px; align-items: center; font-size: 12.5px; }
-.timeline .lane { position: relative; height: 18px; background: var(--panel-2); border-radius: 6px; overflow: hidden; }
-.timeline .lane b { position: absolute; top: 0; bottom: 0; border-radius: 6px; background: var(--accent-grad); min-width: 3px; }
-.timeline .lane b.err { background: var(--err); }
-.engine-row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; }
+/* Monitor (ux2 board 7): the running job on top, graph tiles with a plain reading, the memory split, the jobs list */
+.mon { display: flex; flex-direction: column; gap: 14px; }
+.mon > .page-head { margin-bottom: 4px; }
+.mon .card { padding: 14px 16px; gap: 0; }
+.mon h2 { margin: 0; font-size: 14px; line-height: 20px; font-weight: 650; }
+.mon-sub { margin: 4px 0 0; color: var(--muted); font-size: 13px; }
+.mon-muted { color: var(--muted); font-size: 12px; }
+.mon-head-acts { display: flex; align-items: center; gap: 6px; }
+.mon-drive { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.mon-thumb { width: 44px; height: 44px; border-radius: 8px; object-fit: cover; flex: none; display: grid; place-items: center; background: var(--panel-2); color: var(--muted); }
+.mon-thumb.lg { width: 56px; height: 56px; }
+.mon-thumb.err { color: var(--err); }
+.mon-bar { height: 5px; border-radius: 3px; background: var(--border); overflow: hidden; }
+.mon-bar i { display: block; height: 100%; width: 0; background: var(--accent-grad); border-radius: 3px; transition: width .4s; }
+.mon-bar.thin { height: 4px; margin-top: 10px; }
+.mon .mon-now { flex-direction: row; align-items: center; gap: 14px; border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.mon-now-pic { display: contents; }
+.mon-now-body { flex: 1; min-width: 0; }
+.mon-now-top { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.mon-now-title { font-size: 15px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mon-now-info { color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mon .mon-now-detail { margin: 3px 0 0; font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mon-now .mon-bar { margin-top: 9px; }
+.mon-now-acts { display: flex; gap: 8px; flex: none; }
+.mon-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.mon .mon-tile { gap: 6px; padding: 14px 16px 12px; }
+.mon-tile-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
+.mon-tile-head .mon-value { margin-left: auto; }
+.mon-tile h2 { font-size: 13px; font-weight: 600; color: var(--muted); white-space: nowrap; }
+.mon-value { font-size: 24px; line-height: 28px; font-weight: 680; letter-spacing: -.02em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.mon-value small { font-size: 13px; color: var(--muted); font-weight: 500; letter-spacing: 0; }
+.mon-tile canvas { display: block; width: 100%; height: 64px; }
+.mon-axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; line-height: 14px; }
+.mon .mon-read { font-size: 12.5px; }
+.mon-collecting[hidden] { display: none; }
+.mon .mon-collecting p { display: flex; align-items: center; gap: 10px; color: var(--text); font-size: 13px; }
+.mon-collecting svg { width: 16px; height: 16px; color: var(--accent); }
+.mon-card-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.mon-membar { display: flex; height: 14px; margin: 10px 0 9px; border-radius: 7px; overflow: hidden; background: var(--panel-2); }
+.mon-membar span { height: 100%; transition: width .6s; }
+.mon-legend-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mon-legend { display: flex; flex-wrap: wrap; gap: 6px 20px; flex: 1; font-size: 12.5px; color: var(--muted); }
+.mon-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.mon-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.mon-legend i.free { background: var(--panel-2); border: 1px solid var(--border); }
+.mon-legend b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.mon-unload { display: flex; gap: 8px; margin-left: auto; }
+@media (max-width: 1360px) { .mon-value { font-size: 21px; } }
+@media (max-width: 1100px) { .mon-now { flex-wrap: wrap; } .mon-now-body { flex-basis: calc(100% - 70px); } .mon-now-acts { margin-left: 70px; } .mon-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .crash { position: fixed; top: 16px; left: calc(50% + 110px); transform: translateX(-50%); z-index: 30; background: var(--panel-2); box-shadow: 0 10px 30px rgba(0,0,0,.35); max-width: min(720px, calc(100vw - 280px)); }
 .crash[hidden] { display: none; }
@@ -476,19 +495,6 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .thumb:hover .fav, .thumb:focus-within .fav, .fav:focus-visible, .fav.on { opacity: 1; }
 .fav.on svg { fill: #ec4899; stroke: #ec4899; }
 
-/* Monitor graphs: value at the top right, jobs shaded, a time axis, "Collecting" while the history is short */
-.graphs-sub { margin: 4px 0 0; font-size: 13px; }
-.metric { padding: 18px 20px 14px; gap: 12px; }
-.metric-head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.metric-head p { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .08em; }
-.metric .value { font-size: 22px; line-height: 26px; }
-.metric .value small { font-size: 13px; }
-.metric .plot { position: relative; }
-.metric canvas { display: block; width: 100%; height: 190px; }
-.metric .collecting { position: absolute; left: 0; top: 50%; transform: translateY(-50%); padding: 5px 11px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); font-size: 12px; font-weight: 560; }
-.metric .collecting[hidden] { display: none; }
-.metric .axis { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
-.card .disk { font-size: 12.5px; }
 
 /* Settings: an index on the left (with search), one section at a time on the right */
 .settings-layout { display: grid; grid-template-columns: 230px 1fr; height: 100%; }
