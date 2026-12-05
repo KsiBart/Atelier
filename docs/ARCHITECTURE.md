@@ -47,7 +47,7 @@ DeNoir Studio is one Python process with three layers. The UI never talks to a m
 | `atelier/ui/index.html`, `style.css` | Shell and design tokens (colours, radius, fonts at the top of the CSS). |
 | `atelier/ui/js/store.js` | App state, API calls, websocket. |
 | `atelier/ui/js/ui.js` | DOM helpers: `h()`, drop zones, sliders, lightbox, toast. |
-| `atelier/ui/js/views/*.js` | One file per screen. `studio.js` is the shared create layout; `extend.js` is the *Extend…* menu on image results. |
+| `atelier/ui/js/views/*.js` | One file per screen. `studio.js` is the shared create layout; `extend.js` is the *Extend…* menu on image results; `compare.js` is Compare (a run's images side by side: heart the keepers, the others go to the Trash with Undo, `POST /api/jobs/{id}/trash`). |
 | `atelier/ui/assets/` | App icon (SVG). |
 | `Install DeNoir Studio.command` | Double-click installer: `uv sync`, build, copy to /Applications, open. |
 | `scripts/` | Build the macOS `.app` (`build_app.sh`), publish a release (`release.sh`), render icons and marketing images. `build_icons.sh --from-png` skips the Chrome render. |

@@ -5,15 +5,27 @@ Every change is published to subscribers (the UI's websocket) and finished jobs 
 """
 
 import json
+import shutil
 import threading
 import time
 import traceback
 import uuid
 from dataclasses import asdict, dataclass, field
+from pathlib import Path
 
 from . import config, crashlog, engines
 from .engines import memory
 from .models import BY_ID
+
+
+def to_trash(path: Path) -> Path:
+    """Move a file to the macOS Trash (Finder's Put Back works); returns where it went. Tests replace this."""
+    from Foundation import NSURL, NSFileManager  # pyobjc, there with pywebview; only when something is trashed
+
+    ok, url, err = NSFileManager.defaultManager().trashItemAtURL_resultingItemURL_error_(NSURL.fileURLWithPath_(str(path)), None, None)
+    if not ok:
+        raise OSError(f"could not move {path.name} to the Trash: {err}")
+    return Path(url.path())
 
 
 class Cancelled(Exception):
@@ -48,6 +60,7 @@ class Queue:
         self._pending: list[str] = []
         self._deleted: set[str] = set()
         self._mine: set[str] = set()  # submitted to this copy  # deleted by this copy: dropped from jobs.jsonl when it is compacted
+        self._undo: dict[str, tuple] = {}  # trash() token -> (job id, [(index, output, path in the Trash)])
         self._using: dict[str, str] = {}  # job id -> the engine its current step runs on (avatar jobs use several)
         self._cv = threading.Condition()
         self._listeners: list = []
@@ -118,6 +131,48 @@ class Queue:
         self._rewrite_history()
         for fn in list(self._listeners):  # other windows and phones drop it too
             fn({"id": job_id, "state": "deleted"})
+
+    def trash(self, job_id: str, indices: list[int]) -> str:
+        """Move outputs `indices` of a finished run to the Trash (recoverable, Finder's Put Back works too); the job keeps
+        the others, so at least one must stay. Returns an undo token for restore(), valid while this copy runs."""
+        job = self.jobs.get(job_id)
+        if not job:
+            raise KeyError(job_id)
+        picked = sorted(set(indices))
+        if job.state in ("queued", "running"):
+            raise ValueError("the run is still going; wait for it to finish")
+        if not picked or picked[0] < 0 or picked[-1] >= len(job.outputs) or len(picked) >= len(job.outputs):
+            raise ValueError(f"indices: some of 0..{len(job.outputs) - 1}, keeping at least one")
+        moved = []
+        try:
+            for i in picked:
+                moved.append((i, job.outputs[i], to_trash(config.OUTPUTS / job.outputs[i])))
+        finally:  # what moved is out of the job even if a later file failed, and can still be undone
+            gone = {i for i, _, _ in moved}
+            job.outputs = [rel for i, rel in enumerate(job.outputs) if i not in gone]
+            token = uuid.uuid4().hex[:12]
+            self._undo[token] = (job_id, moved)
+            self._rewrite_history()
+            self._publish(job)
+        return token
+
+    def restore(self, token: str) -> Job:
+        """Undo a trash(): the files come back from the Trash to their places in the run."""
+        if token not in self._undo:
+            raise KeyError(token)
+        job_id, moved = self._undo[token]
+        job = self.jobs.get(job_id)
+        if not job:
+            raise KeyError(job_id)
+        if missing := [rel for _, rel, where in moved if not where.exists()]:
+            raise FileNotFoundError(f"{len(missing)} file(s) are no longer in the Trash")
+        del self._undo[token]
+        for i, rel, where in sorted(moved):
+            shutil.move(where, config.OUTPUTS / rel)
+            job.outputs.insert(min(i, len(job.outputs)), rel)
+        self._rewrite_history()
+        self._publish(job)
+        return job
 
     def listen(self, fn) -> None:
         self._listeners.append(fn)

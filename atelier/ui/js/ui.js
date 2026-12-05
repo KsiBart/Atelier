@@ -17,12 +17,13 @@ export function h(tag, props = {}, ...children) {
 }
 
 let toastTimer;
-export function toast(text, error = false) {
+// `action` {label, run}: a button in the toast (Undo), shown for 8 s
+export function toast(text, error = false, action = null) {
   const el = document.getElementById("toast");
-  el.textContent = text;
-  el.className = `toast show${error ? " err" : ""}`;
+  el.replaceChildren(text, ...(action ? [h("button", { class: "toast-act", onclick: () => { el.className = "toast"; action.run(); } }, action.label)] : []));
+  el.className = `toast show${error ? " err" : ""}${action ? " has-act" : ""}`;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (el.className = "toast"), error ? 6000 : 2600);
+  toastTimer = setTimeout(() => { el.className = "toast"; el.querySelector(".toast-act")?.remove(); }, action ? 8000 : error ? 6000 : 2600); // a hidden Undo must not stay reachable
 }
 
 export const gb = (bytes) => `${(bytes / 2 ** 30).toFixed(1)} GB`;

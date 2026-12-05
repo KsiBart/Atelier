@@ -40,6 +40,9 @@ export const api = {
     else state.jobs.delete(id);
     emit("jobs");
   },
+  // Compare: outputs to the Trash, the run keeps the rest -> undo token; untrash puts them back
+  trash: async (id, indices) => { const r = await call("POST", `/api/jobs/${id}/trash`, { indices }); state.jobs.set(id, r.job); emit("jobs"); return r.undo; },
+  untrash: async (id, undo) => { state.jobs.set(id, await call("POST", `/api/jobs/${id}/untrash`, { undo })); emit("jobs"); },
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
   useResult: (id, index = 0) => call("POST", `/api/jobs/${id}/use?index=${index}`),
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),

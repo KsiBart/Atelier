@@ -3,6 +3,7 @@
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
 import { deleteButton, downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
+import { openCompare } from "./compare.js";
 import { extendButton } from "./extend.js";
 
 const EMPTY = {
@@ -188,7 +189,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
           !busy && h("span", { class: "badge meta" }, `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
           badge(j),
           j.kind === "remove_background" && h("span", { class: "badge" }, "Background removed"),
-          j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
+          j.outputs.length > 1 && (busy ? h("span", { class: "count" }, j.outputs.length)
+            : h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${j.outputs.length} · Compare`)),
           busy && h("span", { class: "live" }, pct(j.progress)))];
       }),
     );

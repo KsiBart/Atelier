@@ -372,4 +372,33 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .strip .thumb .badge { top: 6px; bottom: auto; }
 .strip .thumb .badge.meta { top: auto; bottom: 6px; font-size: 10.5px; font-weight: 600; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); white-space: nowrap; }
 .strip .thumb .count { top: 6px; bottom: auto; }
-.strip .thumb.sel .count { right: 20px; }
+.strip .thumb.sel .count { top: 20px; } /* clear of the check badge */
+
+/* Compare (i4): a run's images in a 2×2 (4×2 for more); heart the keepers, delete the others to the Trash */
+.strip .thumb .compare-btn { white-space: nowrap; border: 0; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600; padding: 2px 7px; border-radius: 6px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); }
+.strip .thumb .compare-btn:hover, .strip .thumb .compare-btn:focus-visible { background: #000; outline: 2px solid var(--accent); outline-offset: 1px; }
+.compare { position: fixed; inset: 0 0 0 224px; z-index: 9; background: var(--bg); padding: 24px 30px; display: flex; flex-direction: column; gap: 14px; outline: none; }
+.compare header { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+.compare h2 { margin: 0; font-size: 22px; line-height: 28px; font-weight: 700; }
+.compare header p { margin: 2px 0 0; color: var(--muted); font-size: 13px; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; }
+.compare-grid { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; grid-auto-rows: 1fr; gap: 12px; }
+.compare-grid.wide { grid-template-columns: repeat(4, 1fr); }
+.compare figure { position: relative; margin: 0; min-height: 0; border-radius: 14px; overflow: hidden; background: var(--panel-2); cursor: pointer; outline: 3px solid transparent; outline-offset: 2px; }
+.compare figure.on { outline-color: #ec4899; }
+.compare figure img, .compare figure video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.compare .heart { position: absolute; top: 10px; right: 10px; width: 38px; height: 38px; border-radius: 50%; border: 0; display: grid; place-items: center; background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; }
+.compare .heart svg { width: 20px; height: 20px; stroke-width: 2; }
+.compare .heart[aria-pressed="true"] { color: #ec4899; }
+.compare .heart[aria-pressed="true"] svg { fill: currentColor; }
+.compare .heart:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.compare figcaption.badge { position: absolute; left: 10px; bottom: 10px; font-size: 12px; font-weight: 600; color: #fff; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); border-radius: 6px; padding: 2px 7px; }
+.compare footer { flex-direction: row; justify-content: space-between; align-items: center; padding: 12px 16px; }
+.compare footer .hint { color: var(--muted); }
+.compare footer .acts { display: flex; gap: 8px; }
+.btn.danger-fill { color: var(--err); background: color-mix(in srgb, var(--err) 14%, var(--panel-2)); border-color: color-mix(in srgb, var(--err) 35%, var(--border)); }
+.btn.danger-fill svg { width: 16px; height: 16px; }
+:root[data-theme="light"] .btn.danger-fill { color: #b91c1c; }
+@media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .btn.danger-fill { color: #b91c1c; } }
+.toast.has-act { pointer-events: auto; display: flex; align-items: center; gap: 14px; }
+.toast-act { border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-weight: 650; cursor: pointer; }
+.toast-act:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

@@ -1,6 +1,7 @@
 """API + queue tests with a fake engine and a temporary home folder. No models, runs in seconds."""
 
 import os
+import shutil
 import sys
 import tempfile
 import time
@@ -1072,3 +1073,24 @@ def test_extend_stops_at_the_first_try_that_passes_and_cancel_works_between_trie
     with pytest.raises(Cancelled):
         mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1"], cancel_on_second)
     assert len(seeds) == 1 and not job.outputs
+
+
+def test_trash_keeps_the_hearted_outputs_and_undo_puts_the_rest_back(monkeypatch, tmp_path):
+    from atelier import jobs
+
+    trash = tmp_path / "Trash"
+    trash.mkdir()
+    monkeypatch.setattr(jobs, "to_trash", lambda p: Path(shutil.move(p, trash / p.name)))  # never the real Trash in tests
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "c", "count": 4}}).json()["id"])
+    outs = job["outputs"]
+    for bad, code in (({"indices": [0, 1, 2, 3]}, 400), ({"indices": [9]}, 400), ({"indices": "1"}, 400), ({"indices": [True]}, 400)):
+        assert client.post(f"/api/jobs/{job['id']}/trash", json=bad).status_code == code
+    assert client.post("/api/jobs/nope/trash", json={"indices": [0]}).status_code == 404
+    r = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [1, 3]}).json()
+    assert r["job"]["outputs"] == [outs[0], outs[2]]
+    assert not (config.OUTPUTS / outs[1]).exists() and (trash / Path(outs[1]).name).exists()  # moved, not deleted
+    assert client.get(f"/api/jobs/{job['id']}").json()["outputs"] == [outs[0], outs[2]]
+    assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": "wrong"}).status_code == 404
+    assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).json()["outputs"] == outs  # back in order
+    assert all((config.OUTPUTS / o).exists() for o in outs)
+    assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).status_code == 404  # only once

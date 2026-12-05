@@ -45,6 +45,8 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 | `POST /api/prompts/presets` | `{kind: "image"\|"video", label, prompt, negative_prompt?, params}` saves a preset in your prompts file (a preset with the same label is replaced); 400 on a bad field, 409 when your file has a JSON error (never overwritten). This Mac only |
 | `DELETE /api/prompts/presets?kind=&label=` | removes one preset (404 if there is none). This Mac only |
 | `POST /api/jobs/{id}/use?index=I` | copy result I into uploads, to start another job from it (`{name}`, used like an upload) |
+| `POST /api/jobs/{id}/trash` | `{indices: [I, ...]}`: those outputs of a finished run go to the macOS Trash (recoverable, Finder's Put Back works) and the run keeps the others, at least one -> `{undo, job}`. 400 on bad indices, 409 while the run is still going. This Mac only |
+| `POST /api/jobs/{id}/untrash` | `{undo}` from `/trash`: the files come back to their places in the run (while the app runs) -> job; 404 for an unknown token, 410 if the Trash was emptied |
 | `POST /api/samples/{file}` | use an example input (`/assets/samples/index.json` lists them): returns `{name}` like an upload |
 | `PUT /api/uploads/{name}` (raw body) | upload an input file, returns `{name}` to use as `params.image` / `source` / `target` |
 | `GET /api/models` | catalog and install state |
