@@ -565,6 +565,15 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .set-check { display: inline-flex; align-items: center; gap: 7px; min-height: 28px; font-size: 13px; color: var(--muted); cursor: pointer; }
 .set-check input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 .set-code { font: 13px ui-monospace, "SF Mono", monospace; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+/* About: the version and its update first, then the automatic checks and help */
+.set-row.set-hero { grid-template-columns: 56px 1fr auto; gap: 16px; padding: 18px; }
+.set-logo { width: 56px; height: 56px; border-radius: 13px; }
+.set-big { font-size: 16px; }
+.set-notes { display: flex; flex-direction: column; align-items: flex-start; padding: 10px 14px; background: var(--panel-2); border-radius: 10px; font-size: 13px; line-height: 19px; color: var(--muted); }
+.set-notes b { color: var(--text); }
+.set-notes ul { margin: 0; padding: 0; list-style: none; }
+.set-notes li::before { content: "• "; }
+.set-notes .set-link { min-height: 0; padding: 0; }
 .seg button:disabled { opacity: .4; cursor: not-allowed; }
 .seg[role=radiogroup]:has(button:focus-visible) { outline: 2px solid var(--focus); outline-offset: 2px; }  /* the radio group is one tab stop */
 .seg[role=radiogroup] button:focus-visible { outline: none; }

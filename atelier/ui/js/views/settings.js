@@ -209,37 +209,63 @@ function networkBody(rerender) {
     ...hfGroup(rerender)];
 }
 
-function updatesCard() {
-  const a = state.updates?.app;
-  const when = a?.checked ? new Date(a.checked * 1000).toLocaleString() : "never";
-  const check = h("button", { class: "btn", onclick: async (e) => {
-    e.target.disabled = true; e.target.textContent = "Checking…";
-    await api.checkUpdates().catch((err) => toast(err.message, true));
-  } }, "Check now");
-  let status;
-  if (!a) status = row("App updates", "Not checked yet.", check);
-  else if (a.updating) status = row("Updating…", `Downloading the new version and its packages. ${brandName()} restarts when done.`);
-  else if (a.available) {
-    const go = h("button", { class: "btn primary", disabled: !!a.blocked, onclick: async () => {
-      go.disabled = true; go.textContent = "Updating…";
+// "today at 11:14", "yesterday at 09:02", "3 Dec at 18:40"
+function whenText(sec) {
+  const d = new Date(sec * 1000), now = new Date();
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); // 11:14, as the design has it
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 864e5);
+  if (days === 0) return `today at ${time}`;
+  if (days === 1) return `yesterday at ${time}`;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() && { year: "numeric" }) })} at ${time}`;
+}
+
+// Release notes as a short list: their bullet lines (markdown), at most five
+const noteLines = (notes) => notes.split("\n").map((l) => l.trim()).filter((l) => /^[-*•] /.test(l)).map((l) => l.slice(2).replace(/\*\*|`/g, "")).slice(0, 5);
+
+// One "About" section: the version and its update, the automatic checks, and help (logs, settings file, source)
+function aboutBody() {
+  const a = state.updates?.app, name = brandName();
+  const logo = h("img", { class: "set-logo", src: "brand/logo.svg", alt: "" });
+  let top;
+  if (a?.updating) top = [row(h("span", { class: "set-big" }, "Updating…"), `Downloading the new version and its packages. ${name} restarts when done.`)];
+  else if (a?.available) {
+    const go = button("primary", "Update and Restart", { disabled: !!a.blocked, attrs: { "data-fk": "update" }, onClick: async () => {
+      go.disabled = true; go.lastChild.textContent = "Updating…";
       try {
         await api.applyUpdate();
         toast("Updated. Restarting…");
         setTimeout(() => location.reload(), 6000);
-      } catch (err) { toast(err.message, true); go.disabled = false; go.textContent = `Update to ${a.latest.version}`; }
-    } }, `Update to ${a.latest.version}`);
-    status = h("div", {},
-      row(h("span", {}, `${brandName()} ${a.latest.version} is available `, h("span", { class: "tag ok" }, "New")),
-        a.blocked || `You have ${a.current}. Update downloads it from GitHub and restarts ${brandName()}.`, go),
-      a.latest.notes && h("pre", { class: "notes" }, a.latest.notes),
-      h("a", { href: a.latest.url, target: "_blank" }, "Release page"));
-  } else {
-    status = row(`${brandName()} is up to date`, a.error || `Version ${a.current}. Last checked ${when}.`, check);
-  }
-  return h("div", { class: "set-group" },
-    status,
-    row("Check for app updates", "On launch and every 6 hours. Nothing downloads until you press Update.", toggle("check_updates", "Check for app updates")),
-    row("Check for model news", "New weights for your models and new releases from their publishers, every 12 hours.", toggle("check_model_updates", "Check for model news")));
+      } catch (err) { toast(err.message, true); go.disabled = false; go.lastChild.textContent = "Update and Restart"; }
+    } });
+    const lines = noteLines(a.latest.notes || "");
+    top = [row(h("span", { class: "set-big" }, `${name} ${a.latest.version} is available`),
+      a.blocked || `You have ${a.current}. The update downloads from GitHub, then the app restarts. Your queue is kept.`, go),
+    fullRow(h("div", { class: "set-notes" }, h("b", {}, "What's new"),
+      lines.length ? h("ul", {}, lines.map((l) => h("li", {}, l))) : null,
+      a.latest.url && h("a", { class: "set-link", href: a.latest.url, target: "_blank", rel: "noopener" }, "Full release notes ↗")))];
+  } else top = [row(h("span", { class: "set-big" }, `${name} ${a?.current ?? ""}`), a?.error ? `Could not check for updates: ${a.error}` : "Up to date.")];
+  top[0].classList.add("set-hero");
+  top[0].prepend(logo);
+
+  const check = h("button", { class: "set-link", "data-fk": "check-now", onclick: async (e) => {
+    e.target.disabled = true; e.target.textContent = "Checking…";
+    await api.checkUpdates().catch((err) => toast(err.message, true));
+  } }, "Check now");
+  return [
+    h("div", { class: "set-group" }, top),
+    ...group("Automatic checks",
+      row("App updates", `On launch and every 6 hours. Nothing downloads until you choose Update.${a?.checked ? ` Last checked ${whenText(a.checked)}.` : ""}`,
+        check, toggle("check_updates", "Check for app updates")),
+      row("Model news", "New weights for your models and new releases from their publishers, twice a day.", toggle("check_model_updates", "Check for model news"))),
+    ...group("Help",
+      row("Logs", "Runs, jobs and errors from the last 14 days. No prompts or pictures; nothing is sent anywhere.",
+        button("secondary", "Show in Finder", { onClick: () => api.open("logs"), attrs: { "data-fk": "show-logs" } })),
+      row("Settings file", "settings.json, kept on this Mac's internal disk.",
+        button("secondary", "Show in Finder", { onClick: () => api.open("settings"), attrs: { "data-fk": "show-settings" } })),
+      row("Source code", "Report a bug or read the code.",
+        h("a", { class: "bt bt-secondary", href: `https://github.com/${state.brand.repo}`, target: "_blank", rel: "noopener" }, "GitHub ↗"))),
+  ];
 }
 
 const SECTIONS = [
@@ -247,8 +273,7 @@ const SECTIONS = [
   ["performance", "Performance", (s) => `${s.tier.chip} · ${s.tier.ram_gb} GB unified memory. Settings marked Auto are picked for this Mac.`],
   ["network", "Network", () => `Use ${brandName()} from your iPhone on the same Wi-Fi.`],
   ["appearance", "Appearance", () => "How the app looks and where it opens."],
-  ["updates", "Updates", () => "New versions of the app and news about its models."],
-  ["logs", "Logs", () => "What the app did and why it stopped, kept 14 days on this Mac. No prompts or pictures; nothing is sent anywhere."],
+  ["about", "About", () => "Version, updates and help."],
 ];
 let section = "storage"; // the section shown, kept while the app runs
 let whyOpen = false; // "Why up to 3 on this Mac" stays open across re-renders
@@ -287,12 +312,7 @@ function sectionBody(id, rerender) {
       row("Open on", "The screen the app shows when it starts.", select("start_view", "Open on")),
       row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones.",
         button("secondary", "Show in Finder", { onClick: () => api.open("prompts") })));
-    case "updates": return [updatesCard(), h("div", { class: "set-group" }, h("h3", {}, "About"),
-      row(`${brandName()} ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings),
-        h("a", { class: "btn", href: `https://github.com/${state.brand.repo}`, target: "_blank" }, "GitHub")))];
-    case "logs": return [h("div", { class: "set-group" },
-      row("Logs folder", "Runs, jobs and errors, one file a day, plus a crash log. Open it to send a log with a bug report.",
-        h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs folder")))];
+    case "about": return aboutBody();
   }
 }
 
@@ -325,8 +345,8 @@ export function settingsView() {
   };
   const badges = () => {
     const n = state.updates?.app?.available ? 1 : 0;
-    const a = links.get("updates");
-    a.replaceChildren("Updates", n ? h("span", { class: "tag new" }, `${n} new`) : "");
+    const a = links.get("about");
+    a.replaceChildren("About", n ? h("span", { class: "tag new" }, `${n} new`) : "");
   };
   // Search: the first row whose name or hint matches opens its section, scrolls into view and lights up; Enter goes to the next
   let hits = [], at = 0;
