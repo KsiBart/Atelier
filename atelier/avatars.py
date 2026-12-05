@@ -123,9 +123,20 @@ def listing() -> list[dict]:
     return sorted(out, key=lambda a: a["created"], reverse=True)
 
 
+def sources(a: dict) -> list[dict]:
+    """A photo avatar's photos: [{"url", "person": True when the avatar's person is in it}], in the order they were
+    given. Avatars made before every photo was kept list only the ones the person is in."""
+    if a.get("source") != "photos" or not a.get("person"):
+        return []
+    has = {f["photo"] for f in a["person"]["faces"]}
+    names = a.get("sources") or sorted(has)
+    return [{"url": f"/avatars/{a['id']}/sources/{n}", "person": n in has} for n in names]
+
+
 def public(a: dict) -> dict:
     """What clients see: no embedding (512 numbers), reference URLs instead of file names."""
-    return {k: v for k, v in a.items() if k not in ("embedding", "person")} | {
+    return {k: v for k, v in a.items() if k not in ("embedding", "person", "sources")} | {
+        "sources": sources(a),
         "has_embedding": a.get("embedding") is not None,
         "checked": "thumb" in a,  # faces counted (avatars saved before 2026-12-05 are counted once, by check_old)
         "urls": [f"/avatars/{a['id']}/{r}" for r in a["refs"]],
@@ -369,9 +380,12 @@ def _lock_one(team_: list[dict], f: Path, step, progress, enhance: bool, notes: 
     less alike (0.86 -> 0.85, 2026-12-05) while it lifted weak, small ones (0.66 -> 0.73). Videos drift: always locked."""
     raw = f.with_name(f"{f.stem}.raw{f.suffix}")
     f.replace(raw)
+    alike = False  # the face already looks like the avatar: kept as drawn on purpose, not a failed lock
+    said = len(notes)
     try:
         good = set() if video else _good_faces(team_, raw)
         if not per_face and team_[0]["id"] in good:
+            alike = True
             return
         if not per_face:
             step("facefusion", "facefusion", {"_sources": [str(r) for r in refs(team_[0])], "_target": str(raw), "_out": str(f), "enhance": enhance},
@@ -404,6 +418,8 @@ def _lock_one(team_: list[dict], f: Path, step, progress, enhance: bool, notes: 
             left.unlink(missing_ok=True)
         if not f.exists():  # no face found, the content filter, or cancelled: keep the picture as generated
             raw.replace(f)
+            if not alike and len(notes) == said:  # FaceFusion wrote nothing and said nothing: still say so
+                notes.append("Face not locked · FaceFusion stopped before it finished")
         raw.unlink(missing_ok=True)
 
 
@@ -419,12 +435,16 @@ def _good_faces(team_: list[dict], picture: Path) -> set[str]:
 
 
 def _lock_faces(team_: list[dict], files: list[Path], step, progress, start: float, span: float, enhance: bool, notes: list,
-                video: bool = False, per_face: bool = False) -> list[Path]:
+                video: bool = False, per_face: bool = False, per: list | None = None) -> list[Path]:
     """The identity lock on each file (queue steps like any engine, so memory is checked before each). per_face: lock
-    each avatar on its own face only (several avatars, or a photo that may show other people)."""
+    each avatar on its own face only (several avatars, or a photo that may show other people). per: gets each file's
+    first note, or None when it was locked (or already alike)."""
+    per = [] if per is None else per
     per_face = per_face or len(team_) > 1
     for i, f in enumerate(files):
+        said = len(notes)
         _lock_one(team_, f, step, lambda frac, stage, i=i: progress(start + span * (i + frac) / len(files), stage), enhance, notes, video, per_face)
+        per.append(notes[said] if len(notes) > said else None)
     return files
 
 
@@ -436,7 +456,9 @@ def run(job, step, progress) -> list[Path]:
     team_ = [get(i) for i in team(p)]
     lock = p.get("face_lock", True) and config.FEATURES.get("face_lock") and facefusion.is_installed()
     p["face_lock"] = bool(lock)  # what ran, not what was asked: the iPhone shows "face locked" from it
+    p.pop("face_lock_note", None), p.pop("face_lock_notes", None)  # a retried job's old notes are not this run's
     notes: list[str] = []
+    per: list[str | None] = []  # each output's note ("Face not locked · <reason>") or None, by index
     if job.kind == "image":
         photo = config.UPLOADS / p["edit_image"] if p.get("edit_image") else None
         if photo is not None:  # photo edit with avatars: the photo's own shape at about 1 MP
@@ -454,7 +476,7 @@ def run(job, step, progress) -> list[Path]:
             files += step("mlx_image", job.model, params | {"_index": i},
                           lambda f, s, i=i: progress((i + f) / count * (0.85 if lock else 0.97), s), outputs=[])
         if lock:  # a photo may show other people: then only the avatars' own faces are locked
-            _lock_faces(team_, files, step, progress, 0.85, 0.12, enhance=True, notes=notes, per_face=photo is not None)
+            _lock_faces(team_, files, step, progress, 0.85, 0.12, enhance=True, notes=notes, per_face=photo is not None, per=per)
         job.outputs[:] = [str(f.relative_to(config.OUTPUTS)) for f in files]
     else:  # video
         given = bool(p.get("image"))
@@ -464,7 +486,7 @@ def run(job, step, progress) -> list[Path]:
             frame = step("mlx_image", start_model(p), _image_params(team_, p, _grid32(p.get("width", d["width"])), _grid32(p.get("height", d["height"])), seed),
                          lambda f, s: progress(f * 0.3, f"Start frame · {s}"), outputs=[])[0]
             if lock:
-                _lock_faces(team_, [frame], step, progress, 0.3, 0.03, enhance=True, notes=notes)
+                _lock_faces(team_, [frame], step, progress, 0.3, 0.03, enhance=True, notes=notes, per=per)
             name = f"{uuid.uuid4().hex[:12]}.png"
             frame.replace(config.UPLOADS / name)
             p["image"] = name  # Reuse and the gallery show the start frame; it is an ordinary upload now
@@ -472,11 +494,14 @@ def run(job, step, progress) -> list[Path]:
         files = step("ltx_video", job.model, {k: v for k, v in p.items() if k not in ("avatar", "avatars")},
                      lambda f, s: progress(before + f * (0.87 - before if lock else 0.97 - before), s), outputs=[])
         if lock:
-            _lock_faces(team_, files, step, progress, 0.87, 0.1, enhance=False, notes=notes, video=True)
+            clip: list[str | None] = []
+            _lock_faces(team_, files, step, progress, 0.87, 0.1, enhance=False, notes=notes, video=True, per=clip)
+            per = [(per[0] if per else None) or clip[0]]  # one clip: its start frame's note, else its own
     progress(0.98, "Measuring the likeness")
     p["identity"] = scores(team_[0], files) if len(team_) == 1 and not p.get("edit_image") else team_scores(team_, files)
     if notes:
-        p["face_lock_note"] = notes[0]
+        p["face_lock_note"] = notes[0]  # the first, as before (the iPhone reads it)
+        p["face_lock_notes"] = per if len(per) == len(files) else [notes[0]] * len(files)
     return files
 
 
@@ -504,6 +529,9 @@ def _create(job, step, progress) -> list[Path]:
     try:
         if photo:
             files = _heads(a, job, step, progress)
+            names = a.get("sources") or sorted({f["photo"] for f in a["person"]["faces"]})
+            order = sorted(a["person"]["faces"], key=lambda f: -_area(f["box"]))[:MAX_REFS]  # as _heads cut them out
+            ref_sources = [names.index(f["photo"]) for f in order]
         else:
             front = step("mlx_image", job.model, {"prompt": FRONT.format(desc=p["description"].strip().rstrip(".")), "_refs": [],
                                                   "width": 896, "height": 1152, "count": 1, "seed": seed},
@@ -518,6 +546,7 @@ def _create(job, step, progress) -> list[Path]:
         a = get(a["id"])
         if photo:  # its identity stays the person in the photos; each drawn picture is measured against it
             a["embedding"] = a["person"]["embedding"]
+            a["ref_sources"] = ref_sources  # cut-out k came from photo ref_sources[k] (an index into sources)
             a["likeness"] = scores(a, refs(a))
             low = [x for x in a["likeness"] if x is not None and x < WEAK]
             a["state"], a["error"] = "draft", (f"The drawn pictures look only partly like the person ({min(low):.2f}). "
@@ -591,15 +620,48 @@ def from_person(name: str, detection: str, person: str) -> dict:
          "job": None, "embedding": None, "error": None, "thumb": None, "source": "photos"}
     src = _path(a["id"]) / "sources"
     src.mkdir(parents=True)
-    names = {}
-    for f in p["faces"]:
-        photo = d["photos"][f["photo"]]
-        names.setdefault(f["photo"], f"photo-{len(names)}{photo.suffix.lower()}")
-        shutil.copy(photo, src / names[f["photo"]])
+    # every photo given, in the order given, so the avatar can show which ones the person is in ("Photo 1 · someone else")
+    names = {n: f"photo-{n}{photo.suffix.lower()}" for n, photo in enumerate(d["photos"])}
+    for n, photo in enumerate(d["photos"]):
+        shutil.copy(photo, src / names[n])
+    a["sources"] = [names[n] for n in range(len(d["photos"]))]
+    a["person_n"] = d["people"].index(p) + 1  # "Person 2", as the New avatar sheet called them
     m = np.mean([f["embedding"] for f in p["faces"]], axis=0)
     a["person"] = {"faces": [{"photo": names[f["photo"]], "box": f["box"]} for f in p["faces"]],
                    "embedding": (m / np.linalg.norm(m)).round(5).tolist()}
     return _save(a)
+
+
+def add_photos(avatar_id: str, photos: list[Path]) -> dict:
+    """More photos of a photo avatar's person (A3 "Add photos of Rafael"): each is kept; the face in it most like the
+    person (at least SAME) joins their faces, so the next cut-out has more heads. ValueError when none shows them or the
+    avatar would hold more than MAX_REFS photos. The caller draws it again."""
+    with _lock:
+        a = get(avatar_id)
+        if a.get("source") != "photos" or not a.get("person"):
+            raise ValueError("only an avatar made from photos takes more photos")
+        names = a.get("sources") or sorted({f["photo"] for f in a["person"]["faces"]})
+        if len(names) + len(photos) > MAX_REFS:
+            raise ValueError(f"{MAX_REFS} photos at most: this avatar has {len(names)}")
+        found = embed(photos, every_face=True)
+        if not found:
+            raise ValueError("Adding photos needs FaceFusion. Install it from the Models screen.")
+        me, faces, added = np.array(a["person"]["embedding"]), list(a["person"]["faces"]), []
+        for photo, e in zip(photos, found):
+            best = max(e.get("all") or [], key=lambda f: float(np.dot(me, f["embedding"])), default=None)
+            name = f"photo-{len(names) + len(added)}{photo.suffix.lower()}"
+            shutil.copy(photo, _path(avatar_id) / "sources" / name)
+            added.append(name)
+            if best is not None and float(np.dot(me, best["embedding"])) >= SAME:
+                faces.append({"photo": name, "box": best["box"], "embedding": best["embedding"]})
+        if len(faces) == len(a["person"]["faces"]):
+            for n in added:
+                (_path(avatar_id) / "sources" / n).unlink(missing_ok=True)
+            raise ValueError(f"{a['name']} was not found in these photos. Use photos where their face is clear.")
+        m = np.mean([me] * len(a["person"]["faces"]) + [f.pop("embedding") for f in faces[len(a["person"]["faces"]):]], axis=0)
+        a["person"] = {"faces": faces, "embedding": (m / np.linalg.norm(m)).round(5).tolist()}
+        a["sources"] = names + added
+        return _save(a)
 
 
 def accept(avatar_id: str) -> dict:

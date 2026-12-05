@@ -204,6 +204,29 @@ def test_failed_lock_keeps_the_result(monkeypatch):
     assert done["params"]["face_lock_note"] == "Face not locked · FaceFusion's content check stopped it"
 
 
+def test_each_picture_says_whether_its_face_was_locked(monkeypatch):
+    runs = iter([True, False, "silent"])  # picture 0 locked, 1 refused by the content check, 2 FaceFusion wrote nothing
+
+    def swap(sources, target, out, progress, **kw):
+        how = next(runs)
+        if how is False:
+            raise RuntimeError(facefusion.stop_reason(3, False))
+        if how is True:
+            out.write_bytes(b"locked")
+
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(facefusion, "swap", swap)
+    monkeypatch.setattr(avatars, "embed", lambda files, every_face=False: [])
+    a = client.post("/api/avatars", json={"name": "Three", "photos": [png()]}).json()["avatar"]
+    done = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1",
+                                               "params": {"prompt": "in a park", "avatar": a["id"], "count": 3}}).json()["id"])
+    assert done["state"] == "done" and len(done["outputs"]) == 3
+    assert done["params"]["face_lock_notes"] == [None, "Face not locked · FaceFusion's content check stopped it",
+                                                 "Face not locked · FaceFusion stopped before it finished"]
+    assert done["params"]["face_lock_note"] == "Face not locked · FaceFusion's content check stopped it"  # the first, as before
+    assert [(config.OUTPUTS / o).read_bytes() for o in done["outputs"]] == [b"locked", b"png", b"png"]
+
+
 def _fake_facefusion(monkeypatch, tmp_path, body):
     fake = tmp_path / "ff.sh"
     fake.write_text("#!/bin/sh\n" + body)
@@ -339,6 +362,43 @@ def test_group_photos_ask_which_person_then_draw_a_draft(monkeypatch, seen):
     assert bad.status_code == 409  # a draft is not usable before it is accepted
     assert client.post(f"/api/avatars/{a['id']}/accept").json()["state"] == "ready"
     assert client.post(f"/api/avatars/{a['id']}/accept").status_code == 409
+
+
+def test_a_photo_avatar_lists_every_photo_and_which_show_the_person(monkeypatch):
+    one, two, three = png(size=(200, 120)), png(size=(200, 120)), png(size=(200, 120))
+    _group_embed(monkeypatch, {one: "a", two: "bc", three: "a"})
+    real = avatars.models.is_installed
+    monkeypatch.setattr(avatars.models, "is_installed", lambda m: m.id != "birefnet" and real(m))
+    found = client.post("/api/avatars/detect", json={"photos": [one, two, three]}).json()
+    c = next(p for p in found["people"] if p["in"] == [1] and p["photos"] == 1 and p["id"] == "p2")
+    body = client.post("/api/avatars", json={"name": "Only", "detection": found["detection"], "person": c["id"]}).json()
+    wait(body["job"]["id"])
+    a = client.get(f"/api/avatars/{body['avatar']['id']}").json()
+    assert [x["person"] for x in a["sources"]] == [False, True, False]  # "From 1 of 3 photos": photo 2 is them
+    assert a["person_n"] == 3 and a["ref_sources"] == [1]  # their one cut-out came from photo 2
+    assert all(client.get(x["url"]).status_code == 200 for x in a["sources"])
+
+
+def test_more_photos_of_the_person_cut_them_out_again(monkeypatch):
+    one, two = png(size=(200, 120)), png(size=(200, 120))
+    more, stranger = png(size=(200, 120)), png(size=(200, 120))
+    _group_embed(monkeypatch, {one: "a", two: "b", more: "ba", stranger: "c"})
+    real = avatars.models.is_installed
+    monkeypatch.setattr(avatars.models, "is_installed", lambda m: m.id != "birefnet" and real(m))
+    found = client.post("/api/avatars/detect", json={"photos": [one, two]}).json()
+    body = client.post("/api/avatars", json={"name": "More", "detection": found["detection"], "person": "p0"}).json()
+    wait(body["job"]["id"])
+    aid = body["avatar"]["id"]
+    r = client.post(f"/api/avatars/{aid}/photos", json={"photos": [stranger]})
+    assert r.status_code == 400 and "not found in these photos" in r.json()["detail"]
+    assert len(client.get(f"/api/avatars/{aid}").json()["sources"]) == 2  # nothing kept from a refused try
+    r = client.post(f"/api/avatars/{aid}/photos", json={"photos": [more]}).json()
+    assert r["job"]["kind"] == "avatar" and r["avatar"]["state"] == "creating"
+    wait(r["job"]["id"])
+    a = client.get(f"/api/avatars/{aid}").json()
+    assert [x["person"] for x in a["sources"]] == [True, False, True] and a["state"] == "draft" and len(a["refs"]) == 2
+    assert client.post(f"/api/avatars/{aid}/photos", json={"photos": [png(), png()]}).status_code == 400  # 4 photos at most
+    assert not server._lan_allowed("POST", f"/api/avatars/{aid}/photos")  # this Mac only
 
 
 def test_detect_needs_a_face_and_a_fresh_detection(monkeypatch):

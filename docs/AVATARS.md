@@ -102,7 +102,7 @@ Two problems found on the way, both fixed in the app:
 - **FaceFusion could not load hyperswap on Core ML for any video** ("loading model hyperswap_1a_256 failed"; images
   were fine). A plain onnxruntime Core ML session of the same file loads, so it is inside FaceFusion's video path. This
   also hits the Face Swap screen's videos. `facefusion.swap` now runs once more on the CPU when a model fails to load:
-  97 frames in 12–17 s. A lock that still fails keeps the result as generated (`params.face_lock_note` says why).
+  97 frames in 12–17 s. A lock that still fails keeps the result as generated (`params.face_lock_notes` says why, per output; `face_lock_note` is the first), also when FaceFusion writes nothing without an error. Image and Video show it under that picture or clip (*Face not locked on this picture*, with Try again and Show log) and mark its strip tile amber.
 
 ## Design as built
 
@@ -212,7 +212,10 @@ expression or angle ("smiling at the camera") gets exactly that, with no random 
 
 Tested by the owner: pictures still had one expression. The prompt helper's rewrite said "calm expression, looking
 toward the camera", so `vary()` saw an expression and an angle named and added nothing. Two switches now sit under the
-avatar picker on Image and Video (one avatar, no photo to edit):
+avatar picker on Image and Video (one avatar, no photo to edit; on/off switches with their effect under the name
+since R2 A4). The picker also shows avatars still being drawn ("Drawing", a turning ring) or waiting for a check
+("Check", an amber dot), dimmed: a click explains why they can't be picked yet, with *Open Avatars ›*, and they become
+pickable in place when ready:
 
 - **Vary expression** (on by default; `params.vary_expression: true`): the first picture keeps what the prompt names;
   every later one drops the prompt's comma phrases that name an expression or angle (never the first phrase, the scene
