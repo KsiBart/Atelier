@@ -166,7 +166,14 @@ export function lightbox(job, { onReuse, index = 0, back = document.activeElemen
   };
   const close = (refocus = true) => { document.removeEventListener("keydown", keys, true); box.remove(); if (refocus) back?.focus?.(); };
   const go = (d) => { close(false); lightbox(job, { onReuse, back, index: (index + d + job.outputs.length) % job.outputs.length }); }; // focus still returns to the opener
-  const trash = async () => { if (await trashResult(job, index)) close(); };
+  // to the Trash, then the next picture of the run (the one that moved into this place), or close with none left
+  const trash = async () => {
+    if (!(await trashResult(job, index))) return;
+    const left = state.jobs.get(job.id);
+    if (!left?.outputs.length) return close();
+    close(false);
+    lightbox(left, { onReuse, back, index: Math.min(index, left.outputs.length - 1) });
+  };
   document.addEventListener("keydown", keys, true);
   const team = teamOf(p), ids = (p.identity || []).some((x) => x != null);
   const made = new Date((job.finished || job.created) * 1000);
