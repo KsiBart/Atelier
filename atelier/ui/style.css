@@ -630,9 +630,8 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .g-meta { display: grid; grid-template-columns: auto 1fr; gap: 5px 14px; margin: 0; font-size: 12.5px; }
 .g-meta dt { color: var(--muted); }
 .g-meta dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.g-acts { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.g-acts .bt { height: 34px; padding: 0 8px; }
-.g-acts .bt:only-child { grid-column: 1 / -1; }
+.g-acts { display: flex; flex-wrap: wrap; gap: 8px; } /* two labels wider than the pane stack, not overflow */
+.g-acts .bt { flex: 1 1 0; min-width: max-content; height: 34px; padding: 0 8px; }
 .g-rows { display: flex; flex-direction: column; gap: 2px; margin-top: -4px; }
 .g-row { display: flex; align-items: center; gap: 9px; min-height: 30px; padding: 0 6px; border: 0; border-radius: 7px; background: none; color: var(--text); font: 13px var(--font); text-align: left; cursor: pointer; }
 .g-row:hover { background: color-mix(in srgb, var(--text) 7%, transparent); }
