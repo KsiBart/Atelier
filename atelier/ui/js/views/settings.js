@@ -145,25 +145,68 @@ function storageBody() {
   ];
 }
 
-function hfCard() {
-  const body = h("div", {}, row("Account", "Checking…"));
-  const render = (user) => {
-    if (user) {
-      body.replaceChildren(row("Signed in", `As ${user}. Gated models such as LTX-2.5 download with this account.`,
-        h("button", { class: "btn", onclick: async () => render((await api.hfLogout()).user) }, "Sign out")));
-      return;
-    }
-    const token = h("input", { type: "password", placeholder: "hf_…", autocomplete: "off" });
-    const go = h("button", { class: "btn", onclick: async () => {
-      try { render((await api.hfLogin(token.value)).user); toast("Signed in to Hugging Face"); }
-      catch (e) { toast(e.message, true); }
-    } }, "Sign in");
-    body.replaceChildren(row("Access token",
-      h("span", {}, "Needed only for gated models. Create a read token at ", h("a", { href: "https://huggingface.co/settings/tokens", target: "_blank" }, "huggingface.co/settings/tokens"), "."),
-      token, go));
+// Hugging Face: say whether you are signed in first; the token field only when you are not
+let hfUser; // undefined while checking, null when signed out
+function hfGroup(rerender) {
+  if (hfUser === undefined) return group("Hugging Face", row("Account", "Checking…"));
+  if (hfUser) return group("Hugging Face", row(`Signed in as ${hfUser}`, "Gated models such as LTX-2.5 download with this account.",
+    button("secondary", "Sign out", { attrs: { "data-fk": "hf-out" }, onClick: async () => {
+      try { hfUser = (await api.hfLogout()).user; rerender(); } catch (e) { toast(e.message, true); }
+    } })));
+  const token = h("input", { type: "password", class: "set-field", placeholder: "hf_…", autocomplete: "off", "aria-label": "Hugging Face read token", "data-fk": "hf-token" });
+  const signIn = async () => {
+    try { hfUser = (await api.hfLogin(token.value)).user; toast("Signed in to Hugging Face"); rerender(); }
+    catch (e) { toast(e.message, true); }
   };
-  api.hf().then((r) => render(r.user)).catch(() => render(null)); // network call: never block the page on it
-  return h("div", { class: "set-group" }, h("h3", {}, "Hugging Face"), body);
+  token.onkeydown = (e) => e.key === "Enter" && signIn();
+  return group("Hugging Face",
+    row("Not signed in", "Needed only for gated models such as LTX-2.5. Paste a read token.", token, button("secondary", "Sign in", { onClick: signIn, attrs: { "data-fk": "hf-in" } })),
+    fullRow(h("a", { class: "set-link", href: "https://huggingface.co/settings/tokens", target: "_blank", rel: "noopener" }, "Get a read token on huggingface.co ↗")));
+}
+
+const copy = (text, what) => navigator.clipboard.writeText(text).then(() => toast(`${what} copied`), () => toast(`Could not copy the ${what.toLowerCase()}`, true));
+
+// Off by default: the server then answers this Mac only. On, the iPhone app (and anything on the Wi-Fi) can generate,
+// watch and manage results, never change settings; with an access key set, only devices that know it.
+// Sharing is the master switch: the connection rows show only while it is on.
+function networkBody(rerender) {
+  const s = state.settings, v = s.values, net = s.network || {};
+  const sharing = group(null,
+    row("Share with iPhone on this Wi-Fi", "The iPhone app can generate, watch and manage results. Settings can only be changed on this Mac.",
+      toggle("share_on_network", "Share with iPhone on this Wi-Fi")),
+    pending("share_on_network") && fullRow(restartNotice(v.share_on_network ? "Sharing starts after a restart." : "Sharing stops after a restart.")));
+  if (!v.share_on_network) return [...sharing, ...hfGroup(rerender)];
+
+  // The key is masked; focus shows it for editing (empty = no key)
+  const mask = (k) => (k ? `•••• •••• ${k.slice(-4)}` : "");
+  const key = h("input", { type: "text", class: "set-field set-key", value: mask(v.access_key), placeholder: "No key", spellcheck: false, autocomplete: "off",
+    "aria-label": "Access key", "data-fk": "access_key" });
+  key.onfocus = () => { key.value = v.access_key; key.select(); };
+  key.onblur = () => { const k = key.value.trim(); if (k !== v.access_key) save({ access_key: k }); else key.value = mask(k); };
+  key.onkeydown = (e) => { if (e.key === "Enter") key.blur(); if (e.key === "Escape") { key.value = v.access_key; key.blur(); } };
+  const newKey = () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    save({ access_key: btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "") });
+  };
+
+  const auto = v.port === 0;
+  const port = h("input", { type: "number", class: "set-field set-port", min: 1024, max: 65535, value: v.port || net.port || "", disabled: auto, "aria-label": "Port", "data-fk": "port" });
+  port.onchange = () => save({ port: Number(port.value) });
+  const autoBox = h("input", { type: "checkbox", checked: auto, "data-fk": "port-auto" });
+  autoBox.onchange = () => save({ port: autoBox.checked ? 0 : net.port || 7860 });
+  const address = net.sharing && net.url && net.url.replace(/^https?:\/\//, "");
+
+  return [...sharing,
+    ...group("Connection",
+      address && row("Address", "The iPhone app finds this Mac by itself; type this only if it does not.",
+        h("code", { class: "set-code" }, address), button("secondary", "Copy", { icon: "copy", onClick: () => copy(address, "Address"), attrs: { "data-fk": "copy-address" } })),
+      row("Access key", v.access_key ? "Other devices must enter it once. This Mac never needs it." : "Optional. Without a key, anything on this Wi-Fi can connect.",
+        key, v.access_key && button("secondary", "Copy", { onClick: () => copy(v.access_key, "Access key"), attrs: { "data-fk": "copy-key" } }),
+        button("secondary", "New key", { onClick: newKey, attrs: { "data-fk": "new-key" } })),
+      row("Port", "Automatic picks a free port, so two copies of the app never clash.",
+        h("label", { class: "set-check" }, autoBox, "Automatic"), port),
+      pending("port") && fullRow(restartNotice("The new port applies after a restart."))),
+    ...hfGroup(rerender)];
 }
 
 function updatesCard() {
@@ -199,30 +242,10 @@ function updatesCard() {
     row("Check for model news", "New weights for your models and new releases from their publishers, every 12 hours.", toggle("check_model_updates", "Check for model news")));
 }
 
-// Off by default: the server then answers this Mac only. On, the iPhone app (and anything on the Wi-Fi) can generate,
-// watch and manage results, never change settings; with an access key set, only devices that know it.
-function networkCard() {
-  const s = state.settings;
-  const key = h("input", { type: "text", value: s.values.access_key, placeholder: "No key: anyone on this Wi-Fi", spellcheck: false });
-  key.onchange = () => save({ access_key: key.value.trim() });
-  const generate = () => {
-    const bytes = crypto.getRandomValues(new Uint8Array(18));
-    save({ access_key: btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "") });
-  };
-  return h("div", { class: "set-group" },
-    row("Share on local network", `Lets the ${brandName()} iPhone app on your Wi-Fi generate, watch and manage results. Settings stay on this Mac. Applies after a restart.`, toggle("share_on_network", "Share on local network")),
-    s.network?.sharing && s.network.url && row("Address", "The iPhone app finds this Mac on its own; type this only if it does not.", h("code", {}, s.network.url)),
-    h("div", { class: "set-row full" },
-      h("div", {}, h("div", { class: "name" }, "Access key"), h("div", { class: "hint" }, "Optional. When set, other devices must enter it. This Mac and agents on it never need it.")),
-      h("div", { class: "ctl" }, key,
-        h("button", { class: "btn", onclick: generate }, "Generate"),
-        s.values.access_key && h("button", { class: "btn", onclick: () => save({ access_key: "" }) }, "Clear"))));
-}
-
 const SECTIONS = [
   ["storage", "Storage", () => "Where models and your results live."],
   ["performance", "Performance", (s) => `${s.tier.chip} · ${s.tier.ram_gb} GB unified memory. Settings marked Auto are picked for this Mac.`],
-  ["network", "Network", () => "The iPhone app on your Wi-Fi, and the account gated model downloads use."],
+  ["network", "Network", () => `Use ${brandName()} from your iPhone on the same Wi-Fi.`],
   ["appearance", "Appearance", () => "How the app looks and where it opens."],
   ["updates", "Updates", () => "New versions of the app and news about its models."],
   ["logs", "Logs", () => "What the app did and why it stopped, kept 14 days on this Mac. No prompts or pictures; nothing is sent anywhere."],
@@ -232,7 +255,7 @@ let whyOpen = false; // "Why up to 3 on this Mac" stays open across re-renders
 const SEARCH_ICON = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>';
 
 // Each section's rows (the same controls as before, grouped by the index on the left)
-function sectionBody(id) {
+function sectionBody(id, rerender) {
   const s = state.settings;
   const p = s.paths;
   switch (id) {
@@ -258,12 +281,7 @@ function sectionBody(id) {
           row("Model", "HyperSwap looks most natural; inswapper is the classic. Downloads on first use.", select("face_swap_model", "Face swap model"))),
       ];
     }
-    case "network": return [networkCard(), h("div", { class: "set-group" }, h("h3", {}, "App address"),
-      row("Port", "0 picks the first free port from 7860, so each copy of the app keeps its own.", (() => {
-        const el = h("input", { type: "number", min: 0, max: 65535, value: s.values.port, "aria-label": "Port" });
-        el.onchange = () => save({ port: Number(el.value) });
-        return el;
-      })())), hfCard()];
+    case "network": return networkBody(rerender);
     case "appearance": return group(null,
       row("Theme", "Dark, light, or follow macOS.", segmented("theme", "Theme")),
       row("Open on", "The screen the app shows when it starts.", select("start_view", "Open on")),
@@ -295,7 +313,7 @@ export function settingsView() {
     panes.clear();
     for (const [id, label, sub] of SECTIONS)
       panes.set(id, h("section", { class: "settings-pane", "aria-label": label, hidden: id !== section },
-        h("h2", {}, label), h("p", { class: "sub" }, sub(s)), sectionBody(id)));
+        h("h2", {}, label), h("p", { class: "sub" }, sub(s)), sectionBody(id, rerender)));
     body.replaceChildren(...panes.values());
     badges();
   };
@@ -339,6 +357,7 @@ export function settingsView() {
     if (w === "settings") loadStorage();
     if (w === "settings" || w === "updates") rerender();
   });
+  api.hf().then((r) => { hfUser = r.user; rerender(); }).catch(() => { hfUser = null; rerender(); }); // network call: never block the page on it
   const loadStorage = () => api.storage().then((r) => { storageInfo = r; rerender(); }).catch(() => {});
   render();
   show(section);

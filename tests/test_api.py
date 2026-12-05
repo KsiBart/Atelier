@@ -176,6 +176,15 @@ def test_settings_restart_pending_names_each_key(tmp_path):
     assert r["restart_pending"] == [] and not r["restart_needed"]
 
 
+def test_settings_report_the_port_in_use(monkeypatch):
+    from atelier import server
+
+    monkeypatch.setattr(server, "listen_port", 7881)
+    monkeypatch.setattr(server.network, "local_url", lambda port: f"http://studio-mac.local:{port}")
+    net = client.get("/api/settings").json()["network"]
+    assert net["port"] == 7881 and net["url"] == "http://studio-mac.local:7881"
+
+
 def test_storage_shows_drive_space_and_results_size(monkeypatch):
     from atelier import server
 

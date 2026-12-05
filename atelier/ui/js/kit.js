@@ -7,7 +7,7 @@
 //       primary: at most one per view, card or sheet. danger: red text, never filled.
 //   makeRow(btn, reason) -> <div>          the Make button with its one-line reason under it;
 //       row.setReason(text, disabled): "Install a video model first" (disabled) or "One job is running · this one joins the queue".
-//   icon(name) -> <span>                    ICONS: more, download, trash, stop, queue, alert, close, plus, image, video, face
+//   icon(name) -> <span>                    ICONS: more, download, trash, stop, queue, alert, close, plus, copy, image, video, face
 //   moreMenu(items, opts) -> <button>      the ⋯ icon button ("More"). items: [{label, run, kbd, title, disabled, danger, href}]
 //       or "-" for a separator, or a function returning that list (read when it opens). opts {trash, remove, compact, label}:
 //       trash: run | {run, disabled, title} adds "Move to Trash ⌘⌫" last, separated, red (files; follow with trashResult's
@@ -43,6 +43,7 @@ export const ICONS = {
   alert: svg('<path d="M12 3 2 20h20z"/><path d="M12 10v4M12 17h.01"/>'),
   close: svg('<path d="M6 6l12 12M18 6 6 18"/>'),
   plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>'),
   image: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-4.5 4 3 3-2.5 4 4"/><circle cx="16" cy="8.5" r="1.6"/>'),
   video: svg('<rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/>'),
   face: svg('<circle cx="12" cy="9" r="4"/><path d="M4.5 20c1.2-3.6 4-5.6 7.5-5.6s6.3 2 7.5 5.6"/>'),
