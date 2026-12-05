@@ -176,7 +176,7 @@ export function galleryView() {
   };
   const pickAll = (ids) => { if (!selecting) setSelecting(true); ids.forEach((x) => picked.add(x)); syncSel(); };
   // focus moves into Quick Look, so Space or arrows there never reach the tile behind it (Space reopened it)
-  const look = (j, index = 0) => { lightbox(j, { index, onReuse: (x) => openInStudio(x, 0) }); document.querySelector(".lightbox .close")?.focus(); };
+  const look = (j, index = 0) => lightbox(j, { index, onReuse: (x) => openInStudio(x, 0) }); // lightbox() focuses its Close
   groups.addEventListener("pointerdown", () => { pointer = true; setTimeout(() => (pointer = false)); });
   groups.addEventListener("focusin", (e) => { const id = e.target.dataset?.id; if (id && !pointer && !selecting && e.target.matches(".g-tile")) select(id); });
   // drag over empty space to pick tiles (a lasso)
@@ -426,7 +426,7 @@ export function galleryView() {
   const keys = (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     const box = document.querySelector(".lightbox");
-    if (box) { if ((e.key === " " || e.key === "Escape") && !e.target.closest?.("input, textarea")) { e.preventDefault(); box.querySelector(".close")?.click(); tileOf(current)?.focus(); } return; }
+    if (box) { if ((e.key === " " || e.key === "Escape") && !e.target.closest?.("input, textarea")) { e.preventDefault(); box.querySelector(".lb-close")?.click(); tileOf(current)?.focus(); } return; }
     if (document.querySelector(".compare, dialog[open], .menu")) return;
     if (mod && !e.shiftKey && k === "f") { e.preventDefault(); setSelecting(false); search.focus(); search.select(); return; }
     if (e.target.closest?.("input, textarea, select")) return;
