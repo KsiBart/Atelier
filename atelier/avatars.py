@@ -72,7 +72,7 @@ def scene_prompt(scene: str) -> str:
     in most scenes (docs/AVATARS.md). Expression, angle, clothes and background are freed explicitly, or they come along."""
     return (f"A photo of the person from image 1, {scene.strip().rstrip('.')}. Keep the identity from image 1: face shape, "
             "features, skin and hair. Their expression, head angle, pose, clothing and background follow this description, "
-            "not image 1. One person. Realistic photograph.")
+            "not image 1. No hat or other headwear unless the description names one. One person. Realistic photograph.")
 
 
 # --- the store --------------------------------------------------------------------------------------------------------
@@ -304,7 +304,8 @@ def group_prompt(names: list[str], scene: str, photo: bool = False) -> str:
         return (f"{which[0].upper()}{which[1:]}. In image 1: {scene.strip().rstrip('.')}. Put {who} into image 1 as described; "
                 f"keep image 1's place, people, light and camera. {keep} Realistic photograph.")
     return (f"{which[0].upper()}{which[1:]}. A photo of {who}, {scene.strip().rstrip('.')}. {keep} Their clothing, pose and "
-            "background follow this description, not the images. Realistic photograph.")
+            "background follow this description, not the images. No hats or other headwear unless the description names "
+            "them. Realistic photograph.")
 
 
 def _image_params(team_: list[dict], p: dict, width: int, height: int, seed: int, photo: Path | None = None) -> dict:
@@ -467,25 +468,24 @@ def team_scores(team_: list[dict], files: list[Path]) -> list[dict]:
 
 
 def _create(job, step, progress) -> list[Path]:
-    """The references: a front portrait (from the description, or redrawn from the chosen person's photo), then a
-    three-quarter view and a full body edited from it. An avatar made from photos ends as a draft to accept."""
+    """The references. From a description: a front portrait, then a three-quarter view and a full body edited from it.
+    From photos: the chosen person's head cut out of each photo (redrawing it lost the likeness: 0.88 -> 0.66 in scenes,
+    docs/AVATARS.md); it ends as a draft to accept."""
     a, p = get(job.params["avatar"]), job.params
     seed = p.get("seed")
     photo = a.get("source") == "photos"
     try:
         if photo:
-            cut = _cutout(a, job, step, lambda f, s: progress(f * 0.1, s))
-            prompt, refs_, start = PHOTO_FRONT, [str(cut)], 0.1
+            files = _heads(a, job, step, progress)
         else:
-            prompt, refs_, start = FRONT.format(desc=p["description"].strip().rstrip(".")), [], 0.0
-        span = (1 - start) / 3
-        front = step("mlx_image", job.model, {"prompt": prompt, "_refs": refs_, "width": 896, "height": 1152, "count": 1, "seed": seed},
-                     lambda f, s: progress(start + f * span, f"Portrait · {s}"), outputs=job.outputs)
-        files = list(front)
-        for i, view in enumerate(VIEWS):
-            files += step("mlx_image", job.model, {"prompt": view, "_refs": [str(front[0])], "width": 896, "height": 1152,
-                                                    "count": 1, "seed": None if seed is None else seed + i + 1, "_index": i + 1},
-                          lambda f, s, i=i: progress(start + (i + 1 + f) * span, f"{('Side view', 'Full body')[i]} · {s}"), outputs=job.outputs)
+            front = step("mlx_image", job.model, {"prompt": FRONT.format(desc=p["description"].strip().rstrip(".")), "_refs": [],
+                                                  "width": 896, "height": 1152, "count": 1, "seed": seed},
+                         lambda f, s: progress(f / 3, f"Portrait · {s}"), outputs=job.outputs)
+            files = list(front)
+            for i, view in enumerate(VIEWS):
+                files += step("mlx_image", job.model, {"prompt": view, "_refs": [str(front[0])], "width": 896, "height": 1152,
+                                                        "count": 1, "seed": None if seed is None else seed + i + 1, "_index": i + 1},
+                              lambda f, s, i=i: progress((i + 1 + f) / 3, f"{('Side view', 'Full body')[i]} · {s}"), outputs=job.outputs)
         progress(0.99, "Measuring the face")
         set_refs(a, files)
         a = get(a["id"])
@@ -510,9 +510,7 @@ def _create(job, step, progress) -> list[Path]:
 # (BiRefNet, when installed), and the avatar's portrait and views are drawn from that cut-out (an "avatar" job).
 # The owner sees the drawn pictures with their likeness and accepts them (state "draft" -> "ready") or tries again.
 
-PHOTO_FRONT = ("Studio headshot photo of the person from image 1, alone. Facing the camera, neutral expression, plain light "
-               "grey background, soft even lighting, sharp focus on the face, plain black t-shirt. Keep the face, identity, "
-               "hair and age exactly as in image 1. One person.")
+GREY = (214, 214, 214)  # the plain background a cut-out head sits on
 SAME = 0.5  # faces at least this alike are one person (same person 0.66-0.93, different people 0.16-0.22 measured)
 WEAK = 0.6  # a drawn picture below this is flagged on the draft
 MIN_FACE = 40  # px: smaller faces (people far in the background) are not offered
@@ -603,35 +601,42 @@ def _face_upload(photo: Path, box: list) -> str:
     return name
 
 
-def _cutout(a: dict, job, step, progress) -> Path:
-    """The person's best photo cropped around them (head and shoulders) on plain grey: what the portrait is drawn from.
-    The background goes with BiRefNet when it is installed; without it the crop is used as it is."""
+def _heads(a: dict, job, step, progress) -> list[Path]:
+    """The person's head and hair from each photo they are in (largest first, up to MAX_REFS): a square 2.2 face heights
+    wide, on plain grey with the background removed (BiRefNet, when installed), so the photo's room, clothes and
+    neighbours do not come along into scenes. Measured on real photos: 0.84 likeness in scenes, nothing leaked."""
     from PIL import Image, ImageOps
 
-    d = _path(a["id"])
-    best = max(a["person"]["faces"], key=lambda f: _area(f["box"]))
-    x1, y1, x2, y2 = best["box"]
-    w, h = x2 - x1, y2 - y1
-    with Image.open(d / "sources" / best["photo"]) as im:
-        im = ImageOps.exif_transpose(im).convert("RGB")
-        crop = im.crop((max(0, round(x1 - 1.3 * w)), max(0, round(y1 - 0.8 * h)), min(im.width, round(x2 + 1.3 * w)),
-                        min(im.height, round(y2 + 2.0 * h))))
-    name = f"{uuid.uuid4().hex[:12]}.png"
-    crop.save(config.UPLOADS / name)
-    out = d / "cutout.png"
-    try:
-        if models.is_installed(models.BY_ID["birefnet"]):
-            cut = step("birefnet", "birefnet", {"image": name}, lambda f, s: progress(f, "Cutting the person out"), outputs=[])[0]
-            with Image.open(cut) as c:
-                grey = Image.new("RGB", c.size, (214, 214, 214))
-                grey.paste(c, mask=c.getchannel("A"))
-                grey.save(out)
-            cut.unlink(missing_ok=True)
-        else:
-            crop.save(out)
-    finally:
-        (config.UPLOADS / name).unlink(missing_ok=True)
-    return out
+    d, files = _path(a["id"]), []
+    faces = sorted(a["person"]["faces"], key=lambda f: -_area(f["box"]))[:MAX_REFS]
+    cut = models.is_installed(models.BY_ID["birefnet"])
+    for k, f in enumerate(faces):
+        x1, y1, x2, y2 = f["box"]
+        h = y2 - y1
+        cx, cy, r = (x1 + x2) / 2, (y1 + y2) / 2 - 0.15 * h, 1.1 * h  # a little above the face's centre: the hair
+        box = (round(cx - r), round(cy - r), round(cx + r), round(cy + r))
+        with Image.open(d / "sources" / f["photo"]) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            head = Image.new("RGB", (box[2] - box[0], box[3] - box[1]), GREY)  # beyond the photo's edge: grey
+            head.paste(im.crop((max(0, box[0]), max(0, box[1]), min(im.width, box[2]), min(im.height, box[3]))),
+                       (max(0, -box[0]), max(0, -box[1])))
+        out = output_path(job, "png", k + 1)  # 0 is where each BiRefNet step of this job writes its own result
+        if cut:
+            name = f"{uuid.uuid4().hex[:12]}.png"
+            head.save(config.UPLOADS / name)
+            try:
+                alpha = step("birefnet", "birefnet", {"image": name}, lambda fr, s, k=k: progress((k + fr) / len(faces), "Cutting the person out"),
+                             outputs=[])[0]
+                with Image.open(alpha) as c:
+                    head = Image.new("RGB", c.size, GREY)
+                    head.paste(c, mask=c.getchannel("A"))
+                alpha.unlink(missing_ok=True)
+            finally:
+                (config.UPLOADS / name).unlink(missing_ok=True)
+        head.resize((768, 768), Image.Resampling.LANCZOS).save(out)
+        files.append(out)
+        job.outputs.append(str(out.relative_to(config.OUTPUTS)))
+    return files
 
 
 def start_model(p: dict) -> str:

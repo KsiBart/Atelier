@@ -4,6 +4,7 @@ import io
 import random
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
@@ -281,8 +282,10 @@ def test_group_photos_ask_which_person_then_draw_a_draft(monkeypatch, seen):
     assert body["job"]["kind"] == "avatar"
     wait(body["job"]["id"])
     a = client.get(f"/api/avatars/{body['avatar']['id']}").json()
-    assert a["state"] == "draft" and len(a["refs"]) == 3 and "person" not in a
-    assert "from image 1, alone" in seen[-3][1]["prompt"] and seen[-3][1]["_refs"][0].endswith("cutout.png")
+    assert a["state"] == "draft" and len(a["refs"]) == 2 and "person" not in a  # their head from each of the 2 photos
+    assert not [p for _, p in seen[-2:] if "_refs" in p]  # cut out, not redrawn
+    with Image.open(avatars.DIR / a["id"] / a["refs"][0]) as im:
+        assert im.size == (768, 768)
     assert a["id"] not in [x["id"] for x in client.get("/api/avatars").json() if x["state"] == "ready"]
     bad = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "avatar": a["id"]}})
     assert bad.status_code == 409  # a draft is not usable before it is accepted
@@ -298,23 +301,26 @@ def test_detect_needs_a_face_and_a_fresh_detection(monkeypatch):
     assert client.post("/api/avatars", json={"name": "X", "detection": "000000000000", "person": "p0"}).status_code == 409
 
 
-def test_cutout_removes_the_background(monkeypatch, tmp_path):
-    photo = png(size=(300, 200))
-    _group_embed(monkeypatch, {photo: "ab"})
-    found = client.post("/api/avatars/detect", json={"photos": [photo]}).json()
+def test_heads_are_cut_out_of_each_photo(monkeypatch, tmp_path):
+    photo, other = png(size=(300, 200)), png(size=(300, 200))
+    _group_embed(monkeypatch, {photo: "ab", other: "a"})
+    monkeypatch.setattr(avatars.models, "is_installed", lambda m: True)
+    found = client.post("/api/avatars/detect", json={"photos": [photo, other]}).json()
     a = avatars.from_person("Cut", found["detection"], found["people"][0]["id"])
     asked = []
 
     def step(engine, model, params, progress, outputs):  # stands in for the queue: BiRefNet leaves nothing opaque
         asked.append((engine, params))
-        out = tmp_path / "cut.png"
+        out = avatars.output_path(SimpleNamespace(id="headsjob"), "png")  # like the engine: the job's first output name
         Image.new("RGBA", (40, 40), (255, 0, 0, 0)).save(out)
         return [out]
 
-    out = avatars._cutout(a, None, step, lambda *x: None)
-    assert asked[0][0] == "birefnet" and not (config.UPLOADS / asked[0][1]["image"]).exists()  # the crop upload is removed
-    with Image.open(out) as im:
-        assert im.mode == "RGB" and im.getpixel((5, 5)) == (214, 214, 214)
+    job = SimpleNamespace(id="headsjob", outputs=[])
+    files = avatars._heads(a, job, step, lambda *x: None)
+    assert all(f.exists() for f in files) and len(files) == 2 and len(job.outputs) == 2 and [e for e, _ in asked] == ["birefnet", "birefnet"]
+    assert not any((config.UPLOADS / p["image"]).exists() for _, p in asked)  # the crop uploads are removed
+    with Image.open(files[0]) as im:
+        assert im.mode == "RGB" and im.size == (768, 768) and im.getpixel((5, 5)) == (214, 214, 214)
 
 
 def test_several_avatars_in_one_picture(monkeypatch, seen):
