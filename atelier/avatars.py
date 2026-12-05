@@ -84,7 +84,7 @@ def listing() -> list[dict]:
 
 def public(a: dict) -> dict:
     """What clients see: no embedding (512 numbers), reference URLs instead of file names."""
-    return {k: v for k, v in a.items() if k != "embedding"} | {
+    return {k: v for k, v in a.items() if k not in ("embedding", "person")} | {
         "has_embedding": a.get("embedding") is not None,
         "checked": "thumb" in a,  # faces counted (avatars saved before 2026-12-05 are counted once, by check_old)
         "urls": [f"/avatars/{a['id']}/{r}" for r in a["refs"]],
@@ -157,12 +157,15 @@ def _thumb(a: dict, picture: Path, box: list | None) -> None:
     a["thumb"] = None
     if not box:
         return
-    with Image.open(picture) as im:
-        im = ImageOps.exif_transpose(im).convert("RGB")
-        cx, cy, side = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, max(box[2] - box[0], box[3] - box[1]) * 2
-        crop = im.crop((round(cx - side / 2), round(cy - side * 0.45), round(cx + side / 2), round(cy + side * 0.55)))
-        a["thumb"] = f"face-{uuid.uuid4().hex[:6]}.jpg"
-        crop.resize((320, 320)).save(d / a["thumb"], quality=90)
+    try:
+        with Image.open(picture) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            cx, cy, side = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, max(box[2] - box[0], box[3] - box[1]) * 2
+            crop = im.crop((round(cx - side / 2), round(cy - side * 0.45), round(cx + side / 2), round(cy + side * 0.55)))
+    except OSError:  # unreadable: the card shows the picture itself
+        return
+    a["thumb"] = f"face-{uuid.uuid4().hex[:6]}.jpg"
+    crop.resize((320, 320)).save(d / a["thumb"], quality=90)
 
 
 def check_old(a: dict) -> dict:
@@ -196,11 +199,12 @@ def refs(a: dict) -> list[Path]:
 # --- face embeddings ----------------------------------------------------------------------------------------------------
 
 
-def embed(files: list[Path]) -> list[dict]:
-    """ArcFace embeddings of the largest face in each picture or video (engines/face_embed.py), or [] without FaceFusion."""
+def embed(files: list[Path], every_face: bool = False) -> list[dict]:
+    """ArcFace embeddings of the largest face in each picture or video (engines/face_embed.py), or [] without FaceFusion.
+    every_face: also "all" (every face, largest first, with its box) / "frames_all" for videos."""
     if not files or not facefusion.is_installed():
         return []
-    run = subprocess.run([str(facefusion.PYTHON), str(EMBED), *map(str, files)], cwd=facefusion.DIR, capture_output=True,
+    run = subprocess.run([str(facefusion.PYTHON), str(EMBED), *(["--all"] if every_face else []), *map(str, files)], cwd=facefusion.DIR, capture_output=True,
                          text=True, timeout=600, env=os.environ | {"OMP_NUM_THREADS": "4"})
     if run.returncode:
         (config.LOGS / "face-embed.log").write_text(run.stdout + run.stderr)
@@ -298,27 +302,170 @@ def run(job, step, progress) -> list[Path]:
 
 
 def _create(job, step, progress) -> list[Path]:
-    """The references from a description: a front portrait, then a three-quarter view and a full body edited from it."""
+    """The references: a front portrait (from the description, or redrawn from the chosen person's photo), then a
+    three-quarter view and a full body edited from it. An avatar made from photos ends as a draft to accept."""
     a, p = get(job.params["avatar"]), job.params
     seed = p.get("seed")
+    photo = a.get("source") == "photos"
     try:
-        front = step("mlx_image", job.model, {"prompt": FRONT.format(desc=p["description"].strip().rstrip(".")), "_refs": [],
-                                               "width": 896, "height": 1152, "count": 1, "seed": seed},
-                     lambda f, s: progress(f / 3, f"Portrait · {s}"), outputs=job.outputs)
+        if photo:
+            cut = _cutout(a, job, step, lambda f, s: progress(f * 0.1, s))
+            prompt, refs_, start = PHOTO_FRONT, [str(cut)], 0.1
+        else:
+            prompt, refs_, start = FRONT.format(desc=p["description"].strip().rstrip(".")), [], 0.0
+        span = (1 - start) / 3
+        front = step("mlx_image", job.model, {"prompt": prompt, "_refs": refs_, "width": 896, "height": 1152, "count": 1, "seed": seed},
+                     lambda f, s: progress(start + f * span, f"Portrait · {s}"), outputs=job.outputs)
         files = list(front)
         for i, view in enumerate(VIEWS):
             files += step("mlx_image", job.model, {"prompt": view, "_refs": [str(front[0])], "width": 896, "height": 1152,
                                                     "count": 1, "seed": None if seed is None else seed + i + 1, "_index": i + 1},
-                          lambda f, s, i=i: progress((i + 1 + f) / 3, f"{('Side view', 'Full body')[i]} · {s}"), outputs=job.outputs)
+                          lambda f, s, i=i: progress(start + (i + 1 + f) * span, f"{('Side view', 'Full body')[i]} · {s}"), outputs=job.outputs)
         progress(0.99, "Measuring the face")
         set_refs(a, files)
         a = get(a["id"])
-        if a["embedding"] is None and facefusion.is_installed():
+        if photo:  # its identity stays the person in the photos; each drawn picture is measured against it
+            a["embedding"] = a["person"]["embedding"]
+            a["likeness"] = scores(a, refs(a))
+            low = [x for x in a["likeness"] if x is not None and x < WEAK]
+            a["state"], a["error"] = "draft", (f"The drawn pictures look only partly like the person ({min(low):.2f}). "
+                                               "Try again, or use a clearer photo." if low else None)
+            _save(a)
+        elif a["embedding"] is None and facefusion.is_installed():
             update(a["id"], error="No clear face was found in the portrait. Try again or describe the face in more detail.")
     except BaseException as e:
         update(a["id"], state="error", error=str(e) if not isinstance(e, Exception) or str(e) else type(e).__name__)
         raise
     return files
+
+
+# --- avatars from photos with several people -------------------------------------------------------------------------
+# detect() finds every face in 1-4 photos and groups the same person across them; the owner picks one; from_person()
+# makes a draft avatar from that person alone: their best photo is cropped around them, the background is removed
+# (BiRefNet, when installed), and the avatar's portrait and views are drawn from that cut-out (an "avatar" job).
+# The owner sees the drawn pictures with their likeness and accepts them (state "draft" -> "ready") or tries again.
+
+PHOTO_FRONT = ("Studio headshot photo of the person from image 1, alone. Facing the camera, neutral expression, plain light "
+               "grey background, soft even lighting, sharp focus on the face, plain black t-shirt. Keep the face, identity, "
+               "hair and age exactly as in image 1. One person.")
+SAME = 0.5  # faces at least this alike are one person (same person 0.66-0.93, different people 0.16-0.22 measured)
+WEAK = 0.6  # a drawn picture below this is flagged on the draft
+MIN_FACE = 40  # px: smaller faces (people far in the background) are not offered
+_DETECTED: dict[str, dict] = {}  # detection id -> {"at", "photos", "people"}; kept an hour
+
+
+def detect(photos: list[Path]) -> dict:
+    """Every person in the photos -> {"detection", "people": [{"id", "face" (an upload: their face), "photos" (in how
+    many)}]}, most often seen first. ValueError without FaceFusion or without any face."""
+    found = embed(photos, every_face=True)
+    if not found:
+        raise ValueError("Finding the people needs FaceFusion. Install it from the Models screen.")
+    people: list[dict] = []
+    for n, e in enumerate(found):
+        for f in e.get("all") or []:
+            if min(f["box"][2] - f["box"][0], f["box"][3] - f["box"][1]) < MIN_FACE:
+                continue
+            v = np.array(f["embedding"])
+            best = max((p for p in people if n not in {x["photo"] for x in p["faces"]}),
+                       key=lambda p: float(v @ p["mean"]), default=None)  # one person appears once per photo
+            if best is not None and float(v @ best["mean"]) >= SAME:
+                best["faces"].append({"photo": n, "box": f["box"], "embedding": f["embedding"]})
+                m = np.mean([x["embedding"] for x in best["faces"]], axis=0)
+                best["mean"] = m / np.linalg.norm(m)
+            else:
+                people.append({"faces": [{"photo": n, "box": f["box"], "embedding": f["embedding"]}], "mean": v})
+    if not people:
+        raise ValueError("No face found in these photos. Use photos where the face is clear.")
+    people.sort(key=lambda p: (-len(p["faces"]), -max(_area(x["box"]) for x in p["faces"])))
+    for i, p in enumerate(people):
+        p["id"] = f"p{i}"
+        face = max(p["faces"], key=lambda x: _area(x["box"]))
+        p["face"] = _face_upload(photos[face["photo"]], face["box"])
+    token = uuid.uuid4().hex[:12]
+    now = time.time()
+    for old in [k for k, v in _DETECTED.items() if now - v["at"] > 3600]:
+        del _DETECTED[old]
+    _DETECTED[token] = {"at": now, "photos": list(photos), "people": people}
+    return {"detection": token, "people": [{"id": p["id"], "face": p["face"], "photos": len(p["faces"])} for p in people]}
+
+
+def from_person(name: str, detection: str, person: str) -> dict:
+    """A draft avatar of one detected person (state "creating" until its job has drawn it). KeyError if the detection
+    expired (an hour, or a restart) or the person is unknown."""
+    d = _DETECTED[detection]
+    p = next((x for x in d["people"] if x["id"] == person), None)
+    if p is None:
+        raise KeyError(person)
+    a = {"id": uuid.uuid4().hex[:12], "name": name, "description": "", "created": time.time(), "refs": [], "state": "creating",
+         "job": None, "embedding": None, "error": None, "thumb": None, "source": "photos"}
+    src = _path(a["id"]) / "sources"
+    src.mkdir(parents=True)
+    names = {}
+    for f in p["faces"]:
+        photo = d["photos"][f["photo"]]
+        names.setdefault(f["photo"], f"photo-{len(names)}{photo.suffix.lower()}")
+        shutil.copy(photo, src / names[f["photo"]])
+    m = np.mean([f["embedding"] for f in p["faces"]], axis=0)
+    a["person"] = {"faces": [{"photo": names[f["photo"]], "box": f["box"]} for f in p["faces"]],
+                   "embedding": (m / np.linalg.norm(m)).round(5).tolist()}
+    return _save(a)
+
+
+def accept(avatar_id: str) -> dict:
+    with _lock:
+        a = get(avatar_id)
+        if a["state"] != "draft":
+            raise ValueError("only a drawn avatar waiting for you can be accepted")
+        a["state"], a["error"] = "ready", None
+        return _save(a)
+
+
+def _area(box) -> float:
+    return (box[2] - box[0]) * (box[3] - box[1])
+
+
+def _face_upload(photo: Path, box: list) -> str:
+    """The face as a square picture in uploads (shown when asking which person), like an avatar's card."""
+    from PIL import Image, ImageOps
+
+    with Image.open(photo) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        cx, cy, side = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2, max(box[2] - box[0], box[3] - box[1]) * 1.8
+        name = f"{uuid.uuid4().hex[:12]}.jpg"
+        im.crop((round(cx - side / 2), round(cy - side * 0.45), round(cx + side / 2), round(cy + side * 0.55))).resize((256, 256)).save(
+            config.UPLOADS / name, quality=90)
+    return name
+
+
+def _cutout(a: dict, job, step, progress) -> Path:
+    """The person's best photo cropped around them (head and shoulders) on plain grey: what the portrait is drawn from.
+    The background goes with BiRefNet when it is installed; without it the crop is used as it is."""
+    from PIL import Image, ImageOps
+
+    d = _path(a["id"])
+    best = max(a["person"]["faces"], key=lambda f: _area(f["box"]))
+    x1, y1, x2, y2 = best["box"]
+    w, h = x2 - x1, y2 - y1
+    with Image.open(d / "sources" / best["photo"]) as im:
+        im = ImageOps.exif_transpose(im).convert("RGB")
+        crop = im.crop((max(0, round(x1 - 1.3 * w)), max(0, round(y1 - 0.8 * h)), min(im.width, round(x2 + 1.3 * w)),
+                        min(im.height, round(y2 + 2.0 * h))))
+    name = f"{uuid.uuid4().hex[:12]}.png"
+    crop.save(config.UPLOADS / name)
+    out = d / "cutout.png"
+    try:
+        if models.is_installed(models.BY_ID["birefnet"]):
+            cut = step("birefnet", "birefnet", {"image": name}, lambda f, s: progress(f, "Cutting the person out"), outputs=[])[0]
+            with Image.open(cut) as c:
+                grey = Image.new("RGB", c.size, (214, 214, 214))
+                grey.paste(c, mask=c.getchannel("A"))
+                grey.save(out)
+            cut.unlink(missing_ok=True)
+        else:
+            crop.save(out)
+    finally:
+        (config.UPLOADS / name).unlink(missing_ok=True)
+    return out
 
 
 def start_model(p: dict) -> str:

@@ -208,3 +208,69 @@ def test_old_group_photo_avatar_is_flagged_once(monkeypatch):
     assert "shows 3 people" in old["error"] and old["face_url"] and old["state"] == "ready"
     client.get("/api/avatars")
     assert len(calls) == 1  # counted once, then remembered
+
+
+def _group_embed(monkeypatch, people_per_photo):
+    """Fake FaceFusion: photo n shows the given people (letters); each letter is one person's face."""
+    vec = {"a": [1.0, 0.0, 0.0], "b": [0.0, 1.0, 0.0], "c": [0.0, 0.0, 1.0]}
+
+    def embed(files, every_face=False):
+        out = []
+        for i, f in enumerate(files):
+            who = people_per_photo.get(f.name, "a")
+            faces = [{"box": [10 + 30 * k, 10, 60 + 30 * k, 70], "embedding": vec[w]} for k, w in enumerate(who)]
+            out.append({"path": str(f), "faces": len(who), "embedding": faces[0]["embedding"] if faces else None,
+                        "box": faces[0]["box"] if faces else None, "all": faces})
+        return out
+
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(avatars, "embed", embed)
+
+
+def test_group_photos_ask_which_person_then_draw_a_draft(monkeypatch, seen):
+    one, two = png(size=(200, 120)), png(size=(200, 120))
+    _group_embed(monkeypatch, {one: "abc", two: "ba"})
+    real = avatars.models.is_installed
+    monkeypatch.setattr(avatars.models, "is_installed", lambda m: m.id != "birefnet" and real(m))  # the fake engine writes no PNG
+    found = client.post("/api/avatars/detect", json={"photos": [one, two]}).json()
+    assert [p["photos"] for p in found["people"]] == [2, 2, 1]  # a and b are in both photos, c in one
+    assert all((config.UPLOADS / p["face"]).exists() for p in found["people"])
+    pick = found["people"][1]["id"]
+    body = client.post("/api/avatars", json={"name": "Picked", "detection": found["detection"], "person": pick}).json()
+    assert body["job"]["kind"] == "avatar"
+    wait(body["job"]["id"])
+    a = client.get(f"/api/avatars/{body['avatar']['id']}").json()
+    assert a["state"] == "draft" and len(a["refs"]) == 3 and "person" not in a
+    assert "from image 1, alone" in seen[-3][1]["prompt"] and seen[-3][1]["_refs"][0].endswith("cutout.png")
+    assert a["id"] not in [x["id"] for x in client.get("/api/avatars").json() if x["state"] == "ready"]
+    bad = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "avatar": a["id"]}})
+    assert bad.status_code == 409  # a draft is not usable before it is accepted
+    assert client.post(f"/api/avatars/{a['id']}/accept").json()["state"] == "ready"
+    assert client.post(f"/api/avatars/{a['id']}/accept").status_code == 409
+
+
+def test_detect_needs_a_face_and_a_fresh_detection(monkeypatch):
+    empty = png()
+    _group_embed(monkeypatch, {empty: ""})
+    r = client.post("/api/avatars/detect", json={"photos": [empty]})
+    assert r.status_code == 400 and "No face" in r.json()["detail"]
+    assert client.post("/api/avatars", json={"name": "X", "detection": "000000000000", "person": "p0"}).status_code == 409
+
+
+def test_cutout_removes_the_background(monkeypatch, tmp_path):
+    photo = png(size=(300, 200))
+    _group_embed(monkeypatch, {photo: "ab"})
+    found = client.post("/api/avatars/detect", json={"photos": [photo]}).json()
+    a = avatars.from_person("Cut", found["detection"], found["people"][0]["id"])
+    asked = []
+
+    def step(engine, model, params, progress, outputs):  # stands in for the queue: BiRefNet leaves nothing opaque
+        asked.append((engine, params))
+        out = tmp_path / "cut.png"
+        Image.new("RGBA", (40, 40), (255, 0, 0, 0)).save(out)
+        return [out]
+
+    out = avatars._cutout(a, None, step, lambda *x: None)
+    assert asked[0][0] == "birefnet" and not (config.UPLOADS / asked[0][1]["image"]).exists()  # the crop upload is removed
+    with Image.open(out) as im:
+        assert im.mode == "RGB" and im.getpixel((5, 5)) == (214, 214, 214)

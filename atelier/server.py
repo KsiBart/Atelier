@@ -99,7 +99,7 @@ def _lan_allowed(method: str, path: str) -> bool:
         return True
     return (
         (method == "POST" and (path in ("/api/jobs", "/api/avatars") or (path.startswith("/api/jobs/") and path.endswith(("/cancel", "/use")))
-                               or (path.startswith("/api/avatars/") and path.endswith("/draw"))))
+                               or (path.startswith("/api/avatars/") and path.endswith(("/draw", "/accept", "/detect")))))
         or (method in ("PATCH", "DELETE") and path.startswith("/api/avatars/"))
         or (method == "DELETE" and path.startswith("/api/jobs/"))
         or (method == "PUT" and path.startswith("/api/uploads/"))
@@ -400,7 +400,8 @@ def _avatar(avatar_id) -> dict:
         raise HTTPException(404, "no such avatar") from None
     job = queue.jobs.get(a.get("job") or "")
     if a["state"] == "creating" and (not job or job.state in ("cancelled", "error")):  # its job never ran or was stopped
-        a = avatars.update(a["id"], state="error" if not a["refs"] else "ready", error=job.error if job and job.error else "Stopped before it finished.")
+        settled = "error" if not a["refs"] else "draft" if a.get("source") == "photos" else "ready"
+        a = avatars.update(a["id"], state=settled, error=job.error if job and job.error else "Stopped before it finished.")
     return a
 
 
@@ -454,6 +455,16 @@ async def create_avatar(request: Request):
 
 def _create_avatar(body: dict) -> dict:
     name, description = _name(body), str(body.get("description") or "").strip()[:2000]
+    if body.get("detection"):  # one person picked from photos (POST /api/avatars/detect): a draft drawn from them
+        try:
+            a = avatars.from_person(name, str(body["detection"]), str(body.get("person") or ""))
+        except KeyError:
+            raise HTTPException(409, "That photo check expired. Add the photos again.") from None
+        try:
+            return _draw(a, body)
+        except HTTPException:
+            avatars.delete(a["id"])
+            raise
     if body.get("photos"):
         try:
             return {"avatar": avatars.public(avatars.create(name, description, _photos(body["photos"])))}
@@ -470,6 +481,28 @@ def _create_avatar(body: dict) -> dict:
     except HTTPException:
         avatars.delete(a["id"])
         raise
+
+
+@app.post("/api/avatars/detect")
+async def detect_people(request: Request):
+    body = await request.json()
+    return await asyncio.to_thread(_detect_people, body if isinstance(body, dict) else {})
+
+
+def _detect_people(body: dict) -> dict:
+    try:
+        return avatars.detect(_photos(body.get("photos")))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+
+
+@app.post("/api/avatars/{avatar_id}/accept")
+def accept_avatar(avatar_id: str):
+    _avatar(avatar_id)
+    try:
+        return avatars.public(avatars.accept(avatar_id))
+    except ValueError as e:
+        raise HTTPException(409, str(e)) from None
 
 
 @app.patch("/api/avatars/{avatar_id}")
@@ -502,7 +535,7 @@ async def draw_avatar(avatar_id: str, request: Request):
         raise HTTPException(409, "already being drawn")
     if body.get("description"):
         a = avatars.update(avatar_id, description=str(body["description"]).strip()[:2000])
-    if not a["description"]:
+    if not a["description"] and a.get("source") != "photos":  # one from photos is drawn from them again
         raise HTTPException(400, "describe the person first")
     return _draw(a, body)
 
