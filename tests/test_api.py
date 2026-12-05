@@ -335,6 +335,23 @@ def test_save_copies_one_or_all_outputs_without_overwriting(monkeypatch, tmp_pat
     assert client.post(f"/api/jobs/{job['id']}/save?index=0").json() == {"saved": []}
 
 
+def test_bulk_save_copies_every_file_of_the_picked_runs_into_one_folder(monkeypatch, tmp_path):
+    from atelier import server
+
+    a = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "count": 2}}).json()["id"])
+    b = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "b"}}).json()["id"])
+    for bad, code in (({"ids": []}, 400), ({"ids": "x"}, 400), ({"ids": [1]}, 400), ({"ids": [a["id"], "nope"]}, 404)):
+        assert client.post("/api/save", json=bad).status_code == code
+    assert client.post("/api/save", json={"ids": [a["id"]]}).status_code == 501  # no window: no dialog
+    asked = []
+    monkeypatch.setattr(server, "save_dialog", lambda name: asked.append(name) or str(tmp_path))
+    saved = client.post("/api/save", json={"ids": [a["id"], b["id"], a["id"]]}).json()["saved"]
+    assert asked == [None]  # one folder dialog for all of them
+    assert len(saved) == 3 and all(Path(s).parent == tmp_path and Path(s).exists() for s in saved)
+    monkeypatch.setattr(server, "save_dialog", lambda name: None)  # cancelled
+    assert client.post("/api/save", json={"ids": [b["id"]]}).json() == {"saved": []}
+
+
 def test_automatic_folders_are_named_after_the_brand(monkeypatch, tmp_path):
     monkeypatch.setattr(config.Path, "home", lambda: tmp_path)
     if not config.Path("/Volumes/AI").is_dir():

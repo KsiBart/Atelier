@@ -141,11 +141,57 @@ export function galleryView() {
   let pointer = false;        // a focus that came from a click: the click selects
   const tiles = () => [...groups.querySelectorAll(".g-tile[data-id]")];
   const tileOf = (id) => groups.querySelector(`.g-tile[data-id="${id}"]`);
-  const syncSel = () => tiles().forEach((t) => { const on = t.dataset.id === current; t.classList.toggle("sel", on); t.setAttribute("aria-selected", String(on)); });
-  const select = (id) => { if (current !== id) at = 0; current = id; syncSel(); renderInfo(); };
+  // Several (⌘-click, ⇧-click, drag, "Select all in <day>", ⌘A): a floating bar acts on all of them
+  let selecting = false, picked = new Set(), anchor = null;
+  const isSel = (id) => (selecting ? picked.has(id) : id === current);
+  const syncSel = () => {
+    tiles().forEach((t) => { const on = isSel(t.dataset.id); t.classList.toggle("sel", on); t.setAttribute("aria-selected", String(on)); });
+    syncBar();
+  };
+  const select = (id) => { if (current !== id) at = 0; current = id; anchor = id; syncSel(); renderInfo(); };
+  const setSelecting = (on) => {
+    if (selecting === on) return;
+    selecting = on;
+    if (on) picked = new Set(current && tileOf(current) ? [current] : []);
+    else { if (picked.size) current = [...picked].at(-1); picked.clear(); }
+    root.classList.toggle("g-selecting", on);
+    groups.querySelectorAll(".g-grid").forEach((g) => g.setAttribute("aria-multiselectable", String(on)));
+    syncToolbar();
+    syncSel();
+    renderInfo();
+  };
+  const pick = (id, e) => { // a click with the select keys, or any click while selecting
+    if (!selecting) setSelecting(true);
+    if (e?.shiftKey && anchor && tileOf(anchor)) {
+      const all = tiles().map((t) => t.dataset.id), a = all.indexOf(anchor), b = all.indexOf(id);
+      all.slice(Math.min(a, b), Math.max(a, b) + 1).forEach((x) => picked.add(x));
+    } else { picked.has(id) ? picked.delete(id) : picked.add(id); anchor = id; }
+    current = id;
+    syncSel();
+    renderInfo();
+  };
+  const pickAll = (ids) => { if (!selecting) setSelecting(true); ids.forEach((x) => picked.add(x)); syncSel(); };
   const look = (j, index = 0) => lightbox(j, { index, onReuse: (x) => openInStudio(x, 0) });
   groups.addEventListener("pointerdown", () => { pointer = true; setTimeout(() => (pointer = false)); });
-  groups.addEventListener("focusin", (e) => { const id = e.target.dataset?.id; if (id && !pointer && e.target.matches(".g-tile")) select(id); });
+  groups.addEventListener("focusin", (e) => { const id = e.target.dataset?.id; if (id && !pointer && !selecting && e.target.matches(".g-tile")) select(id); });
+  // drag over empty space to pick tiles (a lasso)
+  groups.addEventListener("pointerdown", (e) => {
+    if (e.button !== 0 || e.target.closest(".g-cell, button, a")) return;
+    const x0 = e.clientX, y0 = e.clientY, base = new Set(e.metaKey || e.shiftKey ? picked : []);
+    let lasso = null;
+    const move = (m) => {
+      if (!lasso && Math.hypot(m.clientX - x0, m.clientY - y0) < 6) return;
+      if (!lasso) { lasso = document.body.appendChild(h("div", { class: "g-lasso" })); if (!selecting) setSelecting(true); }
+      const [l, r, t, b] = [Math.min(x0, m.clientX), Math.max(x0, m.clientX), Math.min(y0, m.clientY), Math.max(y0, m.clientY)];
+      Object.assign(lasso.style, { left: `${l}px`, top: `${t}px`, width: `${r - l}px`, height: `${b - t}px` });
+      picked = new Set(base);
+      for (const el of tiles()) { const q = el.getBoundingClientRect(); if (q.left < r && q.right > l && q.top < b && q.bottom > t) picked.add(el.dataset.id); }
+      syncSel();
+    };
+    const up = () => { lasso?.remove(); document.removeEventListener("pointermove", move); document.removeEventListener("pointerup", up); if (lasso) renderInfo(); };
+    document.addEventListener("pointermove", move);
+    document.addEventListener("pointerup", up);
+  });
 
   // ---- tiles ----
   const tile = (j) => {
@@ -153,19 +199,22 @@ export function galleryView() {
     const more = moreMenu(tileMenu(j, { look: () => look(j) }), { compact: true });
     more.classList.add("g-more");
     more.tabIndex = -1; // the grid is one tab stop: ⇧F10 or the context-menu key opens this menu from the keyboard
-    const el = h("div", { class: `g-tile${j.kind === "remove_background" ? " cutout" : ""}${current === j.id ? " sel" : ""}`, role: "option", "aria-selected": String(current === j.id), "data-id": j.id,
+    const el = h("div", { class: `g-tile${j.kind === "remove_background" ? " cutout" : ""}${isSel(j.id) ? " sel" : ""}`, role: "option", "aria-selected": String(isSel(j.id)), "data-id": j.id,
       "aria-label": [p.prompt || kindLabel(j.kind), n > 1 && noun(j), video && "video", p.favourite && "favourite"].filter(Boolean).join(", "),
-      onclick: () => select(j.id), ondblclick: () => openInStudio(j, 0),
-      oncontextmenu: () => select(j.id),
+      onclick: (e) => (selecting || e.metaKey || e.ctrlKey || e.shiftKey ? pick(j.id, e) : select(j.id)),
+      ondblclick: () => !selecting && openInStudio(j, 0),
+      oncontextmenu: () => !selecting && select(j.id),
       onkeydown: (e) => {
         if (e.target !== el) return;
-        if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); openInStudio(j, 0); }
+        if (selecting && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); e.stopPropagation(); pick(j.id, e); }
+        else if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); openInStudio(j, 0); }
         else if (e.key === " ") { e.preventDefault(); e.stopPropagation(); look(j); }
         else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = el.getBoundingClientRect(); more.openAt(r.left + 12, r.top + 36); }
       } },
       video  // the first frame (saved when the video finished; older ones get it on first view), never a black tile
         ? h("img", { src: `/api/jobs/${j.id}/poster`, loading: "lazy", alt: "", onerror: (e) => e.target.replaceWith(media(j.outputs[0])) })
         : media(j.outputs[0]),
+      h("span", { class: "g-ck", "aria-hidden": "true", html: I.check }),
       (n > 1 || p.favourite) && h("span", { class: "g-tl" }, n > 1 && pillEl("", I.stack, n), p.favourite && h("span", { class: "g-heart", title: "Favourite", html: I.heart })),
       h("span", { class: "g-bl" }, badgeOf(j)),
       video && h("span", { class: "g-br" }, pillEl("", I.play, length ? clock(length) : "Video")),
@@ -230,6 +279,51 @@ export function galleryView() {
         link(n > 1 ? `Move ${noun(j)} to Trash` : "Move to Trash", I.trash, () => trashRun(j), "⌘⌫", true)));
   };
 
+  // ---- the floating bar: words, not icons; Move to Trash set apart, red, and Undo in the toast ----
+  const pickedJobs = () => [...picked].map((id) => state.jobs.get(id)).filter((j) => j && finished(j));
+  const bulk = {
+    fav: () => { const js = pickedJobs(), on = !js.every((j) => j.params.favourite); Promise.all(js.map((j) => api.favourite(j.id, on))).catch((e) => toast(e.message, true)); },
+    download: async () => {
+      const js = pickedJobs();
+      if (!js.length) return;
+      if (!state.settings?.can_save) return js.forEach(download); // a browser: plain downloads
+      try {
+        const { saved } = await post("/api/save", { ids: js.map((j) => j.id) });
+        if (saved.length) toast(`Saved ${plural(saved.length, "file")} to ${saved[0].replace(/^\/Users\/[^/]+/, "~").replace(/\/[^/]+$/, "")}`);
+      } catch (e) { toast(e.message, true); }
+    },
+    compare: () => { const [j, more] = pickedJobs(); if (j && !more && j.outputs.length > 1 && !videoRun(j)) openCompare(j); },
+    trash: async () => {
+      const js = pickedJobs(), undo = [];
+      let failed = "";
+      for (const j of js) {
+        try { undo.push([j.id, await api.trash(j.id, j.outputs.map((_, i) => i))]); } catch (e) { failed = e.message; break; }
+      }
+      picked.clear();
+      syncSel();
+      const back = { label: "Undo", run: () => Promise.all(undo.map(([id, u]) => api.untrash(id, u))).catch((e) => toast(e.message, true)) };
+      if (undo.length) toast(`Moved ${plural(undo.length, "run")} to the Trash${failed ? `; the rest stayed: ${failed}` : ""}`, !!failed, back);
+      else if (failed) toast(failed, true);
+    },
+  };
+  const count = h("b", { "aria-live": "polite" });
+  const favB = button("quiet", "Favourite", { icon: I.heart, cls: "g-bb", onClick: bulk.fav, attrs: { "aria-keyshortcuts": "Meta+L" } });
+  const dlB = button("quiet", "Download", { icon: I.download, cls: "g-bb", onClick: bulk.download, attrs: { "aria-keyshortcuts": "Meta+S" } });
+  const cmpB = button("quiet", "Compare", { icon: I.compare, cls: "g-bb", onClick: bulk.compare, attrs: { "aria-keyshortcuts": "Meta+K" } });
+  const trashB = button("danger", "Move to Trash", { icon: I.trash, cls: "g-bb", onClick: bulk.trash, attrs: { "aria-keyshortcuts": "Meta+Backspace" } });
+  const doneB = button("quiet", "Done", { cls: "g-bb g-done", onClick: () => setSelecting(false), attrs: { "aria-keyshortcuts": "Escape" } });
+  doneB.append(h("kbd", { class: "g-k", "aria-hidden": "true" }, "esc"));
+  const bar = h("div", { class: "g-bar", role: "toolbar", "aria-label": "Selected results" }, count, favB, dlB, cmpB, h("span", { class: "g-sep" }), trashB, h("span", { class: "g-sep" }), doneB);
+  const syncBar = () => {
+    if (!selecting) return;
+    const js = pickedJobs(), files = js.reduce((s, j) => s + j.outputs.length, 0);
+    count.textContent = js.length ? `${plural(js.length, "run")} · ${plural(files, "file")}` : "Nothing selected";
+    [favB, dlB, trashB].forEach((b) => (b.disabled = !js.length));
+    favB.setAttribute("aria-pressed", String(js.length > 0 && js.every((j) => j.params.favourite)));
+    cmpB.disabled = !(js.length === 1 && js[0].outputs.length > 1 && !videoRun(js[0]));
+    cmpB.title = cmpB.disabled ? "Pick one run of several images to compare them" : "";
+  };
+
   let shown; // what the grid shows: a running job's progress ticks leave it alone (they rebuilt every tile, videos too)
   const render = () => {
     syncToolbar();
@@ -248,10 +342,13 @@ export function galleryView() {
       ? [...days].map(([day, jobs]) => {
           const files = jobs.reduce((s, j) => s + j.outputs.length, 0);
           return h("section", { class: "g-day", "aria-labelledby": `g-day-${jobs[0].id}` },
-            h("div", { class: "g-dh" }, h("h2", { id: `g-day-${jobs[0].id}` }, day), h("span", {}, [plural(jobs.length, "run"), files > jobs.length && plural(files, "file")].filter(Boolean).join(" · "))),
-            h("div", { class: "g-grid", role: "listbox", "aria-labelledby": `g-day-${jobs[0].id}` }, jobs.map(tile)));
+            h("div", { class: "g-dh" }, h("h2", { id: `g-day-${jobs[0].id}` }, day), h("span", {}, [plural(jobs.length, "run"), files > jobs.length && plural(files, "file")].filter(Boolean).join(" · ")),
+              h("button", { type: "button", class: "g-link g-all g-sel-only", onclick: () => pickAll(jobs.map((j) => j.id)) }, `Select all in ${day}`)),
+            h("div", { class: "g-grid", role: "listbox", "aria-multiselectable": String(selecting), "aria-labelledby": `g-day-${jobs[0].id}` }, jobs.map(tile)));
         })
       : [h("p", { style: "color:var(--muted)" }, done.length ? "Nothing matches. Try another search, model or filter." : fav ? "No favourites yet. Press the heart on a result to keep it here." : "Nothing here yet.")]));
+    if (selecting) picked = new Set([...picked].filter((id) => tileOf(id))); // trashed or filtered away
+    syncBar();
     rovingFocus(groups, ".g-tile");
     const back = (focused && tileOf(focused)) || null;
     if (back) { tiles().forEach((t) => (t.tabIndex = t === back ? 0 : -1)); back.focus({ preventScroll: true }); }
@@ -262,9 +359,16 @@ export function galleryView() {
     const box = document.querySelector(".lightbox");
     if (box) { if (e.key === " " && !e.target.closest?.("input, textarea")) { e.preventDefault(); box.querySelector(".close")?.click(); tileOf(current)?.focus(); } return; }
     if (document.querySelector(".compare, dialog[open], .menu")) return;
-    if (mod && !e.shiftKey && k === "f") { e.preventDefault(); search.focus(); search.select(); return; }
+    if (mod && !e.shiftKey && k === "f") { e.preventDefault(); setSelecting(false); search.focus(); search.select(); return; }
     if (e.target.closest?.("input, textarea, select")) return;
     if (mod && !e.shiftKey && k === "i") { e.preventDefault(); toggleInfo(); return; }
+    if (e.key === "Escape" && selecting) { e.preventDefault(); setSelecting(false); return; }
+    if (mod && !e.shiftKey && k === "a") { e.preventDefault(); pickAll(tiles().map((t) => t.dataset.id)); return; }
+    if (selecting) {
+      const act = { l: bulk.fav, s: bulk.download, backspace: bulk.trash, k: bulk.compare }[k];
+      if (mod && act && !e.shiftKey) { e.preventDefault(); act(); }
+      return;
+    }
     const j = state.jobs.get(current);
     if (!mod || !j || !finished(j)) return;
     const act = { l: () => favourite(j), s: () => download(j), backspace: () => trashRun(j),
@@ -272,13 +376,22 @@ export function galleryView() {
     if (act && (k === "c") === e.shiftKey) { e.preventDefault(); act(); }
   };
   document.addEventListener("keydown", keys);
-  const toolbar = h("div", { class: "g-toolbar" }, seg, favBtn, modelBtn, h("span", { class: "grow" }), infoBtn, sizeBtn, searchBox);
+  const selectBtn = h("button", { type: "button", class: "g-tbtn g-norm", title: "Pick several (or ⌘-click, ⇧-click, drag)", onclick: () => setSelecting(true) }, "Select");
+  const doneTop = h("button", { type: "button", class: "g-tbtn act g-sel-only", onclick: () => setSelecting(false) }, "Done");
+  [infoBtn, sizeBtn, searchBox].forEach((x) => x.classList.add("g-norm"));
+  const toolbar = h("div", { class: "g-toolbar" }, seg, favBtn, modelBtn, h("span", { class: "grow" }), selectBtn, infoBtn, sizeBtn, searchBox, doneTop);
   const page = h("div", { class: "page g-page" }, h("h1", {}, "Gallery"), toolbar, groups);
-  const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, page, pane);
+  const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, h("div", { class: "g-col" }, page, bar), pane);
   infoBtn.setAttribute("aria-pressed", String(info));
   render();
   root.cleanup = () => { off(); document.removeEventListener("keydown", keys); };
   return root;
+}
+
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) throw new Error(await r.json().then((x) => x.detail).catch(() => r.statusText));
+  return r.json();
 }
 
 // Bytes of a run's files, from the file server (HEAD), once per file
