@@ -1436,3 +1436,26 @@ def test_routes_that_take_a_json_object_say_400_for_any_other_body():
         for raw in ("1e400", "[" * 5000 + "]" * 5000, "{bad", "[]"):
             r = getattr(client, method)(url, content=raw, headers={"content-type": "application/json"})
             assert r.status_code == 400, (url, raw[:10], r.status_code)
+
+
+def test_a_key_that_is_not_utf8_is_refused_with_401():
+    import asyncio
+
+    from atelier.server import LanGuard
+
+    sent = []
+
+    async def send(msg):
+        sent.append(msg)
+
+    async def receive():
+        return {"type": "http.request", "body": b""}
+
+    scope = {"type": "http", "method": "GET", "path": "/api/jobs", "query_string": b"", "client": ("192.168.1.50", 5000),
+             "headers": [(b"authorization", b"Bearer \xff\xfe")]}  # TestClient re-encodes headers: the raw ASGI call keeps the bytes
+    client.put("/api/settings", json={"share_on_network": True, "access_key": "s3cret"})
+    try:
+        asyncio.run(LanGuard(app.router)(scope, receive, send))
+    finally:
+        client.put("/api/settings", json={"share_on_network": None, "access_key": None})
+    assert sent[0]["status"] == 401
