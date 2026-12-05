@@ -5,7 +5,8 @@
 Prints one JSON line per input: {"path", "faces", "embedding", "box"} with the 512-d L2-normalised ArcFace embedding
 (arcface_w600k_r50, the recogniser FaceFusion ships) of the largest face, or null when no face is found; "faces" counts
 every face, "box" is the largest one's [x1, y1, x2, y2] (pictures only). A video
-gives the mean of up to 8 evenly spaced frames, plus "frames": the per-frame embeddings. CPU only, ~0.1 s a face.
+gives the mean of up to 8 evenly spaced frames, plus "frames": the per-frame embeddings, and "sampled": how many frames
+were read ("faces" then counts the frames with a face). CPU only, ~0.1 s a face.
 --all adds "all": every face, largest first, as {"box", "embedding"} (a video: "frames_all", one such list per sampled
 frame, and "first_all" for its first frame). For group photos (which person is the avatar?) and pictures with several avatars.
 Kept free of app imports: it runs outside the app's environment.
@@ -66,6 +67,7 @@ for path in [a for a in sys.argv[1:] if a != "--all"]:
     if path.lower().endswith((".mp4", ".mov", ".m4v", ".webm", ".mkv")):
         sampled = [largest(f) for f in frames(path)]
         found = [e for _, e, _, _ in sampled if e is not None]
+        out["sampled"] = len(sampled)  # frames read: "Face in 6 of 8 frames checked"
         if found:
             mean = numpy.mean(found, axis=0)
             out |= {"faces": len(found), "embedding": (mean / numpy.linalg.norm(mean)).tolist(), "frames": [e.tolist() for e in found]}

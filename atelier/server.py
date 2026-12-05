@@ -39,6 +39,8 @@ REST
   PUT    /api/queue                  {"waiting": [the same ids, reordered]} -> the new order; 409 when the list is not
                                      exactly the waiting jobs (one started or was added meanwhile). This Mac only
   PUT    /api/uploads/{name}         raw file body -> {"name": stored name}
+  GET    /api/uploads/{name}/faces   Face Swap's face check: {checked, video, faces, box, sampled} (FaceFusion's detector;
+                                     {"checked": false} without FaceFusion). This Mac only
   POST   /api/samples/{file}         copy an example input (ui/assets/samples, listed in index.json) to uploads -> {"name"}
   GET    /api/system                 monitor snapshot (the sampler's, at most 2 s old)
   GET    /api/prompts                example prompts per screen: yours (<settings folder>/prompts.json) first, then
@@ -112,7 +114,7 @@ from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
 from . import avatars, config, crashlog, engines, models, monitor, network, posters, prompt_helper, safety, updates
-from .engines import outpaint
+from .engines import facefusion, outpaint
 from .jobs import Queue
 
 UI = Path(__file__).parent / "ui"
@@ -621,6 +623,29 @@ async def upload(name: str, request: Request):
     if suffix in (".heic", ".heif"):  # iPhone photos: Pillow (start-image shape, video, refine, upscale) cannot read them
         stored = await asyncio.to_thread(_heic_to_png, config.UPLOADS / stored)
     return {"name": stored}
+
+
+_FACES: dict[str, dict] = {}  # upload name -> its face check (uploads never change)
+
+
+@app.get("/api/uploads/{name}/faces")
+async def upload_faces(name: str):
+    """Face Swap's check before a swap: the faces FaceFusion's own detector finds in an upload (engines/face_embed.py).
+    {checked, video, faces, box, sampled}: a picture's face count and the largest face's [x1, y1, x2, y2]; a video's frames
+    with a face out of `sampled`. {"checked": false} without FaceFusion (or when the check could not run)."""
+    path = _upload(name)
+    if not path.is_file():
+        raise HTTPException(404, "upload not found")
+    if name not in _FACES:
+        if not facefusion.is_installed():
+            return {"checked": False}
+        found = await asyncio.to_thread(avatars.embed, [path])  # FaceFusion's Python: a few seconds to start, ~0.1 s a face
+        if not found:
+            return {"checked": False}
+        e, video = found[0], path.suffix.lower() in facefusion.VIDEO_SUFFIXES
+        _FACES[name] = {"checked": True, "video": video, "faces": int(e.get("faces") or 0), "box": None if video else e.get("box"),
+                        "sampled": e.get("sampled") if video else None}
+    return _FACES[name]
 
 
 def _heic_to_png(path: Path) -> str:

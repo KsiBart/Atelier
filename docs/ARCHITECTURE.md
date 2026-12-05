@@ -37,7 +37,7 @@ DeNoir Studio is one Python process with three layers. The UI never talks to a m
 | `atelier/monitor.py` | Snapshot of machine stats, read once a second by the websocket. |
 | `atelier/posters.py` | Poster frames: a video result's first frame as `<name>.poster.jpg` next to it and its length (`params.duration`), made when the job finishes or on the first `GET /api/jobs/{id}/poster` for older videos. The Gallery shows it with a play badge instead of a black tile. |
 | `atelier/avatars.py` | Avatars: the store (`<data>/avatars/<id>/`), face embeddings and likeness scores, and the multi-step avatar jobs (references → Qwen-Image edit → FaceFusion lock → score). See [AVATARS.md](AVATARS.md). |
-| `atelier/engines/face_embed.py` | ArcFace face embeddings, run with FaceFusion's own Python (its venv has onnxruntime and the models). |
+| `atelier/engines/face_embed.py` | ArcFace face embeddings, run with FaceFusion's own Python (its venv has onnxruntime and the models). Also Face Swap's check before a swap (`GET /api/uploads/{name}/faces`: faces in the Face photo and the Target, the box of the face that gets replaced). |
 | `atelier/mcp_server.py` | MCP server for agents (`atelier-mcp`): image and video tools over the REST API. See [API.md](API.md). |
 | `atelier/prompt_helper.py` | Prompt helper: rewrites a prompt through an OpenAI-compatible chat server (Strata by default, `urllib`, no proxy), with system prompts for Qwen-Image 2.1 and LTX-2.5, answer cleanup, the safety check and the remote / low-memory warnings. See *Prompt helper* below. |
 | `atelier/network.py` | Sharing on the local network (off by default): bind address, first free port from 7860, Bonjour announcement (`_atelier._tcp`). |

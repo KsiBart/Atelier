@@ -60,6 +60,7 @@ export const api = {
   promptHelper: () => call("GET", "/api/prompts/helper"),
   deletePreset: (kind, label) => call("DELETE", `/api/prompts/presets?kind=${kind}&label=${encodeURIComponent(label)}`),
   useSample: (file) => call("POST", `/api/samples/${encodeURIComponent(file)}`),
+  faces: (name) => call("GET", `/api/uploads/${encodeURIComponent(name)}/faces`),
   upload: (file) => call("PUT", `/api/uploads/${encodeURIComponent(file.name)}`, file, true),
   settings: async () => { state.settings = await call("GET", "/api/settings"); applyTheme(); emit("settings"); },
   saveSettings: async (values) => {

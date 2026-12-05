@@ -95,7 +95,8 @@ class Engine:
             return [out]
         source, target = config.UPLOADS / p["source"], config.UPLOADS / p["target"]
         out = output_path(job, "mp4" if target.suffix.lower() in VIDEO_SUFFIXES else target.suffix.lstrip(".").lower())  # FaceFusion 3.9 keeps the target's format
-        swap([source], target, out, progress, enhance=p.get("enhance", True), log=config.LOGS / f"facefusion-{job.id}.log")
+        # every_frame: the largest face in the target gets the new face, as the Face Swap screen says ("1 face · gets the new face")
+        swap([source], target, out, progress, enhance=p.get("enhance", True), log=config.LOGS / f"facefusion-{job.id}.log", every_frame=True)
         return [out]
 
     def unload(self):

@@ -511,3 +511,43 @@ def test_parallel_patches_with_photos_leave_one_set_of_refs(monkeypatch):
     rec = client.get(f"/api/avatars/{a['id']}").json()
     on_disk = sorted(p.name for p in (avatars.DIR / a["id"]).glob("ref-*"))
     assert on_disk == sorted(rec["refs"]) and not list((avatars.DIR / a["id"]).glob("*.tmp"))
+
+
+def test_face_check_counts_faces_in_an_upload(monkeypatch):
+    name = png("face.png")
+    monkeypatch.setattr(facefusion, "is_installed", lambda: False)
+    assert client.get(f"/api/uploads/{name}/faces").json() == {"checked": False}  # no FaceFusion: no check, cards as before
+    calls = []
+
+    def embed(files, every_face=False):
+        calls.append(files)
+        return [{"path": str(files[0]), "faces": 2, "embedding": [1.0], "box": [10, 12, 40, 50]}]
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(avatars, "embed", embed)
+    want = {"checked": True, "video": False, "faces": 2, "box": [10, 12, 40, 50], "sampled": None}
+    assert client.get(f"/api/uploads/{name}/faces").json() == want
+    assert client.get(f"/api/uploads/{name}/faces").json() == want and len(calls) == 1  # an upload never changes: checked once
+    assert client.get("/api/uploads/nothere.png/faces").status_code == 404
+    assert client.get("/api/uploads/..%2Fsettings.json/faces").status_code in (400, 404)
+    monkeypatch.setattr(avatars, "embed", lambda files, every_face=False: [])  # the check could not run: say so, keep nothing
+    other = png("other.png")
+    assert client.get(f"/api/uploads/{other}/faces").json() == {"checked": False}
+
+
+def test_a_video_face_check_counts_frames_with_a_face(monkeypatch):
+    name = client.put("/api/uploads/clip.mp4", content=b"not really a video").json()["name"]
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(avatars, "embed", lambda files, every_face=False: [{"path": str(files[0]), "faces": 6, "sampled": 8, "embedding": [1.0]}])
+    assert client.get(f"/api/uploads/{name}/faces").json() == {"checked": True, "video": True, "faces": 6, "box": None, "sampled": 8}
+
+
+def test_a_face_swap_replaces_the_largest_face_only(monkeypatch, tmp_path):
+    seen, real = {}, facefusion.swap
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(facefusion, "swap", lambda sources, target, out, progress, **kw: seen.update(kw))
+    job = SimpleNamespace(id="j1", params={"source": png("s.png"), "target": png("t.png")}, kind="faceswap", created=0)
+    facefusion.Engine().run(job, None, lambda *a: None)
+    assert seen["every_frame"] is True  # --face-selector-mode one: the largest face, as the Target card says
+    _fake_facefusion(monkeypatch, tmp_path, 'echo "$*" > args; while [ "$1" != "--output-path" ]; do shift; done; echo ok > "$2"\n')
+    real([tmp_path / "a.png"], tmp_path / "t.png", tmp_path / "o.png", lambda *a: None, enhance=False, log=tmp_path / "log", every_frame=True)
+    assert "--face-selector-mode one" in (tmp_path / "args").read_text()

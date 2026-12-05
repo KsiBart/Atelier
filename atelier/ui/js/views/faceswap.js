@@ -16,6 +16,38 @@ const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 
 const SWAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
 
 const size = (b) => fmt.bytes(b);
+
+// The face check (GET /api/uploads/{name}/faces, FaceFusion's own detector): upload name -> null while it runs, then
+// {checked, video, faces, box, sampled}. Uploads never change, so each is checked once.
+const checks = new Map();
+function check(name) {
+  if (!name || checks.has(name) || !installed()) return;
+  checks.set(name, null);
+  api.faces(name).catch(() => ({ checked: false })).then((r) => { checks.set(name, r); if (controls.isConnected) build(); });
+}
+const noFace = (name) => checks.get(name)?.checked && !checks.get(name).video && checks.get(name).faces === 0;
+// The line under a card: [tone, words]; dot = word + colour, never colour alone
+function verdict(key, name) {
+  if (!checks.has(name)) return null;
+  const c = checks.get(name);
+  if (!c) return ["busy", key === "source" ? "Looking for a face…" : "Looking for faces…"];
+  if (!c.checked) return null;
+  if (c.video) return c.faces ? ["ok", `Face in ${c.faces} of ${c.sampled} frames checked`] : ["warn", `No face in the ${c.sampled} frames checked`];
+  if (key === "source") return c.faces === 0 ? ["err", "No face found · pick a photo of one person facing you"]
+    : c.faces === 1 ? ["ok", "1 face found"] : ["warn", `${c.faces} faces · the largest one is used`];
+  return c.faces === 0 ? ["warn", "No face found · nothing to replace"]
+    : c.faces === 1 ? ["ok", "1 face · gets the new face"] : ["warn", `${c.faces} faces · the largest gets the new face`];
+}
+// The face that will be replaced, over a picture shown with object-fit: cover (the SVG's "slice" crops the same way)
+function faceBox(img, box) {
+  const el = h("span", { class: "fs-facebox", "aria-hidden": "true" });
+  const place = () => {
+    const [x1, y1, x2, y2] = box;
+    el.innerHTML = `<svg viewBox="0 0 ${img.naturalWidth} ${img.naturalHeight}" preserveAspectRatio="xMidYMid slice"><rect x="${x1}" y="${y1}" width="${x2 - x1}" height="${y2 - y1}" rx="${Math.max(4, (x2 - x1) / 12)}"/></svg>`;
+  };
+  if (img.complete && img.naturalWidth) place(); else img.addEventListener("load", place, { once: true });
+  return el;
+}
 const kindOf = (name) => (isVideo(name) ? "Video" : "Photo");
 export const nameOf = (name) => names[name]?.label || "";
 
@@ -51,9 +83,13 @@ function pickCard({ label, key, accept, empty }) {
     name.append("Nothing chosen");
     name.classList.add("none");
   }
-  const card = h("div", { class: "fs-card" },
+  const c = n && checks.get(n), said = n && verdict(key, n);
+  if (key === "target" && c?.box && c.faces > 0 && thumb.firstChild?.tagName === "IMG") thumb.append(faceBox(thumb.firstChild, c.box));
+  const card = h("div", { class: "fs-card", "data-card": key },
     h("div", { class: "fs-label" }, label), input, thumb,
-    h("div", { class: "fs-foot" }, name, n && h("button", { type: "button", class: "fs-link", "data-k": `${key}-change`, "aria-label": `Change the ${label.toLowerCase()}`, onclick: choose }, "Change")));
+    h("div", { class: "fs-foot" }, name, n && h("button", { type: "button", class: "fs-link", "data-k": `${key}-change`, "aria-label": `Change the ${label.toLowerCase()}`, onclick: choose }, "Change")),
+    said && h("div", { class: `fs-chk ${said[0]}`, role: "status" }, h("i", { "aria-hidden": "true" }), said[1]));
+  if (said?.[0] === "err") card.classList.add("bad");
   card.ondragover = (e) => (e.preventDefault(), card.classList.add("over"));
   card.ondragleave = () => card.classList.remove("over");
   card.ondrop = (e) => { e.preventDefault(); card.classList.remove("over"); take(e.dataTransfer.files[0]); };
@@ -103,6 +139,7 @@ function why() {
   const both = form.source && form.target;
   if (!installed()) return [ff?.status.state === "downloading" ? `FaceFusion is downloading.${both ? "" : " Add a face and a picture meanwhile."}` : `Install FaceFusion first${both ? "." : ", then add a face and a picture."}`, true];
   if (!form.source && !form.target) return ["Add a face and a photo or video", true];
+  if (noFace(form.source)) return ["The face photo has no face FaceFusion can find", true, true];
   if (!form.source) return ["Add a face", true];
   if (!form.target) return ["Add a photo or video to put the face in", true];
   const busy = [...state.jobs.values()].filter((j) => j.state === "running" || j.state === "queued");
@@ -116,10 +153,18 @@ const go = button("make", "Swap face", { kbd: "⌘↩" });
 const goRow = makeRow(go);
 goRow.classList.add("fs-go");
 const controls = h("div", { class: "controls fs-controls" });
+// the line under Swap face; red when the inputs themselves are the problem
+function reason() {
+  const [text, off, bad] = why();
+  goRow.setReason(text, off);
+  goRow.querySelector(".make-why").classList.toggle("err", !!bad);
+}
 function build() {
+  check(form.source);
+  check(form.target);
   const back = document.activeElement?.dataset?.k; // a rebuild keeps keyboard focus on the same control
   const enhance = h("input", { type: "checkbox", checked: form.enhance, "data-k": "enhance" });
-  enhance.onchange = () => { form.enhance = enhance.checked; goRow.setReason(...why()); };
+  enhance.onchange = () => { form.enhance = enhance.checked; reason(); };
   const flip = !form.source && !form.target ? "Add a face or a target first" : isVideo(form.target || "") ? "A video can't be the face" : "";
   controls.replaceChildren(...[
     h("h1", {}, "Face Swap"),
@@ -135,7 +180,7 @@ function build() {
     h("label", { class: "fs-toggle" }, enhance, h("span", {}, "Enhance face detail", h("small", {}, "Sharper skin and eyes, about 5 s more"))),
     goRow,
   ].filter(Boolean));
-  goRow.setReason(...why());
+  reason();
   if (back && !controls.contains(document.activeElement)) controls.querySelector(`[data-k="${back}"]`)?.focus();
 }
 go.onclick = () => {
@@ -204,6 +249,14 @@ function tile(j) {
   return { label: `${from} into ${into} · ${when}`, info: [
     !busy && p.source && h("img", { class: "fs-face", src: upload(p.source), alt: "", onerror: (e) => e.target.remove() }),
     h("span", { class: "fs-cap" }, busy ? h("b", {}, when) : [h("b", {}, from), ` → ${into}`, h("br"), when])] };
+}
+
+// A stopped swap's way out on its error card (UX rule R2 "Failures"): pick another target, or another face
+const choose = (key) => () => controls.querySelector(`[data-k="${key}-pick"]`)?.click();
+function failure(job) {
+  if (/content check/i.test(job.error || "")) return [button("primary", "Choose another target", { compact: true, onClick: choose("target"), attrs: { "data-act": "fs-other-target" } })];
+  if (/no face found/i.test(job.error || "")) return [button("primary", "Choose another face", { compact: true, onClick: choose("source"), attrs: { "data-act": "fs-other-face" } })];
+  return null;
 }
 
 // ---- before the first result: a worked example in plain words ------------------------------------------------------
@@ -321,7 +374,7 @@ export function faceswapView() {
   const root = studio("faceswap", controls, {
     onReuse: (job) => { restore(form, job.params); remember(job.params); build(); },
     onInput: (p) => { form.target = p.target; build(); },
-    actions, tile, busy, line, empty: emptyStage,
+    actions, tile, busy, line, empty: emptyStage, failure,
   });
   root.classList.add("fs-studio");
   const stage = root.querySelector(".stage");
@@ -331,7 +384,7 @@ export function faceswapView() {
   let was = setup();
   const off = subscribe((what) => {
     if (what === "models" && setup() !== was) { was = setup(); build(); }
-    else if (what === "jobs" || what === "models") goRow.setReason(...why());
+    else if (what === "jobs" || what === "models") reason();
   });
   const keys = (e) => { // ⌘↩ swaps from anywhere on this screen; ⌘C and ⌥⌘R act on the result shown
     if (document.querySelector("dialog[open], .menu, .lightbox") || !e.metaKey) return;

@@ -157,9 +157,10 @@ export function restore(form, params, sizes = {}) {
 //   stripEmpty: text               what the empty strip says
 // Face Swap's own options: actions (its result toolbar, see resultActions); tile(job) -> {info: [nodes], label} for its
 // strip tiles (instead of the age · model badge); line({sel, running, active, waiting}) -> a slim line under the picture
-// instead of the floating progress card; busy and empty as in look.
+// instead of the floating progress card; busy and empty as in look; failure(job) -> [buttons] | null: a failed run's own
+// way out on its error card, instead of Try again (Face Swap: "Choose another target").
 // overlay: an element kept over the canvas across renders (the prompt helper's compare card, views/enhance.js).
-export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, actions, tile, busy, line, empty, overlay } = {}) {
+export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, actions, tile, busy, line, empty, overlay, failure } = {}) {
   look = { empty, busy, ...look };
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
@@ -279,7 +280,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
     // waiting: every screen's queued jobs but the one on this card, the same count as the sidebar's "n waiting ›"
     const others = running && [...state.jobs.values()].filter((j) => j.state === "queued" && j.id !== running.id).length;
     notes.replaceChildren(...[
-      failed && errorCard(failed, { onDismiss: close(failed), onRetry: retry(failed), extra: lighter(failed) }),
+      failed && ((own) => errorCard(failed, { onDismiss: close(failed), onRetry: own ? null : retry(failed), extra: own || lighter(failed) }))(failure?.(failed)),
       running && !line && (look.progress?.(running, { others, position: waiting.length - waiting.indexOf(running) })
         || progressCard(running, others, waiting.length - waiting.indexOf(running))),
     ].filter(Boolean));
