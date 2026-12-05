@@ -172,8 +172,11 @@ def test_remote_address_warns_and_bad_settings_are_refused(helper):
     assert "Remote" in prompt_helper._warnings("http://192.0.2.10:47832/v1")[0]
     assert prompt_helper._where("http://user:secretpw@127.0.0.1:7912/v1") == "127.0.0.1:7912"
     for bad in ({"prompt_helper_url": "ftp://x"}, {"prompt_helper_url": "127.0.0.1:47831"}, {"prompt_helper_timeout": 0},
-                {"prompt_helper_url": "http://user:secretpw@127.0.0.1:7912/v1"}):
+                {"prompt_helper_url": "http://user:secretpw@127.0.0.1:7912/v1"}, {"prompt_helper_url": "http://exa mple/v1"},
+                {"prompt_helper_url": "http://h:99999/v1"}, {"prompt_helper_url": "http://h:abc/v1"}):
         assert client.put("/api/settings", json=bad).status_code == 400
+    with pytest.raises(prompt_helper.HelperError, match="can't be used"):  # one saved before the check: not "stopped partway"
+        prompt_helper._call("http://exa mple/v1", "/models", 1)
 
 
 def test_low_memory_warns_for_a_local_helper(helper, monkeypatch):
