@@ -2,7 +2,7 @@
 // segmented control, Favourites as a toggle, the model as a popup that lights up when it filters, search with ⌘F.
 
 import { api, avatarOf, jobsOf, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, contextMenu, emptyState, kindLabel, modelName, moreMenu, openMenu, rovingFocus, statusText } from "../kit.js";
+import { button, contextMenu, emptyState, friendlyError, kindLabel, modelName, moreMenu, openMenu, rovingFocus, statusText } from "../kit.js";
 import { downloadButton, h, isVideo, lightbox, media, mediaUrl, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { openInStudio, plainPrompt, useIn } from "./studio.js";
@@ -70,6 +70,8 @@ function badgeOf(j) {
   return null;
 }
 
+const oops = (e) => toast(friendlyError(e).reason, true); // plain words, never "no such job"
+
 // Saves a run (every file of it) the way the Download buttons do: Downloads first in the app, a plain download in a browser.
 const download = (j) => downloadButton(j, { index: j.outputs.length > 1 ? null : 0 }).click();
 
@@ -78,14 +80,14 @@ async function trashRun(j) {
   try {
     const undo = await api.trash(j.id, j.outputs.map((_, i) => i));
     toast(`Moved ${n > 1 ? noun(j) : videoRun(j) ? "the video" : "the image"} to the Trash`, false,
-      { label: "Undo", run: () => api.untrash(j.id, undo).catch((e) => toast(e.message, true)) });
-  } catch (e) { toast(e.message, true); }
+      { label: "Undo", run: () => api.untrash(j.id, undo).catch(oops) });
+  } catch (e) { oops(e); }
 }
 
-const copyPrompt = (j) => navigator.clipboard.writeText(plainPrompt(j.params)).then(() => toast("Prompt copied"), (e) => toast(e.message, true));
-const favourite = (j, on = !j.params.favourite) => api.favourite(j.id, on).catch((e) => toast(e.message, true));
-const reveal = (j) => api.reveal(j.id).catch((e) => toast(e.message, true));
-const handoff = (kind, j, index = 0) => useIn(kind, j, index).catch((e) => toast(e.message, true));
+const copyPrompt = (j) => navigator.clipboard.writeText(plainPrompt(j.params)).then(() => toast("Prompt copied"), oops);
+const favourite = (j, on = !j.params.favourite) => api.favourite(j.id, on).catch(oops);
+const reveal = (j) => api.reveal(j.id).catch(oops);
+const handoff = (kind, j, index = 0) => useIn(kind, j, index).catch(oops);
 
 // The ⋯ menu of a tile (and its right-click menu): open first, Move to Trash last, red, with Undo
 function tileMenu(j, { look } = {}) {
@@ -173,7 +175,8 @@ export function galleryView() {
     renderInfo();
   };
   const pickAll = (ids) => { if (!selecting) setSelecting(true); ids.forEach((x) => picked.add(x)); syncSel(); };
-  const look = (j, index = 0) => lightbox(j, { index, onReuse: (x) => openInStudio(x, 0) });
+  // focus moves into Quick Look, so Space or arrows there never reach the tile behind it (Space reopened it)
+  const look = (j, index = 0) => { lightbox(j, { index, onReuse: (x) => openInStudio(x, 0) }); document.querySelector(".lightbox .close")?.focus(); };
   groups.addEventListener("pointerdown", () => { pointer = true; setTimeout(() => (pointer = false)); });
   groups.addEventListener("focusin", (e) => { const id = e.target.dataset?.id; if (id && !pointer && !selecting && e.target.matches(".g-tile")) select(id); });
   // drag over empty space to pick tiles (a lasso)
@@ -288,7 +291,7 @@ export function galleryView() {
   // ---- the floating bar: words, not icons; Move to Trash set apart, red, and Undo in the toast ----
   const pickedJobs = () => [...picked].map((id) => state.jobs.get(id)).filter((j) => j && finished(j));
   const bulk = {
-    fav: () => { const js = pickedJobs(), on = !js.every((j) => j.params.favourite); Promise.all(js.map((j) => api.favourite(j.id, on))).catch((e) => toast(e.message, true)); },
+    fav: () => { const js = pickedJobs(), on = !js.every((j) => j.params.favourite); Promise.all(js.map((j) => api.favourite(j.id, on))).catch(oops); },
     download: async () => {
       const js = pickedJobs();
       if (!js.length) return;
@@ -296,18 +299,18 @@ export function galleryView() {
       try {
         const { saved } = await post("/api/save", { ids: js.map((j) => j.id) });
         if (saved.length) toast(`Saved ${plural(saved.length, "file")} to ${saved[0].replace(/^\/Users\/[^/]+/, "~").replace(/\/[^/]+$/, "")}`);
-      } catch (e) { toast(e.message, true); }
+      } catch (e) { oops(e); }
     },
     compare: () => { const [j, more] = pickedJobs(); if (j && !more && j.outputs.length > 1 && !videoRun(j)) openCompare(j); },
     trash: async () => {
       const js = pickedJobs(), undo = [];
       let failed = "";
       for (const j of js) {
-        try { undo.push([j.id, await api.trash(j.id, j.outputs.map((_, i) => i))]); } catch (e) { failed = e.message; break; }
+        try { undo.push([j.id, await api.trash(j.id, j.outputs.map((_, i) => i))]); } catch (e) { failed = friendlyError(e).reason; break; }
       }
       picked.clear();
       syncSel();
-      const back = { label: "Undo", run: () => Promise.all(undo.map(([id, u]) => api.untrash(id, u))).catch((e) => toast(e.message, true)) };
+      const back = { label: "Undo", run: () => Promise.all(undo.map(([id, u]) => api.untrash(id, u))).catch(oops) };
       if (undo.length) toast(`Moved ${plural(undo.length, "run")} to the Trash${failed ? `; the rest stayed: ${failed}` : ""}`, !!failed, back);
       else if (failed) toast(failed, true);
     },
@@ -366,7 +369,7 @@ export function galleryView() {
   const firstRun = () => emptyState({ icon: I.grid, title: "Your pictures and videos land here",
     text: "Everything you make is saved on this Mac and grouped by day. Search, filters and favourites appear once there is something to sort.",
     actions: [{ label: "Make an image", icon: I.reuse, run: () => (location.hash = "image") }, { label: "Make a video", icon: I.video, run: () => (location.hash = "video") }],
-    foot: ["Saved in your outputs folder · ", h("button", { type: "button", class: "g-link", onclick: () => api.open("outputs").catch((e) => toast(e.message, true)) }, "Show in Finder")] });
+    foot: ["Saved in your outputs folder · ", h("button", { type: "button", class: "g-link", onclick: () => api.open("outputs").catch(oops) }, "Show in Finder")] });
 
   // a running or waiting job: a placeholder first in Today, its progress updated in place
   const pendTile = (j) => h("div", { class: "g-tile g-pend", role: "option", "aria-selected": "false", "data-pend": j.id, onclick: () => openInStudio(j, 0) },
@@ -423,7 +426,7 @@ export function galleryView() {
   const keys = (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     const box = document.querySelector(".lightbox");
-    if (box) { if (e.key === " " && !e.target.closest?.("input, textarea")) { e.preventDefault(); box.querySelector(".close")?.click(); tileOf(current)?.focus(); } return; }
+    if (box) { if ((e.key === " " || e.key === "Escape") && !e.target.closest?.("input, textarea")) { e.preventDefault(); box.querySelector(".close")?.click(); tileOf(current)?.focus(); } return; }
     if (document.querySelector(".compare, dialog[open], .menu")) return;
     if (mod && !e.shiftKey && k === "f") { e.preventDefault(); setSelecting(false); search.focus(); search.select(); return; }
     if (e.target.closest?.("input, textarea, select")) return;
@@ -450,7 +453,9 @@ export function galleryView() {
   const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, h("div", { class: "g-col" }, page, bar), pane);
   infoBtn.setAttribute("aria-pressed", String(info));
   render();
-  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); localStorage.setItem("gallery.seen", String(Date.now() / 1000)); };
+  const seen = () => localStorage.setItem("gallery.seen", String(Date.now() / 1000));
+  window.addEventListener("pagehide", seen); // quitting or reloading on the Gallery counts as a visit too
+  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); window.removeEventListener("pagehide", seen); seen(); };
   if (!localStorage.getItem("gallery.seen")) localStorage.setItem("gallery.seen", String(seenAt));
   return root;
 }
