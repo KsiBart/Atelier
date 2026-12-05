@@ -1034,6 +1034,8 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .lock-card p { flex: 1; min-width: 0; margin: 0; font-size: 12.5px; line-height: 17px; color: var(--muted); }
 .lock-card p b { color: var(--text); font-weight: 620; }
 .lock-acts { display: flex; gap: 6px; flex: none; }
+.studio-video .result-bar:has(.lock-card) { flex-wrap: wrap; }
+.studio-video .lock-card { order: -1; flex: 1 0 100%; } /* Video's bar is one row: the note gets its own line under the player */
 .strip .thumb .badge.badge-warn { background: color-mix(in srgb, #b45309 88%, #000); display: inline-flex; align-items: center; gap: 4px; }
 .badge-warn svg { width: 11px; height: 11px; flex: none; fill: none; stroke: #fff; stroke-width: 2.4; }
 .mon-jobs tr.flash td { animation: mon-flash 1.6s ease-out; }
