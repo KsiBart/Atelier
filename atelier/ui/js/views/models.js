@@ -105,12 +105,12 @@ export function modelsView() {
     diskShown = JSON.stringify([disk?.free, state.models.map((m) => [m.status.state, Math.round((m.status.done || 0) / 1e9)])]);
     const inst = installed(), used = inst.reduce((a, m) => a + m.size_gb * 1e9, 0);
     const going = state.models.filter((m) => ["downloading", "paused"].includes(m.status.state)).reduce((a, m) => a + (m.status.done || 0), 0);
-    const all = used + going + (disk?.free || 0);
+    const all = disk ? used + going + disk.free : 0; // empty until the drive is known: never a "full" bar on first paint
     return h("section", { class: "mdl-disk", "aria-label": "On this Mac" },
       h("b", {}, "On this Mac"),
       h("span", { class: "mdl-muted" }, `${inst.length} of ${state.models.length} installed · ${gbs(used)} GB`),
       h("div", { class: "bar mdl-diskbar", role: "img", "aria-label": disk ? `Models use ${gbs(used)} GB, ${gbs(disk.free)} GB free` : "Models drive" },
-        h("i", { style: `width:${all ? (used / all) * 100 : 0}%` }), going > 0 && h("i", { class: "going", style: `width:${(going / all) * 100}%` })),
+        h("i", { style: `width:${all ? (used / all) * 100 : 0}%` }), going > 0 && all > 0 && h("i", { class: "going", style: `width:${(going / all) * 100}%` })),
       h("span", { class: "mdl-muted" }, disk ? `${gbs(disk.free)} GB free on ${disk.volume}` : ""),
       button("secondary", "Show in Finder", { icon: ICON.folder, compact: true, title: "Open the models folder", onClick: () => api.open("models").catch((e) => toast(e.message, true)) }));
   }
