@@ -8,7 +8,7 @@
 //   makeRow(btn, reason) -> <div>          the Make button with its one-line reason under it;
 //       row.setReason(text, disabled): "Install a video model first" (disabled) or "One job is running · this one joins the queue".
 //   icon(name) -> <span>                    ICONS: more, download, trash, stop, queue, alert, close, plus, image, video, face
-//   moreMenu(items, opts) -> <button>      the ⋯ icon button ("More"). items: [{label, run, kbd, title, disabled, danger, href}]
+//   moreMenu(items, opts) -> <button>      the ⋯ icon button ("More"). items: [{label, run, kbd, title, disabled, danger, href, icon}]
 //       or "-" for a separator, or a function returning that list (read when it opens). opts {trash, remove, compact, label}:
 //       trash: run | {run, disabled, title} adds "Move to Trash ⌘⌫" last, separated, red (files; follow with trashResult's
 //       Undo toast); remove: {label: "Delete Mira…" | "Remove from Mac…", run, confirm: {title, text, ok}} for things that
@@ -94,7 +94,7 @@ export function openMenu(anchor, items, at = null) {
   for (const it of list) {
     if (it === "-") { menu.append(h("div", { class: "menu-sep", role: "separator" })); continue; }
     const el = h("button", { type: "button", role: "menuitem", class: `menu-item${it.danger ? " danger" : ""}`, title: it.title || null, disabled: !!it.disabled },
-      h("span", {}, it.label), it.kbd && h("kbd", {}, it.kbd));
+      it.icon && icon(it.icon), h("span", {}, it.label), it.kbd && h("kbd", {}, it.kbd));
     el.onclick = (e) => { e.stopPropagation(); close(true); if (it.href) location.hash = it.href.replace(/^#/, ""); else it.run?.(e); };
     menu.append(el);
   }
