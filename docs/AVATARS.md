@@ -10,7 +10,7 @@ design as built (`atelier/avatars.py`).
 user's prompt as the scene) keeps the person: mean face match **0.84** over 20 varied scenes, every one above 0.66,
 against **0.45** for a detailed description alone. It needs no training and no extra model, and costs ~1 s more per
 image than text to image. Three reference pictures score the same but make Qwen draw **two or three copies of the person**
-in most scenes, so only the first reference anchors the edit. **FaceFusion** afterwards (the "face lock") barely moves
+in most scenes, so each picture is drawn from one reference (taken in turn, see Variety below). **FaceFusion** afterwards (the "face lock") barely moves
 images that already started from the reference (0.84 → 0.83 mean, worst case 0.67 → 0.71) and cannot rescue
 images that did not (0.45 → 0.60). It is on by default because of video: LTX-2.5 drifts away from the start frame's face (0.47 for a 4 s clip), and the lock on every frame brings it back to 0.90.
 A per-avatar **LoRA** is not needed for this bar and cannot be trained with the installed mflux; it stays a later option.
@@ -120,7 +120,8 @@ Two problems found on the way, both fixed in the app:
   photo is refused with "Photo 2 shows 3 people…". `thumb` (`face-*.jpg`) is the face cut out of `refs[0]`: cards and
   the Avatar picker show it, so a photo avatar shows the face it means, not the whole photo. Avatars saved before this
   (2026-12-05) are counted once when listed; a group photo among them gets an `error` asking to replace it.
-- `refs[0]` is the anchor for every edit (front, clear face). All refs feed the face lock (FaceFusion averages them)
+- Each picture is drawn from one of the `portraits` (the refs whose face is at least 15 % of the picture's height, so
+  not a full-body shot; `refs[0]` always), taken in turn by seed. All refs feed the face lock (FaceFusion averages them)
   and the likeness score. Up to 4. Files get a new random suffix when replaced, so no cache shows an old face.
 - `state`: `creating` while its drawing job runs, `ready`, or `error` (the job failed or was cancelled before it drew
   anything; the server settles it when it reads the avatar).
@@ -174,6 +175,20 @@ and `generate_video`; results include `identity`.
 - Very small faces (full body far away, night) score lowest; the lock helps a little.
 - Expression and age follow the prompt; extreme ones (laughing hard, profile) lower the score but read as the same person.
 - If a stricter likeness is ever needed: a per-avatar LoRA (own mflux training adapter, ~1 h per avatar) on top of B.
+
+## Variety (2026-12-05): another photo, expression and angle per picture
+
+Before, every picture came from `refs[0]` with "keep the face exactly as in image 1": Qwen copied the reference's
+expression and head angle into every scene, and photos 2–4 changed nothing but the face lock. Now an image job with
+an avatar runs one step per picture (the model stays loaded): picture *i* uses seed + *i*, the portrait
+`portraits[(seed + i) % n]`, and a prompt that keeps the identity (face shape, features, skin, hair) but frees
+expression, head angle, pose, clothes and background. Where the scene names no expression or angle, `vary()` adds a
+random one (seeded, so a seed reproduces its picture). Group prompts free expressions and angles the same way.
+
+Measured (Turbo, Kofi from photos: front + three-quarter portraits, the full body left out; 8 scenes, same seeds,
+contact sheet `build/avatars/variety.jpg`): likeness 0.91 → **0.82** mean (min 0.70, all clearly the same person;
+ArcFace marks smiles and turned heads down, and the face lock still lifts any face below 0.75), and the faces' mutual
+similarity 0.95 → **0.81**: the old row is one frontal stare eight times, the new one laughs, smiles and turns.
 
 ## Version 2 (built 2026-12-05): group photos, several avatars, avatars in a photo
 

@@ -1,7 +1,9 @@
 """Avatars: the store, the API and the multi-step jobs, with the fake engine from test_api (no models, no FaceFusion)."""
 
 import io
+import random
 import sys
+from pathlib import Path
 
 import pytest
 from PIL import Image
@@ -62,6 +64,26 @@ def test_image_job_with_avatar_uses_its_references(seen):
     assert p["_refs"] == [str(avatars.DIR / a["id"] / a["refs"][0])]  # only the first: three made Qwen draw copies of the person
     assert "on a beach at sunset" in p["prompt"] and "image 1" in p["prompt"]
     assert p["width"] == 992 and p["height"] == 992  # the edit pipeline's 32 px grid
+
+
+def test_each_picture_is_drawn_from_another_portrait_with_its_own_expression(seen, monkeypatch):
+    sizes = iter([50, 50, 8])  # the third photo is a full-body shot: its face is too small to draw from
+
+    def embed(files, every_face=False):
+        return [{"path": str(f), "faces": 1, "embedding": [1.0, 0.0], "box": [0, 0, 10, next(sizes, 50)]} for f in files]
+
+    monkeypatch.setattr(avatars, "embed", embed)
+    a = client.post("/api/avatars", json={"name": "Ana", "photos": [png(), png(), png()]}).json()["avatar"]
+    monkeypatch.setattr(avatars.config, "FEATURES", avatars.config.FEATURES | {"face_lock": False})
+    done = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {
+        "prompt": "on a beach at sunset", "avatar": a["id"], "count": 4, "seed": 10}}).json()["id"])
+    assert done["state"] == "done" and len(done["outputs"]) == 4 and len(set(done["outputs"])) == 4
+    runs = [p for _, p in seen[-4:]]
+    used = [Path(p["_refs"][0]).name for p in runs]
+    assert used == [a["refs"][0], a["refs"][1]] * 2  # portraits in turn, never the full-body shot
+    assert [p["seed"] for p in runs] == [10, 11, 12, 13] and len({p["prompt"] for p in runs}) > 1
+    assert all(any(x in p["prompt"] for x in avatars.EXPRESSIONS) for p in runs)
+    assert avatars.vary("smiling, looking at the camera", random.Random(1)) == "smiling, looking at the camera"
 
 
 def test_face_lock_and_scores(monkeypatch):

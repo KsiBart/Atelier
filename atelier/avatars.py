@@ -16,6 +16,7 @@ No heavy imports here: engines run through the `step` callback the queue passes 
 
 import json
 import os
+import random
 import re
 import shutil
 import subprocess
@@ -32,7 +33,8 @@ from .engines import facefusion, output_path
 DIR = config.HOME / "avatars"
 DIR.mkdir(exist_ok=True)
 EMBED = Path(__file__).parent / "engines/face_embed.py"
-MAX_REFS = 4  # the first anchors the edit; all of them feed the face lock and the likeness score
+MAX_REFS = 4  # each picture is drawn from one of them in turn (portraits only); all feed the face lock and the likeness
+PORTRAIT = 0.15  # a reference is drawn from when its face is at least this share of its height (not a full-body shot)
 NAME = re.compile(r"[0-9a-f]{12}")
 _lock = threading.Lock()
 
@@ -47,12 +49,30 @@ VIEWS = [
 ]
 
 
+# Unless the prompt says otherwise, each picture gets its own expression and head angle: told to keep the face
+# "exactly" as in the reference, Qwen-Image copied its expression and angle into every scene (2026-12-05).
+EXPRESSIONS = ["a warm smile", "laughing", "a relaxed, calm look", "a thoughtful look", "a slight smile", "a focused, serious look",
+               "a playful grin", "a surprised look"]
+ANGLES = ["head turned slightly to the left", "head turned slightly to the right", "seen in three-quarter view",
+          "looking off to the side", "looking at the camera", "head tilted slightly"]
+SAYS_EXPRESSION = re.compile(r"smil|laugh|grin|frown|cry|tear|sad|angry|anger|serious|neutral|surpris|expression|scream|shout|"
+                             r"pout|wink|happy|upset|calm|scared|afraid|shock|bored|tired|sleep|yawn|kiss", re.I)
+SAYS_ANGLE = re.compile(r"look|facing|profile|turn|behind|side view|three-quarter|tilt|gaz|glanc|over (?:his|her|their) shoulder", re.I)
+
+
+def vary(scene: str, rng: random.Random) -> str:
+    """The scene, plus a random expression and head angle where it names none."""
+    scene = scene.strip().rstrip(".")
+    add = ([] if SAYS_EXPRESSION.search(scene) else [rng.choice(EXPRESSIONS)]) + ([] if SAYS_ANGLE.search(scene) else [rng.choice(ANGLES)])
+    return ", ".join([scene, *add])
+
+
 def scene_prompt(scene: str) -> str:
-    """Image 1 is the avatar's first reference. Only one: with three, Qwen-Image drew two or three copies of the person in
-    most scenes (docs/AVATARS.md). Clothes and background are freed explicitly, or the reference's t-shirt comes along."""
-    return (f"A photo of the person from image 1, {scene.strip().rstrip('.')}. Keep the face, identity and hair exactly the "
-            "same as in image 1. Their clothing, pose and background follow this description, not image 1. One person. "
-            "Realistic photograph.")
+    """Image 1 is one of the avatar's references. Only one: with three, Qwen-Image drew two or three copies of the person
+    in most scenes (docs/AVATARS.md). Expression, angle, clothes and background are freed explicitly, or they come along."""
+    return (f"A photo of the person from image 1, {scene.strip().rstrip('.')}. Keep the identity from image 1: face shape, "
+            "features, skin and hair. Their expression, head angle, pose, clothing and background follow this description, "
+            "not image 1. One person. Realistic photograph.")
 
 
 # --- the store --------------------------------------------------------------------------------------------------------
@@ -143,6 +163,7 @@ def set_refs(a: dict, photos: list[Path], found: list[dict] | None = None) -> di
         a["refs"].append(name)
     found = found or embed([d / r for r in a["refs"]])
     a["embedding"], a["state"], a["error"] = _mean([e["embedding"] for e in found if e["embedding"]]), "ready", None
+    a["portraits"] = _portraits([d / r for r in a["refs"]], found)
     _thumb(a, d / a["refs"][0], found[0].get("box") if found else None)
     return _save(a)
 
@@ -194,6 +215,30 @@ def delete(avatar_id: str) -> None:
 
 def refs(a: dict) -> list[Path]:
     return [_path(a["id"]) / r for r in a["refs"]]
+
+
+def portraits(a: dict) -> list[int]:
+    """Which references pictures are drawn from: those whose face is big enough (not a full-body shot); always the first.
+    Measured once (avatars saved before this have none yet) and kept in avatar.json."""
+    if "portraits" not in a:
+        a["portraits"] = _portraits(refs(a), embed(refs(a)))
+        _save(a)
+    return [i for i in a["portraits"] if i < len(a["refs"])] or [0]
+
+
+def _portraits(files: list[Path], found: list[dict]) -> list[int]:
+    from PIL import Image
+
+    keep = [0]
+    for i, (f, e) in enumerate(zip(files, found)):
+        if i and e.get("faces") == 1 and e.get("box"):
+            try:
+                with Image.open(f) as im:
+                    if (e["box"][3] - e["box"][1]) / im.height >= PORTRAIT:
+                        keep.append(i)
+            except OSError:  # not readable: not drawn from
+                pass
+    return keep
 
 
 # --- face embeddings ----------------------------------------------------------------------------------------------------
@@ -252,7 +297,8 @@ def group_prompt(names: list[str], scene: str, photo: bool = False) -> str:
     first = 2 if photo else 1
     which = ", ".join(f"image {first + i} is {n}" for i, n in enumerate(names))
     who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
-    keep = (f"Keep each person's face, identity and hair exactly as in their own image. Exactly {len(names) + 0} "
+    keep = (f"Keep each person's identity from their own image: face shape, features, skin and hair; their expressions "
+            f"and head angles follow the scene, not the images. Exactly {len(names)} "
             f"{'person' if len(names) == 1 else 'people'} from the images.")
     if photo:
         return (f"{which[0].upper()}{which[1:]}. In image 1: {scene.strip().rstrip('.')}. Put {who} into image 1 as described; "
@@ -261,14 +307,17 @@ def group_prompt(names: list[str], scene: str, photo: bool = False) -> str:
             "background follow this description, not the images. Realistic photograph.")
 
 
-def _image_params(team_: list[dict], p: dict, width: int, height: int, count: int, photo: Path | None = None) -> dict:
+def _image_params(team_: list[dict], p: dict, width: int, height: int, seed: int, photo: Path | None = None) -> dict:
+    """One picture: each avatar drawn from one of its portraits, taken in turn by seed, so every photo given counts."""
+    rng = random.Random(seed)
+    pick = [refs(a)[portraits(a)[seed % len(portraits(a))]] for a in team_]
     if len(team_) == 1 and photo is None:  # one avatar: the prompt measured in docs/AVATARS.md
-        prompt, refs_ = scene_prompt(p["prompt"]), [refs(team_[0])[0]]
+        prompt, refs_ = scene_prompt(vary(p["prompt"], rng)), pick
     else:
         prompt = group_prompt([a["name"] for a in team_], p["prompt"], photo=photo is not None)
-        refs_ = ([photo] if photo else []) + [refs(a)[0] for a in team_]
-    params = {"prompt": prompt, "_refs": [str(r) for r in refs_], "width": width, "height": height, "count": count,
-              "seed": p.get("seed"), "steps": p.get("steps"), "negative_prompt": p.get("negative_prompt")}
+        refs_ = ([photo] if photo else []) + pick
+    params = {"prompt": prompt, "_refs": [str(r) for r in refs_], "width": width, "height": height, "count": 1,
+              "seed": seed, "steps": p.get("steps"), "negative_prompt": p.get("negative_prompt")}
     return {k: v for k, v in params.items() if v not in (None, "")}
 
 
@@ -371,16 +420,20 @@ def run(job, step, progress) -> list[Path]:
             with Image.open(photo) as im:
                 w, h = ImageOps.exif_transpose(im).size
             p["width"], p["height"] = (_grid32(x) for x in fit(w / h, 1024 * 1024, "mlx_image"))
-        params = _image_params(team_, p, _grid32(p.get("width", 1024)), _grid32(p.get("height", 1024)),
-                               max(1, min(8, int(p.get("count", 1)))), photo)
-        files = step("mlx_image", job.model, params, lambda f, s: progress(f * (0.85 if lock else 0.97), s), outputs=[])
+        count, files = max(1, min(8, int(p.get("count", 1)))), []
+        seed = p["seed"] = int(p["seed"]) if p.get("seed") not in (None, "", -1) else random.randrange(2**31)
+        for i in range(count):  # one step per picture: each its own reference, expression and angle (the model stays loaded)
+            params = _image_params(team_, p, _grid32(p.get("width", 1024)), _grid32(p.get("height", 1024)), seed + i, photo)
+            files += step("mlx_image", job.model, params | {"_index": i},
+                          lambda f, s, i=i: progress((i + f) / count * (0.85 if lock else 0.97), s), outputs=[])
         if lock:  # a photo may show other people: then only the avatars' own faces are locked
             _lock_faces(team_, files, step, progress, 0.85, 0.12, enhance=True, notes=notes, per_face=photo is not None)
         job.outputs[:] = [str(f.relative_to(config.OUTPUTS)) for f in files]
     else:  # video
         given = bool(p.get("image"))
         if not given:  # a start frame of the avatar(s) in the scene, at the video's shape
-            frame = step("mlx_image", start_model(p), _image_params(team_, p, _grid32(p["width"]), _grid32(p["height"]), 1),
+            seed = int(p["seed"]) if p.get("seed") not in (None, "", -1) else random.randrange(2**31)
+            frame = step("mlx_image", start_model(p), _image_params(team_, p, _grid32(p["width"]), _grid32(p["height"]), seed),
                          lambda f, s: progress(f * 0.3, f"Start frame · {s}"), outputs=[])[0]
             if lock:
                 _lock_faces(team_, [frame], step, progress, 0.3, 0.03, enhance=True, notes=notes)
