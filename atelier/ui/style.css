@@ -1430,3 +1430,11 @@ dialog.av-sheet:not([open]) { display: none; }
 .icomposer .clip-row.stack .vseg { display: flex; }
 .icomposer .clip-row.stack .vseg button { flex: auto; justify-content: center; padding: 0 6px; }
 .icomposer .vseg button { padding: 0 10px; }
+/* Strip tile bottom row (R2 Image): age · model and the "n · Compare" chip share it and never overlap; the likeness /
+   Edited badge keeps the top row to itself */
+.strip .thumb .thumb-foot { position: absolute; bottom: 6px; left: 6px; right: 6px; display: flex; align-items: flex-end; gap: 4px; pointer-events: none; }
+.strip .thumb .thumb-foot:empty { display: none; }
+.strip .thumb .thumb-foot > * { position: static; pointer-events: auto; }
+.strip .thumb .thumb-foot .badge.meta { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.strip .thumb .thumb-foot .count { flex: none; margin-left: auto; }
+.strip .thumb .thumb-foot:has(.compare-btn) .badge.meta { display: none; } /* a run of several: Compare takes the row; age and model stay in the tooltip */

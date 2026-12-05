@@ -2,7 +2,7 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, errorCard, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
+import { button, errorCard, faceLockLine, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
 import { newAvatar } from "./avatars.js";
 import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
@@ -246,6 +246,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
         const acts = resultActions(kind, sel, at, onReuse, actions);
         const el = resultToolbar(sel, { index: at, ...acts, caption: look.caption?.(sel, at),
           trash: { run: () => trashResult(sel, at), disabled: busy, title: busy ? "Wait for the run to finish" : null } });
+        const lock = faceLockLine(sel); // "Face not locked · <reason>" between the caption and the buttons (R2 FaceFusion)
+        if (lock) el.querySelector(".result-acts")?.before(lock);
         shown.els[0].oncontextmenu = (e) => { e.preventDefault(); el.querySelector("[aria-haspopup=menu]").openAt(e.clientX, e.clientY); };
         tools = { key: toolKey, el, job: sel, index: at, more: acts.more };
       }
@@ -301,15 +303,17 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
             h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)), tile?.(j).info)] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`,
-          title: look.meta ? [j.params.prompt, `${ago(j.finished || j.created)}${ago(j.finished || j.created) === "now" ? "" : " ago"}`].filter(Boolean).join(" · ") : j.params.prompt || "",
+          title: look.meta || j.outputs.length > 1 ? [j.params.prompt, `${ago(j.finished || j.created)}${ago(j.finished || j.created) === "now" ? "" : " ago"}`, !look.meta && shortModel(j.model)].filter(Boolean).join(" · ") : j.params.prompt || "",
           role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": tile?.(j).label || j.params.prompt || kindLabel(j.kind),
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           thumb(j.outputs[0]),
           j.id === sel?.id && h("span", { class: "check", "aria-label": "Shown" }),
-          tile ? tile(j).info : !busy && h("span", { class: "badge meta" }, look.meta?.(j) || `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
+          tile && tile(j).info,
           badge(j),
-          j.outputs.length > 1 && (busy ? h("span", { class: "count" }, j.outputs.length)
-            : h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${j.outputs.length} · Compare`)),
+          // one bottom row: age · model gives way to the "n · Compare" chip, so neither covers the likeness badge on top
+          h("span", { class: "thumb-foot" }, !tile && !busy && h("span", { class: "badge meta" }, look.meta?.(j) || `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
+            j.outputs.length > 1 && !busy && h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${j.outputs.length} · Compare`)),
+          busy && j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
           busy && h("span", { class: "live" }, pct(j.progress)))];
       }),
     );
