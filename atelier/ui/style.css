@@ -711,8 +711,6 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .settings-index .search svg { width: 15px; height: 15px; }
 .settings-index input[type=search] { width: 100%; height: 34px; padding: 0 10px 0 32px; font-size: 13px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; outline: none; }
 .settings-index input[type=search]:focus { border-color: var(--accent); }
-.settings-none { margin: -4px 10px 8px; color: var(--muted); font-size: 12px; }
-.settings-none:empty { display: none; }
 .settings-link { display: flex; justify-content: space-between; align-items: center; padding: 9px 10px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); text-align: left; cursor: pointer; font-weight: 500; }
 .settings-link:hover { background: var(--panel-2); color: var(--text); }
 .settings-link.on { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--text); font-weight: 600; }
@@ -737,7 +735,19 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .set-row .hint { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 18px; }
 .set-row .ctl { display: flex; gap: 8px; justify-content: flex-end; align-items: center; min-width: 0; }
 .set-row .ctl select { width: 100%; height: 30px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
-.set-row.hit { border-radius: var(--radius); box-shadow: inset 0 0 0 2px var(--focus); }
+/* search (board S3): every match in one list, grouped by section; the index counts the hits */
+.settings-results { display: flex; flex-direction: column; gap: 4px; max-width: 716px; }
+.settings-results[hidden], .s-head { display: none; }
+.settings-results h2 { margin: 0; font-size: 20px; line-height: 26px; font-weight: 680; }
+.settings-results .sub { margin: 0; }
+.settings-body.searching { gap: 22px; }
+.settings-body.searching .settings-pane { gap: 8px; }
+.settings-body.searching .settings-pane > :is(h2, .sub, .banner), .settings-body.searching .s-out { display: none; }
+.settings-body.searching .s-head { display: flex; align-items: baseline; gap: 12px; margin: 0 0 0 4px; font-size: 13px; font-weight: 600; color: var(--muted); }
+.settings-body.searching .set-gh { display: none; }
+.settings-body mark { background: color-mix(in srgb, var(--accent) 28%, transparent); color: inherit; border-radius: 3px; padding: 0 1px; }
+.settings-index.searching .settings-link.hit { color: var(--text); }
+.s-count { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 650; display: grid; place-items: center; }
 .set-tag { padding: 0 6px; border: 1px solid var(--border); border-radius: 6px; font-size: 11.5px; line-height: 18px; font-weight: 560; color: var(--muted); }
 .set-tag.custom { border-color: transparent; background: color-mix(in srgb, var(--warn) 12%, transparent); color: var(--warn); font-weight: 600; }
 .set-link { display: inline-flex; align-items: center; min-height: 28px; padding: 5px 2px; border: 0; background: none; color: var(--accent); font: 560 13px var(--font); white-space: nowrap; cursor: pointer; text-decoration: none; }
@@ -1024,8 +1034,9 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .switch-row.off .sw-text b { color: var(--muted); }  /* muted colour, not opacity: the reason stays 4.5:1 */
 .switch-row.off .switch i { cursor: default; background: color-mix(in srgb, var(--border) 60%, transparent); }
 .switch input:focus-visible + i { outline: 2px solid var(--focus); outline-offset: 2px; }
-.saved-tick { margin-left: 8px; color: var(--ok); font-size: 12px; font-weight: 600; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.saved-tick { margin-left: 8px; flex: none; color: var(--ok); font-size: 12px; font-weight: 600; white-space: nowrap; text-transform: none; letter-spacing: 0; }
 .saved-tick:empty { display: none; }
+.set-row .ctl > .saved-tick { margin: 0 4px 0 0; }
 .lock-note { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--warn); font-size: 12.5px; line-height: 18px; }
 .lock-note svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
 .close-esc kbd { background: none; padding: 0; color: var(--muted); font-weight: 500; }
