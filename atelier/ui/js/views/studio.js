@@ -1,7 +1,7 @@
 // The shared two-column layout: a controls column (built by each view) and a canvas showing the
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
-import { api, avatarOf, jobsOf, screenOf, state, subscribe } from "../store.js";
+import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
 import { deleteButton, downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
 import { extendButton } from "./extend.js";
 
@@ -217,31 +217,43 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
 
 // The strip's label for a result: Edited, or the avatar in it with its likeness (face match 0-1, >0.5 = same person)
 export function badge(j) {
-  const p = j.params;
-  if (p.edit_image) return h("span", { class: "badge" }, "Edited");
-  if (p.extend) return h("span", { class: "badge", title: p.prompt || "" }, "Extended");
-  if (!p.avatar) return null;
-  const score = (p.identity || []).filter((x) => x != null);
-  return h("span", { class: "badge", title: score.length ? "Face match with the avatar (above 0.5: the same person)" : "" },
-    [avatarOf(p.avatar)?.name || "Avatar", score.length && Math.min(...score).toFixed(2)].filter(Boolean).join(" · "));
+  const p = j.params, team = teamOf(p);
+  if (!team.length) return p.edit_image ? h("span", { class: "badge" }, "Edited") : p.extend ? h("span", { class: "badge", title: p.prompt || "" }, "Extended") : null;
+  // each avatar with its lowest likeness over the run's outputs: "Mira 0.86 · Tomas 0.81"
+  const low = (id) => Math.min(...(j.outputs.length ? j.outputs : [0]).map((_, i) => likeness(p, i)[id]).filter((x) => x != null));
+  return h("span", { class: "badge", title: "Face match with each avatar (above 0.5: the same person)" },
+    team.map((id) => [avatarOf(id)?.name || "Avatar", Number.isFinite(low(id)) && low(id).toFixed(2)].filter(Boolean).join(" ")).join(" · "));
 }
 
-// "Avatar": put the same person in the picture (Avatars screen). With FaceFusion installed, its face is locked on afterwards.
+// "Avatars": put up to MAX_TEAM of the same people in the picture (Avatars screen), in the order picked. With FaceFusion
+// installed, each one's face is locked on afterwards.
 export function avatarPicker(form, rebuild) {
   const ready = state.avatars.filter((a) => a.state === "ready");
-  if (form.avatar && !ready.some((a) => a.id === form.avatar)) form.avatar = null;
-  if (!ready.length) return h("div", { class: "field" }, h("label", {}, "Avatar"), h("a", { class: "sub", href: "#avatars" }, "Create an avatar to keep the same person in every picture ›"));
-  const chip = (a) => h("button", { class: `chip avatar-chip${(form.avatar ?? null) === (a?.id ?? null) ? " on" : ""}`, title: a?.description || "",
-    onclick: () => { form.avatar = a?.id ?? null; rebuild(); } }, a ? [h("img", { src: a.face_url || a.urls[0], alt: "" }), a.name] : "None");
+  form.avatars = (form.avatars || []).filter((id) => ready.some((a) => a.id === id));
+  if (!ready.length) return h("div", { class: "field" }, h("label", {}, "Avatars"), h("a", { class: "sub", href: "#avatars" }, "Create an avatar to keep the same person in every picture ›"));
+  const full = form.avatars.length >= MAX_TEAM;
+  const chip = (a) => {
+    const on = a ? form.avatars.includes(a.id) : !form.avatars.length;
+    return h("button", { class: `chip avatar-chip${on ? " on" : ""}`, disabled: !!a && !on && full, title: a ? (!on && full ? `${MAX_TEAM} at most` : a.description || "") : "",
+      onclick: () => { form.avatars = !a ? [] : on ? form.avatars.filter((x) => x !== a.id) : [...form.avatars, a.id]; rebuild(); } },
+      a ? [h("img", { src: a.face_url || a.urls[0], alt: "" }), a.name] : "None");
+  };
   const ff = state.models.find((m) => m.id === "facefusion")?.status.state === "installed";
   const lock = h("input", { type: "checkbox", checked: form.face_lock !== false });
   lock.onchange = () => (form.face_lock = lock.checked);
+  const n = form.avatars.length;
   return h("div", { class: "avatar-pick" },
     h("div", { class: "field" },
-      h("label", {}, "Avatar", form.avatar && !ff && h("output", {}, h("a", { href: "#models" }, "Install FaceFusion for the closest likeness"))),
+      h("label", {}, "Avatars", h("output", {}, n && !ff ? h("a", { href: "#models" }, "Install FaceFusion for the closest likeness") : n > 1 ? "use their names in the prompt" : `up to ${MAX_TEAM}, 2 work best`)),
       h("div", { class: "chips" }, chip(null), ready.map(chip))),
-    form.avatar && ff && h("label", { class: "toggle", title: "FaceFusion puts the avatar's face onto the result: the closest likeness, a few seconds more" }, lock, "Lock the face"));
+    n > 0 && ff && h("label", { class: "toggle", title: "FaceFusion puts each avatar's face onto its person in the result: the closest likeness, a few seconds more" }, lock, n > 1 ? "Lock the faces" : "Lock the face"));
 }
+
+// "Mira", "Mira and Tomas", "Mira, Tomas and Kofi"
+export const teamNames = (ids) => {
+  const n = ids.map((id) => avatarOf(id)?.name || "Avatar");
+  return n.length > 1 ? `${n.slice(0, -1).join(", ")} and ${n.at(-1)}` : n[0] || "";
+};
 
 // "Loading model · 12 of 66 GB": the model is being read from disk (engines.read_ahead) -> 12/66, else null
 const loading = (job) => { const m = /(\d+) of (\d+) GB/.exec(job.stage || ""); return m ? m[1] / m[2] : job.stage?.startsWith("Loading model") ? 0 : null; };

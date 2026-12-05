@@ -1,6 +1,6 @@
 // Small DOM helpers shared by all views. No framework: `h(tag, props, ...children)` builds elements.
 
-import { api, state } from "./store.js";
+import { api, likeness, state, teamOf } from "./store.js";
 import { useButtons } from "./views/studio.js";
 
 export function h(tag, props = {}, ...children) {
@@ -150,8 +150,9 @@ export function lightbox(job, { onReuse, index = 0 } = {}) {
   document.addEventListener("keydown", esc);
   const p = job.params;
   const rows = [
-    ["Avatar", p.avatar && (state.avatars.find((x) => x.id === p.avatar)?.name || "deleted")],
-    ["Likeness", p.identity?.some((x) => x != null) && p.identity.map((x) => (x == null ? "no face" : x.toFixed(2))).join(", ")],
+    ["Avatars", teamOf(p).map((id) => state.avatars.find((x) => x.id === id)?.name || "deleted").join(", ")],
+    ["Likeness", (p.identity || []).some((x) => x != null) && (p.identity || []).map((_, i) => Object.entries(likeness(p, i))
+      .map(([id, x]) => `${teamOf(p).length > 1 ? `${state.avatars.find((a) => a.id === id)?.name || "?"} ` : ""}${x == null ? "no face" : x.toFixed(2)}`).join(" · ")).join(", ")],
     ["Face lock", p.face_lock_note],
     ["Extend", p.extend_note],
     ["Model", job.model], ["Seed", p.seed], ["Size", p.width && `${p.width}×${p.height}`],

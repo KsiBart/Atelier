@@ -20,7 +20,7 @@ export function galleryView() {
       ? done.map((j) => {  // one tile per run; a run of several images is a stack that opens as a carousel
           const n = j.outputs.length, all = n > 1 ? null : 0;
           return h("div", { class: `thumb${n > 1 ? " stack" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "", onclick: () => openInStudio(j, 0) },
-            media(j.outputs[0]), j.params.avatar || j.params.edit_image || j.params.extend ? badge(j) : j.kind !== "image" && h("span", { class: "badge" }, { video: "Video", faceswap: "Face swap", avatar: "Avatar references", upscale: `Upscaled ×${j.params.scale_used || j.params.scale}`, remove_background: "Background removed" }[j.kind]),
+            media(j.outputs[0]), j.params.avatar || j.params.avatars || j.params.edit_image || j.params.extend ? badge(j) : j.kind !== "image" && h("span", { class: "badge" }, { video: "Video", faceswap: "Face swap", avatar: "Avatar references", upscale: `Upscaled ×${j.params.scale_used || j.params.scale}`, remove_background: "Background removed" }[j.kind]),
             n > 1 && h("span", { class: "count" }, n),
             downloadButton(j, { index: all }), deleteButton(j, { index: all, title: n > 1 ? `Delete all ${n} images from the app and the disk` : undefined }));
         })

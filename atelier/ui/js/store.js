@@ -79,6 +79,15 @@ export const api = {
 
 function setJob(job) { if (!state.jobs.has(job.id)) { state.jobs.set(job.id, job); emit("jobs"); } }
 export const avatarOf = (id) => state.avatars.find((a) => a.id === id);
+export const MAX_TEAM = 3; // avatars in one picture or video (avatars.MAX_TEAM on the server)
+// A job's avatars: params.avatars (several), or params.avatar (one, as before)
+export const teamOf = (p) => p?.avatars || (p?.avatar ? [p.avatar] : []);
+// Each avatar's likeness in output i: {id: score} for several, a plain number for one
+export function likeness(p, i = 0) {
+  const x = p.identity?.[i];
+  if (x == null) return {};
+  return typeof x === "number" ? { [teamOf(p)[0]]: x } : x;
+}
 
 export const setting = (key) => state.settings?.values[key];
 

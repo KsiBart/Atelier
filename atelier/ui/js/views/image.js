@@ -1,12 +1,12 @@
 import { state } from "../store.js";
 import { dropZone, h, slider } from "../ui.js";
-import { aspectOf, avatarPicker, fit, generate, modelPicker, promptExamples, restore, studio } from "./studio.js";
-import { avatarOf } from "../store.js";
+import { aspectOf, avatarPicker, fit, generate, modelPicker, promptExamples, restore, studio, teamNames } from "./studio.js";
+import { teamOf } from "../store.js";
 
 const SIZES = { "1:1": [1024, 1024], "4:3": [1184, 880], "3:4": [880, 1184], "16:9": [1360, 768], "9:16": [768, 1360], "2K": [2048, 2048] };
 
 // Kept across tab switches so the prompt is never lost.
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "1:1", width: 1024, height: 1024, steps: 40, guidance: 1, seed: "", count: 1, image: null, aspect: null, strength: 0.6, edit_image: null, avatar: null, face_lock: true };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "1:1", width: 1024, height: 1024, steps: 40, guidance: 1, seed: "", count: 1, image: null, aspect: null, strength: 0.6, edit_image: null, avatars: [], face_lock: true };
 // "Original": the start image's shape at the model's default ~1 MP, on Qwen-Image's grid (engines.GRID)
 const PIXELS = 1024 * 1024, GRID = [16, 256, 2048];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
@@ -25,11 +25,13 @@ export function imageView() {
   const build = () => {
     const picker = modelPicker("image", Object.assign(form, { onModel: build }));
     const m = state.models.find((x) => x.id === form.model);
-    const av = avatarOf(form.avatar); // an avatar: the prompt is the scene, the person comes from the avatar
-    if (av) form.edit_image = null;
+    // avatars: the prompt is the scene (or, with a photo, what to do in it); the people come from the avatars
+    const av = form.avatars?.length ? teamNames(form.avatars) : "";
     const edit = !!form.edit_image; // with a photo the prompt is an instruction and the job edits that photo
     go.textContent = edit ? "Edit photo" : "Generate";
-    const prompt = h("textarea", { placeholder: edit ? "Change her jacket to a red raincoat…" : av ? "On a beach at sunset, white linen shirt, waist-up…" : "A cinematic portrait of…", autofocus: true }, form.prompt);
+    const many = form.avatars?.length > 1;
+    const prompt = h("textarea", { autofocus: true, placeholder: edit && av ? `Put ${av} into the photo: "${many ? "they sit on the bench, talking" : "sitting on the bench, reading"}"…`
+      : edit ? "Change her jacket to a red raincoat…" : many ? `${av} play chess in a café, autumn light…` : av ? "On a beach at sunset, white linen shirt, waist-up…" : "A cinematic portrait of…" }, form.prompt);
     prompt.oninput = () => (form.prompt = prompt.value);
     prompt.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) go.click(); }; // a handler that returns false cancels the key
     const neg = h("input", { type: "text", placeholder: "Things to avoid (optional)", value: form.negative_prompt });
@@ -48,11 +50,12 @@ export function imageView() {
     };
     controls.replaceChildren(...[
       h("h1", {}, "Image"),
-      h("p", { class: "sub" }, edit ? "Edits your photo: the person, pose and background stay as they are." : av ? `${av.name} in any scene: describe where, what they wear and do.` : m ? m.description : "Text to image"),
+      h("p", { class: "sub" }, edit && av ? `Puts ${av} into your photo; the place and anyone in it stay.` : edit ? "Edits your photo: the person, pose and background stay as they are."
+        : av ? `${av} in any scene: describe where, what they wear and do.` : m ? m.description : "Text to image"),
       picker,
-      !edit && avatarPicker(form, build),
+      avatarPicker(form, build),
       h("div", { class: "field" }, h("label", {}, edit ? "What to change" : av ? "Scene" : "Prompt", !edit && !av && promptExamples("image", form, SIZES, build), h("output", {}, "⌘↩ to generate")), prompt),
-      !av && h("div", { class: "field" }, h("label", {}, "Start from a photo (optional)"),
+      h("div", { class: "field" }, h("label", {}, av ? "Into a photo (optional)" : "Start from a photo (optional)"),
         dropZone({ label: "Your photo", hint: "Drop a photo to edit it, or click to choose", value: form.edit_image, onChange: (n) => { form.edit_image = n; build(); } })),
       !edit && h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
       slider("Images", form, "count", { min: 1, max: 8 }),
@@ -69,16 +72,16 @@ export function imageView() {
   };
   go.onclick = () => {
     const { prompt, negative_prompt, width, height, steps, guidance, seed, count, strength, edit_image } = form;
-    const avatar = edit_image ? null : form.avatar;
-    const image = edit_image || avatar ? null : form.image; // an edit starts from the photo alone
+    const avatars = form.avatars?.length ? form.avatars : null;
+    const image = edit_image || avatars ? null : form.image; // an edit starts from the photo alone
     const shape = image && form.ratio === "Original" ? "original" : null; // the server sizes it from the image
-    generate("image", form, { prompt, negative_prompt, width, height, shape, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null, edit_image, avatar, face_lock: avatar ? form.face_lock : null }, go);
+    generate("image", form, { prompt, negative_prompt, width, height, shape, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null, edit_image, avatars, face_lock: avatars ? form.face_lock : null }, go);
   };
   build();
   return studio("image", controls, {
-    onReuse: (job) => { restore(form, { edit_image: null, avatar: null, ...job.params, ...(job.params.extend && { image: null }), model: job.model }, SIZES); measure(build); build(); },
+    onReuse: (job) => { restore(form, { edit_image: null, ...job.params, ...(job.params.extend && { image: null }), avatars: teamOf(job.params), model: job.model }, SIZES); measure(build); build(); },
     onInput: (p) => { // Refine in Image (image to image again) or Edit in Image (the result as the photo to edit)
-      restore(form, { edit_image: null, avatar: null, ...p }, SIZES); measure(build); build();
+      restore(form, { edit_image: null, avatars: [], ...p }, SIZES); measure(build); build();
       if (p.edit_image) setTimeout(() => controls.querySelector("textarea")?.focus()); // once on screen: type what to change
     },
   });
@@ -86,7 +89,7 @@ export function imageView() {
 
 // Avatars → "Use in Image": a new picture of that person
 export function useAvatarInImage(id) {
-  Object.assign(form, { avatar: id, edit_image: null, image: null, prompt: "" });
+  Object.assign(form, { avatars: [id], edit_image: null, image: null, prompt: "" });
   if (form.ratio === "Original") { form.ratio = "3:4"; [form.width, form.height] = SIZES["3:4"]; }
   location.hash = "image";
 }
