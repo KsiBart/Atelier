@@ -40,14 +40,14 @@ function openSheet(tab) {
   if (tab) form.from = tab;
   document.querySelector("dialog.av-sheet")?.remove();
   const dlg = h("dialog", { class: "sheet av-sheet", "aria-labelledby": "av-sheet-title" });
-  const close = () => { dlg.close(); dlg.remove(); };
+  const from = document.activeElement;
+  const close = () => { dlg.close(); dlg.remove(); if (from?.isConnected) from.focus(); };
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); }); // Esc
-  const go = button("primary", "", { kbd: "⌘↩", cls: "av-go" });
+  const go = button("primary", "Draw avatar", { kbd: "⌘↩" });
   const ready = () => form.name.trim() && (form.from === "describe" ? form.description.trim() : form.person && form.consent);
   const update = () => {
     const who = form.name.trim() || "avatar";
-    go.querySelector("span")?.remove();
-    go.prepend(h("span", {}, `Draw ${who}`));
+    go.querySelector("span").textContent = `Draw ${who}`;
     go.disabled = !ready();
     go.title = go.disabled ? (!form.name.trim() ? "Give the avatar a name" : form.from === "describe" ? "Describe what they look like"
       : !form.person ? "Add photos and pick the person" : "Tick that the person is fictional or agreed to it") : "";
