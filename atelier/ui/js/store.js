@@ -1,7 +1,7 @@
 // App state + the server connection. Views read `state` and re-render on `subscribe`.
 
 let promptsCache; // example prompts, loaded once per window
-export const state = { models: [], avatars: [], jobs: new Map(), system: null, history: [], settings: null, updates: null, brand: {} };
+export const state = { models: [], avatars: [], jobs: new Map(), system: null, history: [], settings: null, updates: null, brand: {}, waiting: [] }; // waiting: queued ids in run order (the server's)
 // The product's shown name, from brand/brand.json (one file for the whole app; see its _about).
 export const brandName = () => state.brand.name ?? "";
 const listeners = new Set();
@@ -49,8 +49,8 @@ export const api = {
   // Move to Trash: outputs to the Trash (all of them: the whole run goes) -> undo token; untrash puts them back
   trash: async (id, indices) => { const r = await call("POST", `/api/jobs/${id}/trash`, { indices }); if (r.job) state.jobs.set(id, r.job); else state.jobs.delete(id); emit("jobs"); return r.undo; },
   untrash: async (id, undo) => { state.jobs.set(id, await call("POST", `/api/jobs/${id}/untrash`, { undo })); emit("jobs"); },
-  waiting: () => call("GET", "/api/queue").then((r) => r.waiting),
-  reorder: (ids) => call("PUT", "/api/queue", { waiting: ids }).then((r) => r.waiting),
+  waiting: () => call("GET", "/api/queue").then((r) => { state.waiting = r.waiting; emit("queue"); return r.waiting; }),
+  reorder: (ids) => call("PUT", "/api/queue", { waiting: ids }).then((r) => { state.waiting = r.waiting; emit("queue"); return r.waiting; }),
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
   favourite: async (id, on) => { const job = await call("POST", `/api/jobs/${id}/favourite`, { on }); state.jobs.set(id, job); emit("jobs"); },
   useResult: (id, index = 0) => call("POST", `/api/jobs/${id}/use?index=${index}`),

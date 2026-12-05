@@ -371,13 +371,21 @@ export function galleryView() {
     actions: [{ label: "Make an image", icon: I.reuse, run: () => (location.hash = "image") }, { label: "Make a video", icon: I.video, run: () => (location.hash = "video") }],
     foot: ["Saved in your outputs folder · ", h("button", { type: "button", class: "g-link", onclick: () => api.open("outputs").catch(oops) }, "Show in Finder")] });
 
+  // the queue's run order is the server's (the drawer can reorder it); jobs it does not list yet go last, oldest first
+  const queuePos = (j) => (state.waiting.includes(j.id) ? state.waiting.indexOf(j.id) : 1e6 + j.created);
+  const queuedInOrder = () => jobsOf("").filter((x) => x.state === "queued").sort((a, b) => queuePos(a) - queuePos(b));
+  let queuedSeen = null;
+  const askOrder = () => { // a job joined or left the queue: ask for the order again, as the drawer does
+    const ids = jobsOf("").filter((x) => x.state === "queued").map((x) => x.id).sort().join();
+    if (ids !== queuedSeen) { queuedSeen = ids; if (ids) api.waiting().catch(() => {}); }
+  };
   // a running or waiting job: a placeholder first in Today, its progress updated in place
   const pendTile = (j) => h("div", { class: "g-tile g-pend", role: "option", "aria-selected": "false", "data-pend": j.id, onclick: () => openInStudio(j, 0) },
     h("b"), h("small"), h("span", { class: "g-pbar" }, h("i")));
   const syncPending = () => groups.querySelectorAll(".g-pend").forEach((el) => {
     const j = state.jobs.get(el.dataset.pend);
     if (!j) return;
-    const parts = statusText(j).split(" · "), waiting = jobsOf("").filter((x) => x.state === "queued").reverse();
+    const parts = statusText(j).split(" · "), waiting = queuedInOrder();
     const head = j.state === "queued" ? `${kindLabel(j.kind)} · waiting` : parts[0];
     const sub = j.state === "queued" ? `#${waiting.indexOf(j) + 1} in queue` : parts.find((x) => /left$/.test(x)) || parts[1];
     el.querySelector("b").textContent = head;
@@ -394,7 +402,7 @@ export function galleryView() {
     const f = filters();
     const list = all.filter((j) => matches(j, f));
     const pending = fav ? [] : jobsOf("").filter((j) => (j.state === "running" || j.state === "queued") && matches(j, f))
-      .sort((a, b) => (b.state === "running") - (a.state === "running") || a.created - b.created); // running, then the queue in order
+      .sort((a, b) => (b.state === "running") - (a.state === "running") || queuePos(a) - queuePos(b)); // running, then the queue in order
     syncTokens();
     renderInfo();
     syncPending();
@@ -422,7 +430,7 @@ export function galleryView() {
     const back = (focused && tileOf(focused)) || null;
     if (back) { tiles().forEach((t) => (t.tabIndex = t === back ? 0 : -1)); back.focus({ preventScroll: true }); }
   };
-  const off = subscribe((w) => (w === "jobs" || w === "models" || w === "avatars") && render());
+  const off = subscribe((w) => { if (w === "jobs") askOrder(); if (w === "jobs" || w === "models" || w === "avatars" || w === "queue") render(); });
   const keys = (e) => {
     const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
     const box = document.querySelector(".lightbox");
@@ -452,6 +460,7 @@ export function galleryView() {
   const page = h("div", { class: "page g-page" }, h("h1", {}, "Gallery"), toolbar, tokens, groups);
   const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, h("div", { class: "g-col" }, page, bar), pane);
   infoBtn.setAttribute("aria-pressed", String(info));
+  askOrder();
   render();
   const seen = () => localStorage.setItem("gallery.seen", String(Date.now() / 1000));
   window.addEventListener("pagehide", seen); // quitting or reloading on the Gallery counts as a visit too
