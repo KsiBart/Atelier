@@ -7,7 +7,7 @@ import { enhancer } from "./enhance.js";
 const SIZES = { "1:1": [1024, 1024], "4:3": [1184, 880], "3:4": [880, 1184], "16:9": [1360, 768], "9:16": [768, 1360], "2K": [2048, 2048] };
 
 // Kept across tab switches so the prompt is never lost.
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "1:1", width: 1024, height: 1024, steps: 40, guidance: 1, seed: "", count: 1, image: null, aspect: null, strength: 0.6, edit_image: null, avatars: [], face_lock: true, style: "" };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "1:1", width: 1024, height: 1024, steps: 40, guidance: 1, seed: "", count: 1, image: null, aspect: null, strength: 0.6, edit_image: null, avatars: [], face_lock: true, vary_expression: true, vary_hair: false, style: "" };
 // "Original": the start image's shape at the model's default ~1 MP, on Qwen-Image's grid (engines.GRID)
 const PIXELS = 1024 * 1024, GRID = [16, 256, 2048];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
@@ -98,7 +98,7 @@ export function imageView() {
     const avatars = form.avatars?.length ? form.avatars : null;
     const image = edit_image || avatars ? null : form.image; // an edit starts from the photo alone
     const shape = image && form.ratio === "Original" ? "original" : null; // the server sizes it from the image
-    generate("image", form, { prompt, style, negative_prompt, width, height, shape, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null, edit_image, avatars, face_lock: avatars ? form.face_lock : null }, go);
+    generate("image", form, { prompt, style, negative_prompt, width, height, shape, steps, guidance, seed: seed === "" ? null : Number(seed), count, image, strength: image ? strength : null, edit_image, avatars, face_lock: avatars ? form.face_lock : null, ...(avatars?.length === 1 && { vary_expression: form.vary_expression !== false, vary_hair: !!form.vary_hair }) }, go);
   };
   build();
   return studio("image", controls, {

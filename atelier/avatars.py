@@ -52,28 +52,46 @@ VIEWS = [
 # Unless the prompt says otherwise, each picture gets its own expression and head angle: told to keep the face
 # "exactly" as in the reference, Qwen-Image copied its expression and angle into every scene (2026-12-05).
 EXPRESSIONS = ["a serious look, mouth closed", "laughing out loud, mouth open", "surprised, eyebrows raised, mouth slightly open",
-               "a thoughtful look, eyes looking down", "a calm, neutral face, lips together", "talking, mid-sentence",
-               "eyes closed, relaxed", "focused, slight frown"]  # distinct on purpose: four kinds of smile all came out as her photo's smile
+               "a thoughtful look, eyes looking down", "talking, mid-sentence", "eyes closed, relaxed",
+               "focused, slight frown"]  # distinct on purpose: four kinds of smile all came out as her photo's smile
 ANGLES = ["face in profile", "three-quarter view, face turned away to the side", "looking back over the shoulder",
-          "looking up and away from the camera", "head tilted to one side", "looking straight at the camera"]
+          "looking up and away from the camera", "head tilted to one side"]  # no "calm" or "at the camera": that is the default look
 SAYS_EXPRESSION = re.compile(r"smil|laugh|grin|frown|cry|tear|sad|angry|anger|serious|neutral|surpris|expression|scream|shout|"
                              r"pout|wink|happy|upset|calm|scared|afraid|shock|bored|tired|sleep|yawn|kiss", re.I)
 SAYS_ANGLE = re.compile(r"look|facing|profile|turn|behind|side view|three-quarter|tilt|gaz|glanc|over (?:his|her|their) shoulder", re.I)
+# Vary hairstyle (an option): the style changes, the colour stays (it is part of who they are).
+HAIRSTYLES = ["hair tied back in a high ponytail", "hair up in a bun on top of the head", "hair in a single braid",
+              "hair slicked back, wet look", "hair loose and windswept", "hair half up, half down"]
 
 
-def vary(scene: str, rng: random.Random) -> str:
-    """The scene, plus a random expression and head angle where it names none."""
-    scene = scene.strip().rstrip(".")
-    add = ([] if SAYS_EXPRESSION.search(scene) else [f"Expression: {rng.choice(EXPRESSIONS)}"]) + \
-          ([] if SAYS_ANGLE.search(scene) else [f"Pose: {rng.choice(ANGLES)}"])
-    return ". ".join([scene, *add])
+def vary(scene: str, job_seed: int, index: int = 0, expression: bool | None = None, hair: bool = False) -> str:
+    """The scene for picture `index` of a job, plus an expression, head angle and (hair) hairstyle. The lists are
+    shuffled once per job, so its pictures never repeat one while the list lasts. expression None: added only where the
+    scene names none. True (the Vary expression switch): the first picture keeps what the scene names; the later ones
+    drop the scene's phrases that name one and get their own (said "instead of" both lost to a helper's "calm
+    expression, looking toward the camera", 2026-12-05). False: none added."""
+    rng = random.Random(job_seed)
+    pools = [rng.sample(p, len(p)) for p in (EXPRESSIONS, ANGLES, HAIRSTYLES)]
+    pick = [p[index % len(p)] for p in pools]
+    parts = [x.strip() for x in scene.strip().rstrip(".").split(",")]
+    add = []
+    for says, chosen, label in ((SAYS_EXPRESSION, pick[0], "Expression"), (SAYS_ANGLE, pick[1], "Pose")):
+        named = any(says.search(x) for x in parts)
+        if expression is False or (named and (expression is None or index == 0)):
+            continue
+        parts = parts[:1] + [x for x in parts[1:] if not says.search(x)]  # the first phrase is the scene itself: kept
+        add.append(f"{label}: {chosen}" + (f", instead of the {label.lower()} described above" if says.search(parts[0]) else ""))
+    if hair:
+        add.append(f"Hairstyle: {pick[2]}, same hair colour")
+    return ". ".join([", ".join(parts), *add])
 
 
-def scene_prompt(scene: str) -> str:
+def scene_prompt(scene: str, hair: bool = False) -> str:
     """Image 1 is one of the avatar's references. Only one: with three, Qwen-Image drew two or three copies of the person
     in most scenes (docs/AVATARS.md). Expression, angle, clothes and background are freed explicitly, or they come along."""
     return (f"A photo of the person from image 1, {scene.strip().rstrip('.')}. The expression and head angle are new, not "
-            "the ones in image 1. Keep the identity from image 1: face shape, features, skin and hair. Their pose, clothing "
+            "the ones in image 1. Keep the identity from image 1: face shape, features, skin and "
+            f"{'hair colour, with the hairstyle described' if hair else 'hair'}. Their pose, clothing "
             "and background follow this description, not image 1. Unless the description names clothing, plain everyday clothes, not those in image 1. No hat or other "
             "headwear unless the description names one. One person. Realistic photograph.")
 
@@ -311,12 +329,12 @@ def group_prompt(names: list[str], scene: str, photo: bool = False) -> str:
             "those in the images. No hats or other headwear unless the description names them. Realistic photograph.")
 
 
-def _image_params(team_: list[dict], p: dict, width: int, height: int, seed: int, photo: Path | None = None) -> dict:
+def _image_params(team_: list[dict], p: dict, width: int, height: int, seed: int, photo: Path | None = None, index: int = 0) -> dict:
     """One picture: each avatar drawn from one of its portraits, taken in turn by seed, so every photo given counts."""
-    rng = random.Random(seed)
     pick = [refs(a)[portraits(a)[seed % len(portraits(a))]] for a in team_]
     if len(team_) == 1 and photo is None:  # one avatar: the prompt measured in docs/AVATARS.md
-        prompt, refs_ = scene_prompt(vary(p["prompt"], rng)), pick
+        hair = bool(p.get("vary_hair"))
+        prompt, refs_ = scene_prompt(vary(p["prompt"], seed - index, index, p.get("vary_expression"), hair), hair), pick
     else:
         prompt = group_prompt([a["name"] for a in team_], p["prompt"], photo=photo is not None)
         refs_ = ([photo] if photo else []) + pick
@@ -428,7 +446,7 @@ def run(job, step, progress) -> list[Path]:
         count, files = max(1, min(8, int(p.get("count", 1)))), []
         seed = p["seed"] = int(p["seed"]) if p.get("seed") not in (None, "", -1) else random.randrange(2**31)
         for i in range(count):  # one step per picture: each its own reference, expression and angle (the model stays loaded)
-            params = _image_params(team_, p, _grid32(p.get("width", 1024)), _grid32(p.get("height", 1024)), seed + i, photo)
+            params = _image_params(team_, p, _grid32(p.get("width", 1024)), _grid32(p.get("height", 1024)), seed + i, photo, i)
             files += step("mlx_image", job.model, params | {"_index": i},
                           lambda f, s, i=i: progress((i + f) / count * (0.85 if lock else 0.97), s), outputs=[])
         if lock:  # a photo may show other people: then only the avatars' own faces are locked

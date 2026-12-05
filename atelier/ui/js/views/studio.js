@@ -389,11 +389,16 @@ export function avatarPicker(form, rebuild) {
       h("span", { class: "switch" }, box, h("i")));
     } else lock = h("div", { class: "av-lock" }, h("span", { class: "av-lock-t" }, word), h("a", { href: "#models" }, "Install FaceFusion for the closest likeness"));
   }
+  // one avatar: each picture its own expression (on unless switched off) and, if asked, its own hairstyle
+  const mix = n === 1 && !form.edit_image && h("div", { class: "chips av-vary", role: "group", "aria-label": "Vary in each picture" },
+    [["vary_expression", "Vary expression", "Each picture a different expression and head angle (after the first, even if the prompt names one)", form.vary_expression !== false],
+     ["vary_hair", "Vary hairstyle", "Each picture a different hairstyle, same hair colour", !!form.vary_hair]].map(([k, label, tip, on]) =>
+      h("button", { type: "button", class: `chip${on ? " on" : ""}`, "aria-pressed": String(on), title: tip, onclick: () => { form[k] = !on; rebuild(); } }, label)));
   return h("div", { class: "avatar-pick" },
     h("div", { class: "av-lbl" }, h("span", {}, "People"),
       h("small", {}, n ? `${n} of ${MAX_TEAM} · click again to remove` : ready.length ? `up to ${MAX_TEAM}, 2 work best` : "the same person in every picture")),
     h("div", { class: "av-picks", role: "group", "aria-label": "People" }, ready.map(face), add),
-    lock);
+    mix, lock);
 }
 
 // The scene with the picked people as name tokens at its start, so the prompt and the people stay in step

@@ -7,7 +7,7 @@ import { enhancer } from "./enhance.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
 const LENGTHS = [3, 5, 8, 10]; // seconds; [URGENT] fixed steps instead of the 2-10 s slider (ux2 board 2, v1)
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatars: [], face_lock: true };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatars: [], face_lock: true, vary_expression: true, vary_hair: false };
 // "Original": the start image's shape at the pixel count of the model's default size, on LTX's grid (engines.GRID)
 const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
@@ -249,7 +249,7 @@ export function videoView() {
     const { prompt, negative_prompt, width, height, seconds, fps, seed, image, fast } = form;
     const avatars = form.avatars?.length ? form.avatars : null;
     const shape = image && form.ratio === "Original" ? "original" : null; // the server sizes it from the image
-    generate("video", form, { prompt, negative_prompt, width, height, shape, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast, avatars, face_lock: avatars ? form.face_lock : null }, go);
+    generate("video", form, { prompt, negative_prompt, width, height, shape, fps, frames: seconds * fps + 1, seed: seed === "" ? null : Number(seed), image, fast, avatars, face_lock: avatars ? form.face_lock : null, ...(avatars?.length === 1 && { vary_expression: form.vary_expression !== false, vary_hair: !!form.vary_hair }) }, go);
   };
   build();
   // a model installed (or removed) here or in Models, avatars loaded after the screen opened; the queue moves the foot

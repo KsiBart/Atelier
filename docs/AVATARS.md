@@ -208,6 +208,31 @@ ArcFace marks changed expressions and turned heads down (lowest 0.47–0.56: pro
 contact sheet both still read as themselves, and the face lock lifts any face below 0.75. A prompt that names an
 expression or angle ("smiling at the camera") gets exactly that, with no random one added.
 
+### Vary expression and Vary hairstyle switches (2026-12-05)
+
+Tested by the owner: pictures still had one expression. The prompt helper's rewrite said "calm expression, looking
+toward the camera", so `vary()` saw an expression and an angle named and added nothing. Two switches now sit under the
+avatar picker on Image and Video (one avatar, no photo to edit):
+
+- **Vary expression** (on by default; `params.vary_expression: true`): the first picture keeps what the prompt names;
+  every later one drops the prompt's comma phrases that name an expression or angle (never the first phrase, the scene
+  itself) and gets its own. Off (`false`): nothing added. Absent (old jobs, the API): as before, only where the prompt
+  names none.
+- **Vary hairstyle** (off by default; `params.vary_hair: true`): "Hairstyle: …, same hair colour" (high ponytail, bun,
+  braid, slicked back, loose and windswept, half up), and the identity line keeps the hair colour instead of the hair.
+- The lists are shuffled once per job (by its seed), so a job's pictures never repeat a look while the list lasts; the
+  plain default look ("calm, neutral face", "looking straight at the camera") is no longer in them.
+
+Measured (Turbo, Mira, fictional; the helper's prompt "on a beach at sunset, white linen shirt, waist-up, calm
+expression, looking toward the camera", 4 pictures, seed 900, lock off; `build/avatars/vary-switches.jpg`):
+
+| | Pictures 2–4 | Likeness |
+|---|---|---|
+| Before | the same calm frontal face four times | 0.92–0.94 |
+| First try: the expression added "instead of the expression described above", independent random picks | 1 of 3 changed (eyes closed); picks repeated the prompt's look | 0.86–0.94 |
+| **Vary expression** (phrases dropped, shuffled lists) | laughing in profile, surprised looking up, serious turned away | 0.76–0.94 |
+| **+ Vary hairstyle** | braid and bun clearly; slicked back and windswept barely | 0.76–0.93 |
+
 ## Avatars from real photos (2026-12-05): the person's own head, not a redrawn portrait
 
 Measured on two real photos of one consenting person (a close-up in a big straw hat, and a half-body shot with a

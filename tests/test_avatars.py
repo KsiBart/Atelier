@@ -84,7 +84,22 @@ def test_each_picture_is_drawn_from_another_portrait_with_its_own_expression(see
     assert used == [a["refs"][0], a["refs"][1]] * 2  # portraits in turn, never the full-body shot
     assert [p["seed"] for p in runs] == [10, 11, 12, 13] and len({p["prompt"] for p in runs}) > 1
     assert all(any(x in p["prompt"] for x in avatars.EXPRESSIONS) for p in runs)
-    assert avatars.vary("smiling, looking at the camera", random.Random(1)) == "smiling, looking at the camera"
+    assert avatars.vary("smiling, looking at the camera", 1) == "smiling, looking at the camera"
+
+
+
+def test_vary_switches():
+    named = "on a beach, calm expression, looking toward the camera"
+    assert avatars.vary(named, 1, 0, True) == named  # the first picture keeps the prompt's expression
+    later = [avatars.vary(named, 1, i, True) for i in (1, 2, 3)]  # the others drop it and get their own
+    assert all("calm" not in x and "toward the camera" not in x and "Expression:" in x and "Pose:" in x for x in later)
+    assert len({x.split("Expression: ")[1] for x in later}) == 3  # never the same one twice in a job
+    assert avatars.vary("smiling on a beach", 1, 1, True).count("instead of the expression") == 1  # can't drop the scene itself
+    assert "Expression:" not in avatars.vary("on a beach", 1, 2, False)  # off: nothing added
+    hair = [avatars.vary("on a beach", 1, i, hair=True) for i in range(4)]
+    assert len({x.split("Hairstyle: ")[1] for x in hair}) == 4 and all("same hair colour" in x for x in hair)
+    assert "hair colour, with the hairstyle described" in avatars.scene_prompt(hair[0], hair=True)
+    assert "Hairstyle" not in avatars.vary("on a beach", 1)  # hair stays unless asked
 
 
 def test_face_lock_and_scores(monkeypatch):

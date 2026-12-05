@@ -84,6 +84,8 @@ async def generate_image(
     edit_path: str | None = None,
     avatar: str | None = None,
     avatars: list[str] | None = None,
+    vary_expression: bool | None = None,
+    vary_hair: bool = False,
 ) -> dict:
     """Generate 1-8 images from a text prompt and return their PNG paths.
 
@@ -97,12 +99,15 @@ async def generate_image(
     beach at sunset, white linen shirt"). The result also has "identity": each image's face match (0-1, >0.5 = same person).
     avatars: 2-3 avatar ids or names in one picture; name them in the prompt ("Mira and Tomas play chess in a cafe").
     "identity" is then {avatar id: match} per image. With edit_path the avatars are put into that photo.
+    vary_expression (one avatar): by default each image gets a random expression and head angle unless the prompt names
+    one; True: every image after the first gets its own even then; False: none added. vary_hair: each its own hairstyle.
     """
     params = {"prompt": prompt, "width": width or 1024, "height": height or 1024, "count": count,
               "negative_prompt": negative_prompt, "seed": seed}
     if steps:
         params["steps"] = steps
-    params |= await _team(avatar, avatars)
+    if who := await _team(avatar, avatars):
+        params |= who | {"vary_expression": vary_expression, "vary_hair": vary_hair}
     if edit_path:
         params["edit_image"] = await _upload(edit_path)
     elif image_path:
