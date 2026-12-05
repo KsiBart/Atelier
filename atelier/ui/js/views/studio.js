@@ -278,7 +278,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
   });
   render();
   const tick = setInterval(render, 60000); // the strip's "2 min" ages move on
-  if (opened) onReuse?.(opened);
+  if (opened) onReuse?.(opened.job);
   if (input) { onInput?.(input); toast("Result added as input"); }
   const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, bar, strip));
   root.cleanup = () => { off(); cleanup?.(); clearInterval(tick); document.removeEventListener("keydown", keys); };

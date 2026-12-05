@@ -2,8 +2,8 @@
 // segmented control, Favourites as a toggle, the model as a popup that lights up when it filters, search with ⌘F.
 
 import { api, avatarOf, jobsOf, screenOf, state, subscribe, teamOf } from "../store.js";
-import { contextMenu, kindLabel, modelName, moreMenu, openMenu } from "../kit.js";
-import { downloadButton, h, isVideo, media, toast } from "../ui.js";
+import { button, contextMenu, kindLabel, modelName, moreMenu, openMenu, rovingFocus } from "../kit.js";
+import { downloadButton, h, isVideo, lightbox, media, mediaUrl, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { openInStudio, plainPrompt, useIn } from "./studio.js";
 
@@ -31,6 +31,7 @@ const I = {
   search: svg('<circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/>'),
   down: svg('<path d="m7 10 5 5 5-5"/>'),
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/>'),
   none: svg(""), // keeps a menu's labels in line
 };
 
@@ -82,7 +83,7 @@ async function trashRun(j) {
 const copyPrompt = (j) => navigator.clipboard.writeText(plainPrompt(j.params)).then(() => toast("Prompt copied"), (e) => toast(e.message, true));
 const favourite = (j, on = !j.params.favourite) => api.favourite(j.id, on).catch((e) => toast(e.message, true));
 const reveal = (j) => api.reveal(j.id).catch((e) => toast(e.message, true));
-const handoff = (kind, j) => useIn(kind, j, 0).catch((e) => toast(e.message, true));
+const handoff = (kind, j, index = 0) => useIn(kind, j, index).catch((e) => toast(e.message, true));
 
 // The ⋯ menu of a tile (and its right-click menu): open first, Move to Trash last, red, with Undo
 function tileMenu(j, { look } = {}) {
@@ -106,7 +107,7 @@ function tileMenu(j, { look } = {}) {
 
 export function galleryView() {
   let kind = "", fav = false, query = "", model = "";
-  let big = localStorage.getItem("gallery.big") === "1";
+  let big = localStorage.getItem("gallery.big") === "1", info = localStorage.getItem("gallery.info") === "1";
   const groups = h("div", { class: "g-days" });
 
   // ---- toolbar ----
@@ -125,7 +126,6 @@ export function galleryView() {
     oninput: () => { query = search.value.trim(); render(); },
     onkeydown: (e) => { if (e.key === "Escape" && search.value) { e.stopPropagation(); search.value = ""; query = ""; render(); } } });
   const searchBox = h("label", { class: "g-search" }, h("span", { style: "display:contents", html: I.search }), search, h("kbd", { "aria-hidden": "true" }, "⌘F"));
-  const toolbar = h("div", { class: "g-toolbar" }, seg, favBtn, modelBtn, h("span", { class: "grow" }), sizeBtn, searchBox);
   const setKind = (k) => { kind = k; render(); };
   const syncToolbar = () => {
     seg.querySelectorAll("button").forEach((b) => { b.classList.toggle("on", b.dataset.kind === kind); b.setAttribute("aria-pressed", String(b.dataset.kind === kind)); });
@@ -136,15 +136,33 @@ export function galleryView() {
     modelBtn.setAttribute("aria-label", `Model: ${model ? modelName(model) : "All models"}`);
   };
 
+  // ---- selection: click selects, double-click or ↩ opens, Space is Quick Look, arrows move (one tab stop) ----
+  let current = null, at = 0; // the selected run, and which of its files Info shows
+  let pointer = false;        // a focus that came from a click: the click selects
+  const tiles = () => [...groups.querySelectorAll(".g-tile[data-id]")];
+  const tileOf = (id) => groups.querySelector(`.g-tile[data-id="${id}"]`);
+  const syncSel = () => tiles().forEach((t) => { const on = t.dataset.id === current; t.classList.toggle("sel", on); t.setAttribute("aria-selected", String(on)); });
+  const select = (id) => { if (current !== id) at = 0; current = id; syncSel(); renderInfo(); };
+  const look = (j, index = 0) => lightbox(j, { index, onReuse: (x) => openInStudio(x, 0) });
+  groups.addEventListener("pointerdown", () => { pointer = true; setTimeout(() => (pointer = false)); });
+  groups.addEventListener("focusin", (e) => { const id = e.target.dataset?.id; if (id && !pointer && e.target.matches(".g-tile")) select(id); });
+
   // ---- tiles ----
   const tile = (j) => {
     const n = j.outputs.length, p = j.params, video = videoRun(j), length = p.duration ?? p.seconds;
-    const open = () => openInStudio(j, 0);
-    const more = moreMenu(tileMenu(j), { compact: true });
+    const more = moreMenu(tileMenu(j, { look: () => look(j) }), { compact: true });
     more.classList.add("g-more");
-    const el = h("div", { class: `g-tile${j.kind === "remove_background" ? " cutout" : ""}`, tabindex: 0, role: "button", "data-id": j.id,
+    more.tabIndex = -1; // the grid is one tab stop: ⇧F10 or the context-menu key opens this menu from the keyboard
+    const el = h("div", { class: `g-tile${j.kind === "remove_background" ? " cutout" : ""}${current === j.id ? " sel" : ""}`, role: "option", "aria-selected": String(current === j.id), "data-id": j.id,
       "aria-label": [p.prompt || kindLabel(j.kind), n > 1 && noun(j), video && "video", p.favourite && "favourite"].filter(Boolean).join(", "),
-      onclick: open, onkeydown: (e) => { if (e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } } },
+      onclick: () => select(j.id), ondblclick: () => openInStudio(j, 0),
+      oncontextmenu: () => select(j.id),
+      onkeydown: (e) => {
+        if (e.target !== el) return;
+        if (e.key === "Enter") { e.preventDefault(); e.stopPropagation(); openInStudio(j, 0); }
+        else if (e.key === " ") { e.preventDefault(); e.stopPropagation(); look(j); }
+        else if (e.key === "ContextMenu" || (e.shiftKey && e.key === "F10")) { e.preventDefault(); const r = el.getBoundingClientRect(); more.openAt(r.left + 12, r.top + 36); }
+      } },
       video  // the first frame (saved when the video finished; older ones get it on first view), never a black tile
         ? h("img", { src: `/api/jobs/${j.id}/poster`, loading: "lazy", alt: "", onerror: (e) => e.target.replaceWith(media(j.outputs[0])) })
         : media(j.outputs[0]),
@@ -153,7 +171,63 @@ export function galleryView() {
       video && h("span", { class: "g-br" }, pillEl("", I.play, length ? clock(length) : "Video")),
       h("span", { class: "g-cap", "aria-hidden": "true" }, h("b", {}, p.prompt || kindLabel(j.kind)), h("small", {}, [modelName(j.model), n > 1 && noun(j)].filter(Boolean).join(" · "))));
     contextMenu(el, more);
-    return h("div", { class: "g-cell" }, el, more);
+    return h("div", { class: "g-cell", role: "none" }, el, more);
+  };
+
+  // ---- Info (⌘I): the prompt, settings and file, and what you can do with this run, all in words ----
+  const pane = h("aside", { class: "g-info", "aria-label": "Info" });
+  const infoBtn = h("button", { type: "button", class: "g-tbtn g-icon", title: "Info (⌘I)", "aria-label": "Info", "aria-keyshortcuts": "Meta+I", html: I.info, onclick: () => toggleInfo() });
+  const toggleInfo = (on = !info) => {
+    info = on;
+    localStorage.setItem("gallery.info", info ? "1" : "0");
+    root.classList.toggle("g-info-on", info);
+    infoBtn.setAttribute("aria-pressed", String(info));
+    paneKey = null;
+    renderInfo();
+  };
+  let paneKey = null;
+  const renderInfo = () => {
+    const j = state.jobs.get(current);
+    const key = info && j && finished(j) ? `${j.id}:${at}:${j.outputs.join()}:${!!j.params.favourite}:${j.params.duration}` : String(info);
+    if (key === paneKey) return;
+    paneKey = key;
+    if (!info) return pane.replaceChildren();
+    const head = h("div", { class: "g-info-head" }, h("h2", {}, "Info"), h("kbd", { class: "g-k", "aria-hidden": "true" }, "⌘I"));
+    if (!j || !finished(j)) return pane.replaceChildren(head, h("p", { class: "g-info-none" }, "Select a picture or video to see its prompt, settings and files."));
+    const n = j.outputs.length, i = Math.min(at, n - 1), p = j.params, out = j.outputs[i], video = isVideo(out);
+    const screen = screenOf(j.kind), length = p.duration ?? p.seconds, team = teamOf(p);
+    const made = new Date(j.created * 1000);
+    const files = h("dd", {}, `${n} ${(out.split(".").pop() || "").toUpperCase()}`);
+    fileSizes(j).then((bytes) => { if (bytes) files.textContent = `${n} ${(out.split(".").pop() || "").toUpperCase()} · ${size(bytes)}`; });
+    const row = (label, value) => value != null && value !== "" && value !== false && [h("dt", {}, label), h("dd", {}, value)];
+    const link = (label, ic, run, kbd, danger) => h("button", { type: "button", class: `g-row${danger ? " danger" : ""}`, onclick: run },
+      h("span", { style: "display:contents", html: ic }), h("span", {}, label), kbd && h("kbd", { class: "g-k" }, kbd));
+    pane.replaceChildren(head,
+      h("div", { class: "g-pv-wrap" },
+        h("button", { type: "button", class: `g-pv${j.kind === "remove_background" ? " cutout" : ""}`, title: "Quick Look (Space)", "aria-label": "Quick Look", onclick: () => look(j, i) },
+          video ? h("img", { src: `/api/jobs/${j.id}/poster?index=${i}`, alt: "" }) : media(out),
+          n > 1 && pillEl("g-of", null, `${i + 1} of ${n}`)),
+        n > 1 && h("div", { class: "g-dots" }, j.outputs.map((_, k) => h("button", { type: "button", "aria-label": `${video ? "Video" : "Image"} ${k + 1} of ${n}`, "aria-current": k === i ? "true" : null,
+          onclick: () => { at = k; renderInfo(); pane.querySelectorAll(".g-dots button")[k]?.focus(); } }, h("i"))))),
+      p.prompt && h("div", { class: "g-prompt" }, h("div", { class: "g-ptitle" }, h("span", {}, "Prompt"), h("button", { type: "button", class: "g-link", onclick: () => copyPrompt(j) }, "Copy")), h("p", {}, plainPrompt(p))),
+      h("dl", { class: "g-meta" },
+        row("Model", modelName(j.model)),
+        row("People", team.length > 0 && team.map((id) => avatarOf(id)?.name || "Avatar").join(", ")),
+        row("Size", p.width && p.height && `${p.width} × ${p.height}${n > 1 ? ` · ${noun(j)}` : ""}`),
+        row(p.steps ? "Seed · steps" : "Seed", p.seed != null && p.seed !== "" && [p.seed, p.steps].filter((x) => x != null).join(" · ")),
+        row("Length", video && length && clock(length)),
+        row("Made", `${dayLabel(j.created)}, ${made.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}${j.started && j.finished ? ` · ${clock(j.finished - j.started)}` : ""}`),
+        [h("dt", {}, "Files"), files]),
+      h("div", { class: "g-acts" },
+        button("primary", `Open in ${SCREENS[screen] || kindLabel(j.kind)}`, { icon: I.open, onClick: () => openInStudio(j, i) }),
+        !video ? button("secondary", "Animate in Video", { icon: I.video, onClick: () => handoff("video", j, i) })
+          : state.features?.face_swap !== false && screen !== "faceswap" && button("secondary", "Use in Face Swap", { icon: I.swap, onClick: () => handoff("faceswap", j, i) })),
+      h("div", { class: "g-rows" },
+        n > 1 && !video && link(`Compare the ${n} images`, I.compare, () => openCompare(j), "⌘K"),
+        link("Reuse settings", I.reuse, () => openInStudio(j, 0)),
+        link("Download", I.download, () => download(j), "⌘S"),
+        link("Show in Finder", I.finder, () => reveal(j)),
+        link(n > 1 ? `Move ${noun(j)} to Trash` : "Move to Trash", I.trash, () => trashRun(j), "⌘⌫", true)));
   };
 
   let shown; // what the grid shows: a running job's progress ticks leave it alone (they rebuilt every tile, videos too)
@@ -163,27 +237,52 @@ export function galleryView() {
     if (model && !jobsOf("").some((j) => finished(j) && j.model === model)) model = "";
     const q = query.toLowerCase();
     const list = done.filter((j) => (!fav || j.params.favourite) && (!model || j.model === model) && (!q || (j.params.prompt || "").toLowerCase().includes(q)));
+    renderInfo();
     const key = [kind, fav, model, q, ...list.map((j) => `${j.id}:${j.outputs.join()}:${!!j.params.favourite}:${j.params.duration}`)].join("|");
     if (key === shown) return;
     shown = key;
+    const focused = groups.contains(document.activeElement) && document.activeElement.dataset.id;
     const days = new Map();
     for (const j of list) { const d = dayLabel(j.created); days.set(d, [...(days.get(d) || []), j]); }
     groups.replaceChildren(...(list.length
       ? [...days].map(([day, jobs]) => {
           const files = jobs.reduce((s, j) => s + j.outputs.length, 0);
-          return h("section", { class: "g-day", "aria-label": day },
-            h("div", { class: "g-dh" }, h("h2", {}, day), h("span", {}, [plural(jobs.length, "run"), files > jobs.length && plural(files, "file")].filter(Boolean).join(" · "))),
-            h("div", { class: "g-grid" }, jobs.map(tile)));
+          return h("section", { class: "g-day", "aria-labelledby": `g-day-${jobs[0].id}` },
+            h("div", { class: "g-dh" }, h("h2", { id: `g-day-${jobs[0].id}` }, day), h("span", {}, [plural(jobs.length, "run"), files > jobs.length && plural(files, "file")].filter(Boolean).join(" · "))),
+            h("div", { class: "g-grid", role: "listbox", "aria-labelledby": `g-day-${jobs[0].id}` }, jobs.map(tile)));
         })
       : [h("p", { style: "color:var(--muted)" }, done.length ? "Nothing matches. Try another search, model or filter." : fav ? "No favourites yet. Press the heart on a result to keep it here." : "Nothing here yet.")]));
+    rovingFocus(groups, ".g-tile");
+    const back = (focused && tileOf(focused)) || null;
+    if (back) { tiles().forEach((t) => (t.tabIndex = t === back ? 0 : -1)); back.focus({ preventScroll: true }); }
   };
   const off = subscribe((w) => (w === "jobs" || w === "models" || w === "avatars") && render());
   const keys = (e) => {
-    if (e.metaKey && !e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); search.focus(); search.select(); }
+    const mod = e.metaKey || e.ctrlKey, k = e.key.toLowerCase();
+    const box = document.querySelector(".lightbox");
+    if (box) { if (e.key === " " && !e.target.closest?.("input, textarea")) { e.preventDefault(); box.querySelector(".close")?.click(); tileOf(current)?.focus(); } return; }
+    if (document.querySelector(".compare, dialog[open], .menu")) return;
+    if (mod && !e.shiftKey && k === "f") { e.preventDefault(); search.focus(); search.select(); return; }
+    if (e.target.closest?.("input, textarea, select")) return;
+    if (mod && !e.shiftKey && k === "i") { e.preventDefault(); toggleInfo(); return; }
+    const j = state.jobs.get(current);
+    if (!mod || !j || !finished(j)) return;
+    const act = { l: () => favourite(j), s: () => download(j), backspace: () => trashRun(j),
+      k: () => j.outputs.length > 1 && !videoRun(j) && openCompare(j), c: () => e.shiftKey && j.params.prompt && copyPrompt(j) }[k];
+    if (act && (k === "c") === e.shiftKey) { e.preventDefault(); act(); }
   };
   document.addEventListener("keydown", keys);
-  const root = h("div", { class: `page g-page${big ? " g-big" : ""}` }, h("h1", {}, "Gallery"), toolbar, groups);
+  const toolbar = h("div", { class: "g-toolbar" }, seg, favBtn, modelBtn, h("span", { class: "grow" }), infoBtn, sizeBtn, searchBox);
+  const page = h("div", { class: "page g-page" }, h("h1", {}, "Gallery"), toolbar, groups);
+  const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, page, pane);
+  infoBtn.setAttribute("aria-pressed", String(info));
   render();
   root.cleanup = () => { off(); document.removeEventListener("keydown", keys); };
   return root;
 }
+
+// Bytes of a run's files, from the file server (HEAD), once per file
+const sizes = new Map();
+const fileSizes = (j) => Promise.all(j.outputs.map((o) => sizes.get(o) ?? sizes.set(o, fetch(mediaUrl(o), { method: "HEAD" })
+  .then((r) => Number(r.headers.get("content-length")) || 0).catch(() => 0)).get(o))).then((all) => all.reduce((a, b) => a + b, 0));
+const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
