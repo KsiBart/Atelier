@@ -134,6 +134,12 @@ def test_rejects_bad_jobs(body, status):
     assert client.post("/api/jobs", json=body).status_code == status
 
 
+def test_an_uploaded_page_is_served_inert():
+    name = client.put("/api/uploads/a.html", content=b"<script>fetch('/api/jobs')</script>").json()["name"]
+    r = client.get(f"/uploads/{name}")
+    assert r.headers["content-security-policy"] == "sandbox" and r.headers["x-content-type-options"] == "nosniff"
+
+
 def test_upload_gets_random_name():
     r = client.put("/api/uploads/my face.JPG", content=b"jpeg")
     name = r.json()["name"]
