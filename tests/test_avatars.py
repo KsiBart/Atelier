@@ -122,6 +122,9 @@ def test_video_with_avatar_makes_a_start_frame(seen):
     assert (config.UPLOADS / start).exists()  # the start frame is an ordinary upload now: Reuse brings it back
     assert [m for m, _ in seen[-2:]] == ["qwen-image-2.1", "ltx-2.5"]
     assert seen[-1][1]["image"] == start and "avatar" not in seen[-1][1]
+    job = client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "walks", "avatar": a["id"]}}).json()
+    assert wait(job["id"])["state"] == "done"  # no width or height: the model's own size, not a KeyError
+    assert (seen[-2][1]["width"], seen[-2][1]["height"]) == (1280, 704)
 
 
 @pytest.mark.parametrize("params, status", [

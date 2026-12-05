@@ -437,7 +437,8 @@ def run(job, step, progress) -> list[Path]:
         given = bool(p.get("image"))
         if not given:  # a start frame of the avatar(s) in the scene, at the video's shape
             seed = int(p["seed"]) if p.get("seed") not in (None, "", -1) else random.randrange(2**31)
-            frame = step("mlx_image", start_model(p), _image_params(team_, p, _grid32(p["width"]), _grid32(p["height"]), seed),
+            d = models.BY_ID[job.model].defaults  # no size sent: the video model's own, as ltx_video does
+            frame = step("mlx_image", start_model(p), _image_params(team_, p, _grid32(p.get("width", d["width"])), _grid32(p.get("height", d["height"])), seed),
                          lambda f, s: progress(f * 0.3, f"Start frame · {s}"), outputs=[])[0]
             if lock:
                 _lock_faces(team_, [frame], step, progress, 0.3, 0.03, enhance=True, notes=notes)
