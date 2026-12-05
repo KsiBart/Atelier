@@ -339,8 +339,9 @@ export function faceswapView() {
     if (document.querySelector("dialog[open], .menu, .lightbox") || !e.metaKey) return;
     if (e.key === "Enter") { e.preventDefault(); go.click(); return; }
     const shown = current && root.querySelector(".result-bar") && !e.target.closest?.("textarea, select, input:not([type=range])");
-    if (shown && e.altKey && e.code === "KeyR") { e.preventDefault(); api.reveal(current.job.id).catch((err) => toast(err.message, true)); }
-    else if (shown && !e.altKey && e.code === "KeyC" && !getSelection().toString() && !isVideo(current.job.outputs[current.index] || "")) { e.preventDefault(); copyImage(current.job, current.index); }
+    const letter = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key.toLowerCase(); // ⌥ changes e.key ("®")
+    if (shown && e.altKey && letter === "r") { e.preventDefault(); api.reveal(current.job.id).catch((err) => toast(err.message, true)); }
+    else if (shown && !e.altKey && letter === "c" && !getSelection().toString() && !isVideo(current.job.outputs[current.index] || "")) { e.preventDefault(); copyImage(current.job, current.index); }
   };
   document.addEventListener("keydown", keys);
   const cleanup = root.cleanup;

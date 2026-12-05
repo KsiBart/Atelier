@@ -172,7 +172,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, actions, til
 
   const render = () => {
     const jobs = jobsOf(kind);
-    const sel = state.jobs.get(selected.id) || jobs.find((j) => j.outputs.length);
+    const picked = state.jobs.get(selected.id); // a run that ended without a result (failed, stopped) gives the stage back to the last result
+    const sel = picked && (picked.outputs.length || picked.state === "running" || picked.state === "queued") ? picked : jobs.find((j) => j.outputs.length);
     const mine = sel && sel.id === selected.id; // `sel &&`: with no done jobs both ids are undefined and === would pass
     const live = mine && hasLive(sel) && (selected.live || selected.i >= sel.outputs.length);
     const at = live ? sel.outputs.length : mine ? Math.min(selected.i, Math.max(0, sel.outputs.length - 1)) : 0;
