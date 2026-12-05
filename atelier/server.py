@@ -694,7 +694,7 @@ def _create_avatar(body: dict) -> dict:
             raise HTTPException(400, str(e)) from None
     if not description:
         raise HTTPException(400, "describe the person, or give photos")
-    model_ok = body.get("model") is None or (body["model"] in models.BY_ID and models.BY_ID[body["model"]].kind == "image")
+    model_ok = body.get("model") is None or (isinstance(body["model"], str) and body["model"] in models.BY_ID and models.BY_ID[body["model"]].kind == "image")
     if not model_ok:
         raise HTTPException(400, "model: an image model")
     a = avatars.create(name, description)

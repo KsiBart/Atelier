@@ -137,6 +137,7 @@ def test_rejects_bad_avatar_requests():
     assert client.post("/api/jobs", json={"kind": "avatar", "model": "qwen-image-2.1", "params": {"avatar": "x"}}).status_code == 400
     assert client.post("/api/avatars", json={"name": "", "description": "x"}).status_code == 400
     assert client.post("/api/avatars", json={"name": "N"}).status_code == 400
+    assert client.post("/api/avatars", json={"name": "N", "description": "a fictional sailor", "model": ["x"]}).status_code == 400
     not_a_picture = client.put("/api/uploads/x.png", content=b"nope").json()["name"]
     assert client.post("/api/avatars", json={"name": "N", "photos": [not_a_picture]}).status_code == 400
     assert client.post("/api/avatars", json={"name": "N", "photos": [png()] * 5}).status_code == 400
