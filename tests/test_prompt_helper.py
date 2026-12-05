@@ -227,3 +227,8 @@ def test_the_wait_setting_is_a_deadline_for_the_whole_answer(helper):
     start = time.monotonic()
     r = enhance()
     assert r.status_code == 504 and r.json()["state"] == "timeout" and time.monotonic() - start < 3
+
+
+def test_reasoning_with_only_a_closing_tag_is_dropped():
+    text = "Okay, the user wants a bicycle. Let me think.\n</think>\n\nA red bicycle by a mossy stone wall."
+    assert prompt_helper.clean(text, "image") == "A red bicycle by a mossy stone wall."

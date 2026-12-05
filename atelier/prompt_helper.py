@@ -166,6 +166,7 @@ def status() -> dict:
 def clean(text: str, kind: str) -> str:
     """One paragraph of prompt: no reasoning block, wrapping quotes, labels or markdown; cut at a sentence end."""
     text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S | re.I)
+    text = re.sub(r"^.*</think>", "", text, flags=re.S | re.I)  # Qwen thinking templates put <think> in the prompt: only </think> comes
     text = re.sub(r"^```\w*|```$", "", text.strip()).strip()
     text = re.sub(r"^(here is|here's)[^:\n]*:\s*", "", text, flags=re.I)
     text = re.sub(r"^\**(enhanced |improved |rewritten )?prompt\**\s*:\s*", "", text, flags=re.I)
