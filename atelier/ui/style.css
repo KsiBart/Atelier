@@ -1384,3 +1384,41 @@ dialog.av-sheet:not([open]) { display: none; }
 .enh-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-top: 1px solid var(--border); }
 .enh-foot .enh-note { margin-left: auto; }
 .enh-card[data-state="loading"] .enh-foot .enh-note { margin-left: auto; }
+
+/* ── Image (R2 board I1): Generate pinned with its why-line (the Video composer's .pinned / .composer-foot / .vseg),
+   Model / Shape / Images segmented, one "Start from a photo" well (Edit it / Redraw it), Advanced as one row. ── */
+.icomposer header .sub { margin: 4px 0 0; }
+.icomposer textarea { min-height: 92px; height: 92px; }
+.icomposer .field label .opt { text-transform: none; letter-spacing: 0; font-weight: 500; }
+.icomposer .clip { gap: 10px; }
+.icomposer .clip-row { min-height: 34px; }
+.icomposer .adv summary { display: flex; align-items: center; gap: 6px; min-height: 28px; list-style: none; margin: 0; }
+.icomposer .adv summary::-webkit-details-marker { display: none; }
+.icomposer .adv summary::before { content: "▸"; transition: transform .15s; }
+.icomposer .adv[open] summary::before { transform: rotate(90deg); }
+.icomposer .adv summary small { margin-left: auto; font-size: 12px; font-weight: 500; color: var(--muted); }
+.icomposer .adv summary:hover { color: var(--text); }
+.icomposer .adv summary:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+.icomposer .adv[open] summary { margin-bottom: 12px; }
+.photo-well .drop { width: 64px; height: 64px; }
+.photo-well.has { align-items: flex-start; }
+.photo-well.has .drop { width: 80px; height: 80px; }
+.photo-well .start-side { flex: 1; gap: 8px; }
+.photo-well .start-side small { font-size: 12px; line-height: 16px; color: var(--muted); }
+.photo-well .start-side .field { gap: 6px; }
+.photo-well .start-side .field label { text-transform: none; letter-spacing: 0; font-size: 12.5px; font-weight: 500; }
+.photo-well .start-examples:empty { display: none; }
+.icomposer .make-why .link-btn { display: inline; min-height: 0; font-size: inherit; padding: 6px 2px; margin: -6px 0; }
+/* 1280×800: Try is one line (More… stays at its end), so Generate never leaves the screen and the photo well shows */
+@media (max-height: 860px) {
+  .icomposer .chip-row:has(> .link-btn[aria-expanded="false"]) { flex-wrap: nowrap; overflow: hidden; }
+  .icomposer .chip-row:has(> .link-btn[aria-expanded="false"]) > * { flex: none; white-space: nowrap; }
+  .icomposer .photo-well .start-examples { display: none; }
+  .icomposer .chip-row > .link-btn[aria-expanded="false"] { position: sticky; right: 0; padding-left: 8px; background: var(--bg); box-shadow: -12px 0 10px -4px var(--bg); }
+}
+.icomposer .field > .vseg { align-self: flex-start; }
+.icomposer .clip-label { font-size: 12px; line-height: 16px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; }
+.icomposer .clip-row.stack { flex-direction: column; align-items: stretch; gap: 8px; }
+.icomposer .clip-row.stack .vseg { display: flex; }
+.icomposer .clip-row.stack .vseg button { flex: auto; justify-content: center; padding: 0 6px; }
+.icomposer .vseg button { padding: 0 10px; }
