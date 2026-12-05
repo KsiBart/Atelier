@@ -258,6 +258,9 @@ export function videoView() {
       busy: busyStage,
       progress: progressCard,
       preview: previewOf,
+      meta: (j) => `▶ ${secondsOf(j.params)} s · ${shapeOf(j.params)}`,
+      caption: (j) => [plainPrompt(j.params) || "Video", `${secondsOf(j.params)} s`, shapeOf(j.params), j.params.fast ? "Fast" : "Best", modelName(j.model), since(j)],
+      player: true,
     },
   });
   root.classList.add("studio-video");

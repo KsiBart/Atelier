@@ -191,7 +191,7 @@ export function resultToolbar(job, { index = 0, buttons = [], more = [], trash, 
   const more$ = moreMenu(more, { trash });
   const dl = downloadButton(job, { index, cls: "bt bt-secondary bt-icon" });
   return h("div", { class: "result-bar", role: "group", "aria-label": "Result" },
-    h("p", { class: "result-caption", title: job.params?.prompt || null }, first && h("b", {}, first), rest.length ? ` · ${rest.join(" · ")}` : ""),
+    h("p", { class: "result-caption", title: job.params?.prompt || null }, first && h("b", {}, first), rest.length > 0 && h("span", { class: "cap-rest" }, rest.join(" · "))),
     h("div", { class: "result-acts" },
       buttons.filter(Boolean).map((b) => b instanceof Node ? b : button("secondary", b.label, { icon: b.icon, title: b.title, onClick: b.run })),
       more$, h("span", { class: "grow" }), dl, after));

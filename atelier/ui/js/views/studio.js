@@ -87,6 +87,7 @@ function resultActions(screen, job, index, onReuse) {
     finder: { label: "Show in Finder", run: () => api.reveal(job.id).catch((e) => toast(e.message, true)) },
     copy: job.params.prompt && { label: "Copy prompt", run: () => navigator.clipboard.writeText(plainPrompt(job.params)).then(() => toast("Prompt copied"), (e) => toast(e.message, true)) },
   };
+  if (video && screen === "video") return { buttons: [a.reuse, a.swap], more: [{ label: "Show in Gallery", href: "#gallery" }, a.copy, a.finder] }; // ux2 board 2 (v9)
   if (video) return screen === "faceswap" ? { buttons: [a.swap], more: [a.finder, a.reuse] } : { buttons: [a.reuse, a.swap], more: [a.finder, a.copy] };
   const [extend, pop] = extendButton(job, index);
   if (screen === "faceswap")
