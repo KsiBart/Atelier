@@ -28,6 +28,21 @@ def to_trash(path: Path) -> Path:
     return Path(url.path())
 
 
+def friendly_error(e: BaseException) -> str:
+    """What a failed job says to the user: a plain sentence, never "RuntimeError: ..." (the traceback goes to the job's
+    log). Our own engines raise RuntimeError / ValueError with sentences written for people: those pass as they are."""
+    text = str(e).strip().splitlines()[0][:400] if str(e).strip() else ""
+    if isinstance(e, MemoryError) or "out of memory" in text.lower():
+        return "Not enough memory for this job. Close other apps, or try a smaller size, fewer images or a shorter video."
+    if isinstance(e, OSError) and (e.errno == 28 or "No space left" in text):
+        return "The disk is full. Free some space, or choose another folder in Settings."
+    if isinstance(e, FileNotFoundError):
+        return f"A file this job needs is missing{f' ({Path(e.filename).name})' if e.filename else ''}. Add it again and retry."
+    if isinstance(e, (RuntimeError, ValueError)) and text:
+        return text
+    return f"Something went wrong ({type(e).__name__}). The details are in Settings → App → Logs."
+
+
 class Cancelled(Exception):
     pass
 
@@ -65,7 +80,7 @@ class Queue:
         self._pending: list[str] = []
         self._deleted: set[str] = set()
         self._mine: set[str] = set()  # submitted to this copy  # deleted by this copy: dropped from jobs.jsonl when it is compacted
-        self._undo: dict[str, tuple] = {}  # trash() token -> (job id, [(index, output, path in the Trash)])
+        self._undo: dict[str, tuple] = {}  # trash() token -> (job id, [(index, output, path in the Trash)], the job if it went whole)
         self._using: dict[str, str] = {}  # job id -> the engine its current step runs on (avatar jobs use several)
         self._cv = threading.Condition()
         self._listeners: list = []
@@ -161,8 +176,8 @@ class Queue:
 
     def trash(self, job_id: str, indices: list[int]) -> str:
         """Move outputs `indices` of a finished run to the Trash (recoverable, Finder's Put Back works too); the job keeps
-        the others, so at least one must stay. A video's poster goes with it. Returns an undo token for restore(), valid
-        while this copy runs."""
+        the others. Picking every output moves the whole run: it leaves the history until restore(). A video's poster
+        goes with it. Returns an undo token for restore(), valid while this copy runs."""
         with self._cv:  # check, move and change the run in one go: a delete of one output meanwhile would shift the indices
             job = self.jobs.get(job_id)
             if not job:
@@ -170,8 +185,8 @@ class Queue:
             picked = sorted(set(indices))
             if job.state in ("queued", "running"):
                 raise ValueError("the run is still going; wait for it to finish")
-            if not picked or picked[0] < 0 or picked[-1] >= len(job.outputs) or len(picked) >= len(job.outputs):
-                raise ValueError(f"indices: some of 0..{len(job.outputs) - 1}, keeping at least one")
+            if not picked or picked[0] < 0 or picked[-1] >= len(job.outputs):
+                raise ValueError(f"indices: some of 0..{len(job.outputs) - 1}")
             moved = []  # (index, output, where it went in the Trash, where its poster went or None)
             try:
                 for i in picked:
@@ -181,10 +196,18 @@ class Queue:
             finally:  # what moved is out of the job even if a later file failed, and can still be undone
                 gone = {m[0] for m in moved}
                 job.outputs = [rel for i, rel in enumerate(job.outputs) if i not in gone]
+                whole = not job.outputs
+                if whole:  # nothing left to show: the run leaves the history until an undo
+                    self.jobs.pop(job_id, None)
+                    self._deleted.add(job_id)
                 token = uuid.uuid4().hex[:12]
-                self._undo[token] = (job_id, moved)
+                self._undo[token] = (job_id, moved, job if whole else None)
                 self._rewrite_history()
-        self._publish(job)
+        if whole:
+            for fn in list(self._listeners):  # other windows and phones drop it too
+                fn({"id": job_id, "state": "deleted"})
+        else:
+            self._publish(job)
         return token
 
     def restore(self, token: str) -> Job:
@@ -194,8 +217,8 @@ class Queue:
         with self._cv:
             if token not in self._undo:
                 raise KeyError(token)
-            job_id, moved = self._undo[token]
-            job = self.jobs.get(job_id)
+            job_id, moved, whole = self._undo[token]
+            job = self.jobs.get(job_id) or whole
             if not job:
                 raise KeyError(job_id)
             if missing := [m[1] for m in moved if not m[2].exists()]:
@@ -209,6 +232,9 @@ class Queue:
                     if poster and poster.exists():
                         shutil.move(poster, posters.path_for(config.OUTPUTS / rel))
                 del self._undo[token]
+                if whole:  # the whole run comes back
+                    self._deleted.discard(job_id)
+                    self.jobs[job_id] = job
             finally:
                 self._rewrite_history()
                 self._publish(job)
@@ -265,7 +291,7 @@ class Queue:
                 if job.state != "error":  # an error here: stop_unfinished ended it and recorded why
                     job.state = "cancelled"  # images finished before the cancel stay in job.outputs
             except Exception as e:
-                job.state, job.error = "error", f"{type(e).__name__}: {e}"
+                job.state, job.error = "error", friendly_error(e)
                 (config.LOGS / f"job-{job.id}.log").write_text(traceback.format_exc())
                 crashlog.log.error("job %s failed", job.id, exc_info=True)
             if job.state == "done":

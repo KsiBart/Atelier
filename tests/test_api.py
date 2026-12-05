@@ -1103,7 +1103,7 @@ def test_trash_keeps_the_hearted_outputs_and_undo_puts_the_rest_back(monkeypatch
     monkeypatch.setattr(jobs, "to_trash", lambda p: Path(shutil.move(p, trash / p.name)))  # never the real Trash in tests
     job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "c", "count": 4}}).json()["id"])
     outs = job["outputs"]
-    for bad, code in (({"indices": [0, 1, 2, 3]}, 400), ({"indices": [9]}, 400), ({"indices": "1"}, 400), ({"indices": [True]}, 400)):
+    for bad, code in (({"indices": [9]}, 400), ({"indices": "1"}, 400), ({"indices": [True]}, 400)):
         assert client.post(f"/api/jobs/{job['id']}/trash", json=bad).status_code == code
     assert client.post("/api/jobs/nope/trash", json={"indices": [0]}).status_code == 404
     r = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [1, 3]}).json()
@@ -1114,6 +1114,50 @@ def test_trash_keeps_the_hearted_outputs_and_undo_puts_the_rest_back(monkeypatch
     assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).json()["outputs"] == outs  # back in order
     assert all((config.OUTPUTS / o).exists() for o in outs)
     assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).status_code == 404  # only once
+
+
+def test_move_to_trash_of_every_output_takes_the_whole_run_and_undo_brings_it_back(monkeypatch, tmp_path):
+    from atelier import jobs
+
+    trash = tmp_path / "Trash"
+    trash.mkdir()
+    monkeypatch.setattr(jobs, "to_trash", lambda p: Path(shutil.move(p, trash / p.name)))
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "whole"}}).json()["id"])
+    out = job["outputs"][0]
+    r = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [0]}).json()
+    assert r["job"] is None and not (config.OUTPUTS / out).exists() and (trash / Path(out).name).exists()
+    assert client.get(f"/api/jobs/{job['id']}").status_code == 404
+    assert job["id"] not in config.JOBS_FILE.read_text()  # gone from the history too
+    back = client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).json()
+    assert back["outputs"] == [out] and (config.OUTPUTS / out).exists()
+    assert client.get(f"/api/jobs/{job['id']}").json()["state"] == "done" and job["id"] in config.JOBS_FILE.read_text()
+
+
+def test_a_failed_job_says_why_in_plain_words():
+    from atelier.jobs import friendly_error
+
+    assert friendly_error(RuntimeError("FaceFusion is not installed yet. Install it from the Models screen.")) == \
+        "FaceFusion is not installed yet. Install it from the Models screen."  # our own sentences pass as they are
+    assert friendly_error(RuntimeError("MPS backend out of memory (MPS allocated: 47 GiB)")).startswith("Not enough memory for this job.")
+    assert friendly_error(OSError(28, "No space left on device")).startswith("The disk is full.")
+    assert "(face.png)" in friendly_error(FileNotFoundError(2, "No such file", "/x/uploads/face.png"))
+    assert friendly_error(KeyError("latents")) == "Something went wrong (KeyError). The details are in Settings → App → Logs."
+
+    class Broken(FakeEngine):
+        def run(self, job, model, progress):
+            raise RuntimeError("This prompt is too long for the model.")
+
+    broken = types.ModuleType("broken_engine")
+    broken.Engine = Broken
+    sys.modules["broken_engine"] = broken
+    engines.ENGINES["mlx_image"], before = "broken_engine", engines.ENGINES["mlx_image"]
+    engines._loaded.pop("mlx_image", None)
+    try:
+        job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "fails"}}).json()["id"])
+    finally:
+        engines.ENGINES["mlx_image"] = before
+        engines._loaded.pop("mlx_image", None)
+    assert job["state"] == "error" and job["error"] == "This prompt is too long for the model."  # no "RuntimeError: "
 
 
 def test_reorder_waiting_jobs():

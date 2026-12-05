@@ -22,8 +22,8 @@ REST
   POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
   POST   /api/jobs/{id}/cancel
   DELETE /api/jobs/{id}?index=I      removes the job and its files (or only output I)
-  POST   /api/jobs/{id}/trash        {indices: [I, ...]} moves those outputs of a finished run to the macOS Trash (the run
-                                     keeps at least one) -> {undo: token, job}. This Mac only
+  POST   /api/jobs/{id}/trash        {indices: [I, ...]} moves those outputs of a finished run to the macOS Trash (all of
+                                     them: the whole run, job null) -> {undo: token, job}. This Mac only
   POST   /api/jobs/{id}/untrash      {undo: token} puts them back in their places (while the app runs) -> job
   POST   /api/jobs/{id}/reveal       shows the output in Finder
   POST   /api/jobs/{id}/save?index=I save dialog (Downloads first), copies output I (or all of them) there -> {"saved": [paths]}
@@ -402,12 +402,14 @@ def reorder_queue(body: dict):
 
 @app.post("/api/jobs/{job_id}/trash")
 def trash_outputs(job_id: str, body: dict):
-    """Compare's "Delete the other n": outputs `indices` go to the Trash, the run keeps the rest; undo with /untrash."""
+    """Move to Trash (result toolbars, Compare's "Delete the other n"): outputs `indices` go to the Trash, the run keeps
+    the rest; every output: the whole run goes ("job": null). Undo with /untrash."""
     indices = body.get("indices")
     if not isinstance(indices, list) or not all(isinstance(i, int) and not isinstance(i, bool) for i in indices):
         raise HTTPException(400, "indices: a list of output numbers")
     try:
-        return {"undo": queue.trash(job_id, indices), "job": asdict(queue.jobs[job_id])}
+        undo = queue.trash(job_id, indices)
+        return {"undo": undo, "job": asdict(queue.jobs[job_id]) if job_id in queue.jobs else None}
     except KeyError:
         raise HTTPException(404, "no such job") from None
     except ValueError as e:
