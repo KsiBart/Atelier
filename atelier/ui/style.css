@@ -1228,6 +1228,16 @@ nav a .nav-count:empty { display: none; }
 .thumb.fail img { filter: brightness(.4) saturate(.6); }
 .thumb.fail .fail-mark { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0 4px; color: #fff; font-size: 11.5px; font-weight: 600; text-align: center; }
 .thumb.fail .fail-mark svg { width: 18px; height: 18px; color: #f87171; }
+/* R2 V2: progress on the clip's own frame; a video you are not watching is one slim line above the toolbar */
+.busy-shape { position: absolute; inset: 0 0 96px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.busy-shape svg { width: 20px; height: 20px; }
+.thumb.pending span small { display: block; font-size: 10.5px; font-weight: 500; text-align: center; }
+.vline { display: flex; align-items: center; gap: 12px; margin: 0 28px 10px; padding: 8px 10px 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
+.vline p { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-variant-numeric: tabular-nums; }
+.vline b { color: var(--text); font-weight: 600; }
+.vline-n { flex: none; display: grid; place-items: center; min-width: 28px; height: 28px; padding: 0 4px; border-radius: 7px; background: var(--panel-2); color: var(--text); font-size: 12px; font-weight: 700; }
+.vline-n svg { width: 16px; height: 16px; }
+.vline .link-btn { flex: none; font-size: 13px; }
 .vmissing { width: min(520px, 92%); }
 .vmissing .missing-model { padding: 22px 24px; }
 .vmissing .missing-acts { flex-direction: row-reverse; justify-content: flex-start; }

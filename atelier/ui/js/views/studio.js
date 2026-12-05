@@ -158,6 +158,7 @@ export function restore(form, params, sizes = {}) {
 //   failed(job) -> bool            a run with no output that gets its own "Didn't finish" tile and frame (Video, R2 V1):
 //                                  selecting it shows busy(job) with the error card on it ([data-notes] in busy's element)
 //   failTile(job, {sel, pick}) -> element   that tile;  errorNote(job) -> element | null   a line added to its error card
+//   slim(job) -> element | null    a run you are not watching, as one line above the toolbar instead of the card (R2 V2)
 //   bar(job) -> element            the toolbar under busy(job) (a run without a clip: caption, Reuse settings, Remove)
 // Face Swap's own options: actions (its result toolbar, see resultActions); tile(job) -> {info: [nodes], label} for its
 // strip tiles (instead of the age · model badge); line({sel, running, active, waiting}) -> a slim line under the picture
@@ -269,7 +270,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
           : `${at + 1} / ${sel.outputs.length}${hasLive(sel) ? " · more rendering" : ""}`),
       ].filter(Boolean)); // Element.append would print false as text
     if (!toolKey) tools = null;
-    bar.replaceChildren(...[tools?.el || (busyShown && look.bar?.(sel)), line?.({ sel, running, active, waiting })].filter(Boolean));
+    const slim = running && running.id !== sel?.id && look.slim?.(running);
+    bar.replaceChildren(...[slim, tools?.el || (busyShown && look.bar?.(sel)), line?.({ sel, running, active, waiting })].filter(Boolean));
     if (barFocus && !bar.contains(document.activeElement)) [...bar.querySelectorAll("button, a")].find((x) => (x.getAttribute("aria-label") || x.textContent) === barFocus)?.focus();
     // a failed run says why in a card that stays until closed (or the next run of this screen)
     const failed = look.failed ? (busyShown && look.failed(sel) && !dismissed.has(sel.id) ? sel : null) // on its own frame (Video)
@@ -286,7 +288,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
     const others = running && [...state.jobs.values()].filter((j) => j.state === "queued" && j.id !== running.id).length;
     notes.replaceChildren(...[
       failed && withNote(errorCard(failed, { onDismiss: close(failed), onRetry: retry(failed), extra: lighter(failed) }), look.errorNote?.(failed)),
-      running && !line && (look.progress?.(running, { others, position: waiting.length - waiting.indexOf(running) })
+      running && !line && !slim && (look.progress?.(running, { others, position: waiting.length - waiting.indexOf(running) })
         || progressCard(running, others, waiting.length - waiting.indexOf(running))),
     ].filter(Boolean));
     (stage.querySelector("[data-notes]") || stage).append(notes);
@@ -304,7 +306,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
         if (!j.outputs.length)
           return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": tile?.(j).label || `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },
             (hasLive(j) || look.preview?.(j)) && h("img", { src: look.preview?.(j) || previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
-            h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)), tile?.(j).info)] : [];
+            h("span", {}, j.state === "queued" ? "Queued" : loading(j) != null ? ["Loading", h("small", {}, pct(loading(j)))] : pct(j.progress)), tile?.(j).info)] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`,
           title: look.meta ? [j.params.prompt, `${ago(j.finished || j.created)}${ago(j.finished || j.created) === "now" ? "" : " ago"}`].filter(Boolean).join(" · ") : j.params.prompt || "",

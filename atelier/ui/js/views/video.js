@@ -66,23 +66,26 @@ function mark(job) {
 function progressCard(job, { others }) {
   const stop = stopButton(job, { title: job.state === "queued" ? "Take this video out of the queue" : "Stop this video", attrs: { "data-act": "stop" } });
   const queue = (label) => h("button", { class: "link-btn", "data-act": "queue", title: "Open the queue: reorder or stop jobs", onclick: () => openQueue() }, label);
-  if (job.state === "queued") {
-    const all = [...state.jobs.values()];
-    const running = all.filter((j) => j.state === "running");
-    const ahead = all.filter((j) => j.state === "queued" && j.created < job.created).length;
-    const first = running[0];
-    const left = first && first.progress >= 0.03 && first.started ? ((Date.now() / 1000 - first.started) * (1 - first.progress)) / first.progress : null;
-    const after = first ? `Starts after ${statusText(first).split(" · ")[0]}${!ahead && left != null ? `, in ${about(left)}` : ""}` : "Starts when the Mac has room";
+  if (job.state === "queued")
     return h("div", { class: "progress-card vcard", role: "status" },
       h("div", { class: "vcard-head" },
-        h("div", {}, h("h3", {}, `Waiting #${waitingIndex(job)}`), h("p", {}, after)),
+        h("div", {}, h("h3", {}, `Waiting #${waitingIndex(job)}`), h("p", {}, startsAfter(job))),
         stop),
       queue("Queue ›"));
-  }
   const m = mark(job), phase = phaseOf(job), now = Date.now() / 1000;
   const elapsed = job.started ? now - job.started : 0;
   const p = job.progress || 0;
-  const left = phase !== "load" && p >= 0.03 && p < 1 ? (elapsed * (1 - p)) / p : null;
+  const left = leftOf(job);
+  // loading says only loading (R2 V2): how much of the model is in memory, no steps that all read "next"
+  if (phase === "load") {
+    const gb = /(\d+) of (\d+) GB/.exec(job.stage || "");
+    return h("div", { class: "progress-card vcard", role: "status" },
+      h("div", { class: "vcard-head" },
+        h("div", {}, h("h3", {}, `Loading ${modelName(job.model)}`),
+          h("p", {}, gb ? `${gb[1]} of ${gb[2]} GB into memory · the first run after a restart takes longer` : "Reading the model into memory")),
+        others > 0 && queue(`${others} waiting ›`), stop),
+      h("div", { class: "bar load" }, h("i", { style: `width:${gb ? Math.round((gb[1] / gb[2]) * 100) : 0}%` })));
+  }
   const steps = job.params.fast ? [["One pass", ["pass"]], ["Save", ["encode"]]]
     : [["Draft", ["draft"]], ["Upscale", ["upscale"]], ["Refine", ["refine", "encode"]]];
   if (teamOf(job.params).length && !job.params.image) steps.unshift(["Start frame", ["frame"]]);
@@ -101,15 +104,43 @@ function progressCard(job, { others }) {
     return h("li", { class: `vstep ${state_}` }, h("span", { class: "dot", "aria-hidden": "true" }),
       h("div", {}, h("b", {}, name), h("small", {}, sub)), h("span", { class: "sr-only" }, state_ === "done" ? "done" : state_ === "now" ? "in progress" : "to do"));
   });
-  const loading = phase === "load";
   return h("div", { class: "progress-card vcard", role: "status" },
     h("div", { class: "vcard-head" },
       h("div", {},
-        h("h3", {}, loading ? "Loading the video model" : "Making your video"),
-        h("p", {}, loading ? job.stage || "Starting" : [elapsed >= 1 && `${clock(elapsed)} so far`, left != null && `${about(left)} left`].filter(Boolean).join(" · ") || "Starting")),
+        h("h3", {}, "Making your video"),
+        h("p", {}, [elapsed >= 1 && `${clock(elapsed)} so far`, left != null && `${about(left)} left`].filter(Boolean).join(" · ") || "Starting")),
       others > 0 && queue(`${others} waiting ›`), stop),
     h("ol", { class: "vsteps" }, rows),
-    h("div", { class: `bar${loading ? " load" : ""}` }, h("i", { style: `width:${Math.round(p * 100)}%` })));
+    h("div", { class: "bar" }, h("i", { style: `width:${Math.round(p * 100)}%` })));
+}
+
+// seconds left of a running job from its progress so far, or null (loading, too early to tell)
+function leftOf(job) {
+  const p = job.progress || 0, elapsed = job.started ? Date.now() / 1000 - job.started : 0;
+  return phaseOf(job) !== "load" && p >= 0.03 && p < 1 ? (elapsed * (1 - p)) / p : null;
+}
+// "Starts after Image 1 of 3, in about 1 min": what runs first, and when this one starts if it is next
+function startsAfter(job) {
+  const all = [...state.jobs.values()];
+  const first = all.find((j) => j.state === "running");
+  const ahead = waitingIndex(job) > 1;
+  const left = first && first.progress >= 0.03 && first.started ? ((Date.now() / 1000 - first.started) * (1 - first.progress)) / first.progress : null;
+  return first ? `Starts after ${statusText(first).split(" · ")[0]}${!ahead && left != null ? `, in ${about(left)}` : ""}` : "Starts when the Mac has room";
+}
+
+// A video you are not watching (R2 V2): one slim line above the toolbar of the clip you are, never a card over it.
+// The place in line is the tile's ("Waiting #2" there, "#2" here).
+function slimLine(job) {
+  const n = job.state === "queued" ? waitingIndex(job) : 0, load = job.state === "running" && phaseOf(job) === "load";
+  const text = plainPrompt(job.params), short = text.length > 34 ? `${text.slice(0, 32).trimEnd()}…` : text;
+  const left = leftOf(job);
+  const head = n ? `Next video · Waiting #${n}` : load ? `Loading ${modelName(job.model)}` : "Making a video";
+  const tail = n ? startsAfter(job) : load ? "" : [`${Math.round((job.progress || 0) * 100)}%`, left != null && `${about(left)} left`].filter(Boolean).join(" · ");
+  return h("div", { class: "vline", role: "status" },
+    h("span", { class: "vline-n", "aria-hidden": "true" }, n ? `#${n}` : icon("video")),
+    h("p", {}, h("b", {}, head), short && h("span", { class: "vline-q" }, ` · “${short}”`), tail && ` · ${tail}`),
+    h("button", { class: "link-btn", "data-act": "queue", title: "Open the queue: reorder or stop jobs", onclick: () => openQueue() }, "Queue ›"),
+    stopButton(job, { title: n ? "Take this video out of the queue" : "Stop this video", attrs: { "data-act": "stop" } }));
 }
 
 // The stage while a run has no clip yet (v5): its draft frame or start image at the clip's shape, never the welcome.
@@ -123,7 +154,8 @@ function busyStage(job) {
   const label = failed ? null : draftReady(job) ? `Draft preview · ${width / 2}×${height / 2}` : src ? "Start image" : job.state === "queued" ? "Waiting to start" : job.params.fast ? "The clip shows here when it is done" : "The draft frame shows here";
   busyEl = h("figure", { class: `busy-frame${failed ? " failed" : ""}`, "data-key": key, "data-notes": "", style: `--ar:${width / height}` },
     src && h("img", { src, alt: "", onerror: (e) => e.target.remove() }),
-    label && h("figcaption", {}, label));
+    !src && !failed && h("div", { class: "busy-shape" }, icon("video"), `${shapeOf(job.params)} · ${secondsOf(job.params)} s`),
+    label && src && h("figcaption", {}, label));
   return busyEl;
 }
 
@@ -314,6 +346,7 @@ export function videoView() {
       failTile,
       errorNote: stillLoaded,
       bar: (j) => runBar(j, { reuse, remove: removeRun }),
+      slim: (j) => (j.kind === "video" ? slimLine(j) : null), // another screen's job keeps the card
       empty: () => {
         if (installedVideo().length) return null;
         const m = state.models.find((x) => x.kind === "video");
