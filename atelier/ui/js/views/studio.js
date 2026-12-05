@@ -292,7 +292,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
         if (!tile && !j.outputs.length && j.state === "queued") { // a waiting tile says what and where in line: "#1 · 2 images"
           const n = waitingIndex(j), what = waitingWhat(j);
           return [h("div", { class: `thumb pending waiting${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${what} · Waiting #${n}` },
-            n > 0 && h("span", { class: "q-pos" }, `#${n}`), icon(j.kind === "video" ? "video" : j.kind === "faceswap" ? "face" : "image"), h("span", { class: "q-what" }, what))];
+            n > 0 && h("span", { class: "q-pos" }, `Waiting #${n}`), icon(j.kind === "video" ? "video" : j.kind === "faceswap" ? "face" : "image"), h("span", { class: "q-what" }, what))];
         }
         if (!j.outputs.length)
           return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": tile?.(j).label || `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },

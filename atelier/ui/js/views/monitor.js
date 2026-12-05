@@ -308,7 +308,7 @@ function jobsCard() {
     const head = statusText(j).split(" · ")[0];
     const status = isRun ? pill("running", { label: `${/ of /.test(head) ? `${head} · ` : ""}${Math.round((j.progress || 0) * 100)}%` })
       : isWait ? pill(j) // Waiting #n among the waiting jobs only
-      : bad ? pill("error", { label: didntFinish(j).line })
+      : bad ? pill("error") // "Didn't finish"; the line and reason under the job
       : pill(j);
     const where = SCREEN[screenOf(j.kind)] || "Image";
     const acts = isWait ? [stopButton(j, { attrs: { "data-act": "stop" } })]
@@ -317,7 +317,7 @@ function jobsCard() {
       : !isRun && j.outputs?.length ? [button("secondary", `Open in ${where}`, { compact: true, attrs: { "data-act": "open" }, onClick: () => openInStudio(j) }),
         button("quiet", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) })]
       : [];
-    const reason = bad && friendlyError(j).reason;
+    const why = bad && didntFinish(j), reason = why && [/didn't finish$/.test(why.line) ? "" : `${why.line}.`, why.reason].filter(Boolean).join(" ");
     const took = !j.started ? "—" : j.finished ? fmt.duration(j.finished - j.started) : clock(Date.now() / 1000 - j.started); // a running one ticks as a clock
     return h("tr", { "data-id": j.id, class: bad ? "bad" : "" },
       h("td", { class: "c-pic" }, thumb(j)),
