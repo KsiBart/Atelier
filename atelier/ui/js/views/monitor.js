@@ -3,7 +3,7 @@
 // list (readable names, a status word, one or two things to do per row, empty and first-minutes states).
 
 import { api, brandName, jobsOf, screenOf, state, subscribe } from "../store.js";
-import { button, didntFinish, emptyState, fmt, friendlyError, gbs, icon, kindLabel, modelName, pill, statusText, stopButton } from "../kit.js";
+import { button, didntFinish, emptyState, fmt, friendlyError, gbs, icon, kindLabel, modelName, moreMenu, pill, statusText, stopButton } from "../kit.js";
 import { h, mediaUrl, toast } from "../ui.js";
 import { openQueue } from "./queue.js";
 import { openInStudio, plainPrompt } from "./studio.js";
@@ -26,6 +26,8 @@ const userStop = (j) => j.state === "cancelled" || (j.state === "error" && /^Sto
 const failed = (j) => j.state === "error" && !userStop(j);
 const running = () => jobsOf().filter((j) => j.state === "running").sort((a, b) => a.started - b.started);
 const waiting = () => jobsOf().filter((j) => j.state === "queued").sort((a, b) => a.created - b.created);
+// A job whose model can't load yet: "Waiting for memory · 74 GB needed, 40 GB free" (jobs._wait_for_memory)
+export const memWait = (j) => /^Waiting for memory/.test(j.stage || "");
 const engineOf = (j) => state.models.find((m) => m.id === j.model)?.engine;
 
 function ago(t) {
@@ -281,6 +283,7 @@ function memoryCard() {
 // ---- m4–m6: the jobs list --------------------------------------------------------------------------------------
 const FILTERS = [["all", "All", () => true], ["running", "Running", (j) => j.state === "running"], ["waiting", "Waiting", (j) => j.state === "queued"], ["failed", "Didn't finish", failed]];
 const LIMIT = 50;
+const LOG = { label: "Show log", run: () => api.open("logs").catch((e) => toast(e.message, true)) };
 
 async function runAgain(j, keepSeed) {
   const drop = keepSeed ? RETRY_DROP : [...RETRY_DROP, "seed"]; // run again: a new seed, a new picture
@@ -297,37 +300,43 @@ function jobsCard() {
   const side = h("span", { class: "mon-muted" });
   const body = h("tbody");
   const table = h("table", { class: "mon-jobs" },
-    h("thead", {}, h("tr", {}, h("th", { class: "c-pic" }, h("span", { class: "sr-only" }, "Picture")), h("th", {}, "Job"), h("th", {}, "Model"), h("th", { class: "c-status" }, "Status"),
-      h("th", { class: "num" }, "Took"), h("th", { class: "num" }, "When"), h("th", {}, h("span", { class: "sr-only" }, "Actions")))), body);
+    h("colgroup", {}, ["c-pic", "c-job", "c-model", "c-status", "c-took", "c-when", "c-acts"].map((c) => h("col", { class: c }))),
+    h("thead", {}, h("tr", {}, h("th", {}, h("span", { class: "sr-only" }, "Picture")), h("th", {}, "Job"), h("th", {}, "Model"), h("th", {}, "Status"),
+      h("th", { class: "num" }, "Took"), h("th", { class: "num" }, "When"), h("th", { class: "num" }, "Actions"))), body);
   const empty = h("div", { class: "mon-empty" });
   const el = h("section", { class: "card mon-jobs-card", "aria-labelledby": "mon-jobs-h" },
     h("div", { class: "mon-card-head" }, h("div", { class: "mon-jobs-title" }, h("h2", { id: "mon-jobs-h" }, "Jobs"), chips), side), table, empty);
 
-  const row = (j, pos) => {
-    const isRun = j.state === "running", isWait = j.state === "queued", bad = failed(j);
+  const row = (j) => {
+    const isRun = j.state === "running", isWait = j.state === "queued", bad = failed(j), mem = isRun && memWait(j);
     const head = statusText(j).split(" · ")[0];
-    const status = isRun ? pill("running", { label: `${/ of /.test(head) ? `${head} · ` : ""}${Math.round((j.progress || 0) * 100)}%` })
+    const status = mem ? pill("waiting", { tone: "warn", label: "Waiting for memory" })
+      : isRun ? pill("running", { label: `${/ of /.test(head) ? `${head} · ` : ""}${Math.round((j.progress || 0) * 100)}%` })
       : isWait ? pill(j) // Waiting #n among the waiting jobs only
       : bad ? pill("error") // "Didn't finish"; the line and reason under the job
       : pill(j);
     const where = SCREEN[screenOf(j.kind)] || "Image";
-    const acts = isWait ? [stopButton(j, { attrs: { "data-act": "stop" } })]
-      : bad ? [button("secondary", "Try again", { compact: true, attrs: { "data-act": "retry" }, onClick: () => runAgain(j, true) })]
-      : userStop(j) && !j.outputs?.length ? [button("quiet", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) })]
-      : !isRun && j.outputs?.length ? [button("secondary", `Open in ${where}`, { compact: true, attrs: { "data-act": "open" }, onClick: () => openInStudio(j) }),
-        button("quiet", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) })]
-      : [];
-    const why = bad && didntFinish(j), reason = why && [/didn't finish$/.test(why.line) ? "" : `${why.line}.`, why.reason].filter(Boolean).join(" ");
+    const open = () => button("secondary", `Open in ${where}`, { compact: true, attrs: { "data-act": "open" }, onClick: () => openInStudio(j) });
+    const stop = () => button("secondary", "", { icon: "stop", compact: true, title: isWait ? "Stop: take this job out of the queue" : `Stop this ${kindLabel(j.kind).toLowerCase()}`, attrs: { "data-act": "stop" },
+      onClick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) });
+    const again = { label: "Run again", run: () => runAgain(j, false) };
+    const more = (items) => moreMenu(items.filter(Boolean), { compact: true, label: `More for ${jobTitle(j)}` });
+    const acts = isRun ? [mem ? null : open(), stop()]
+      : isWait ? [stop()]
+      : bad ? [button("secondary", "Try again", { compact: true, attrs: { "data-act": "retry" }, onClick: () => runAgain(j, true) }), more([again, LOG])]
+      : j.outputs?.length ? [open(), more([again, { label: "Show in Gallery", href: "#gallery" }])]
+      : [button("secondary", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) }), more([LOG])];
+    const why = bad && didntFinish(j);
     const took = !j.started ? "—" : j.finished ? fmt.duration(j.finished - j.started) : clock(Date.now() / 1000 - j.started); // a running one ticks as a clock
     return h("tr", { "data-id": j.id, class: bad ? "bad" : "" },
       h("td", { class: "c-pic" }, thumb(j)),
       h("td", { class: "c-job" }, h("div", { class: "mon-job-name" }, jobTitle(j)), h("div", { class: "mon-job-detail" }, jobDetail(j)),
-        reason && h("div", { class: "mon-job-why" }, reason)),
-      h("td", { class: "mon-muted" }, modelName(j.model)),
+        why && h("div", { class: "mon-job-why" }, !/didn't finish$/.test(why.line) && h("b", {}, `${why.line}.`), " ", why.reason && h("span", {}, why.reason))),
+      h("td", { class: "c-model" }, modelName(j.model)),
       h("td", { class: "c-status" }, status),
       h("td", { class: "num mon-muted" }, isWait ? "—" : took),
       h("td", { class: "num mon-muted" }, isRun ? "now" : isWait ? "queued" : ago(j.finished || j.created)),
-      h("td", { class: `c-acts${isWait || bad ? " always" : ""}` }, h("div", {}, acts)));
+      h("td", { class: "c-acts" }, h("div", {}, acts.filter(Boolean))));
   };
 
   const render = () => {
@@ -344,7 +353,7 @@ function jobsCard() {
       h("button", { type: "button", class: `chip sm${k === filter ? " on" : ""}`, "aria-pressed": String(k === filter), "data-f": k, onclick: () => { filter = k; shown = ""; render(); } }, `${label} · ${counts[k]}`)));
     const link = h("a", { href: "#gallery" }, "Gallery");
     side.replaceChildren(...(all.length > LIMIT ? [`Last ${LIMIT} · older ones are in `, link] : all.length ? [h("a", { href: "#gallery", class: "mon-link" }, "Show all in Gallery ›")] : []));
-    body.replaceChildren(...list.map((j) => row(j, wait.indexOf(j) + 1)));
+    body.replaceChildren(...list.map(row));
     table.hidden = !all.length;
     empty.replaceChildren(...(all.length ? [] : [emptyState({ icon: CLOCK, title: "No jobs yet", text: "Jobs you start in Image, Video or Face Swap show here with their time and result.", actions: [{ label: "Make an image", href: "#image" }] })]));
     empty.hidden = !!all.length;
