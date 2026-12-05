@@ -467,6 +467,14 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .mm-model { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mm-waiting { flex: none; border: 0; background: none; padding: 0; cursor: pointer; color: var(--accent); font: inherit; font-weight: 600; }
 .mm-waiting[hidden], .mm-free[hidden], .mm-need[hidden] { display: none; }
+.mm-dl[hidden] { display: none; }
+nav a.downloading::after { content: ""; position: absolute; right: 12px; top: 50%; width: 14px; height: 14px; margin-top: -7px; border-radius: 50%; background: conic-gradient(var(--accent) 0 var(--dl, 0%), color-mix(in srgb, var(--muted) 40%, transparent) var(--dl, 0%) 100%); -webkit-mask: radial-gradient(circle, transparent 4px, #000 4.5px); mask: radial-gradient(circle, transparent 4px, #000 4.5px); box-shadow: none; }
+.toast-model { display: flex; align-items: center; gap: 10px; }
+.toast-model .muted { color: var(--muted); }
+.toast-ok { display: flex; color: var(--ok); }
+.toast-ok svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.toast:has(.toast-model) { max-width: 640px; }
+.toast:has(.toast-model) .toast-act { white-space: nowrap; }
 .mm-card.wait { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
 .mm-need { margin: 0; color: var(--warn); }
 .mm-free { flex: none; color: var(--accent) !important; font-weight: 600; }

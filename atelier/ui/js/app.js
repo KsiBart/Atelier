@@ -7,7 +7,7 @@ import { avatarsView } from "./views/avatars.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
 import { galleryView, readyToast } from "./views/gallery.js";
-import { modelsView } from "./views/models.js";
+import { downloads, modelsView } from "./views/models.js";
 import { memWait, monitorView } from "./views/monitor.js";
 import { settingsView } from "./views/settings.js";
 import { openQueue } from "./views/queue.js";
@@ -88,8 +88,12 @@ const mm = (() => {
   };
   const g = { gpu: gauge("GPU"), vram: gauge("GPU mem"), ram: gauge("RAM"), cpu: gauge("CPU") };
   const defs = h("span", { class: "mm-defs", html: '<svg width="0" height="0" aria-hidden="true"><defs><linearGradient id="mm-grad" x1="0" x2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset=".6" stop-color="#ec4899"/><stop offset="1" stop-color="#f5a65b"/></linearGradient></defs></svg>' });
-  document.getElementById("mini-monitor").replaceChildren(defs, card, h("div", { class: "gauges" }, Object.values(g)));
-  return { title, time, fill, model, top, row, bar, foot, waiting, card, g, free, need };
+  const dlTitle = h("b"), dlPct = h("span", { class: "mm-time" }), dlFill = h("i"), dlLeft = h("span", { class: "mm-model" });
+  const dl = h("div", { class: "mm-card mm-dl", hidden: true },
+    h("div", { class: "mm-row" }, dlTitle, dlPct), h("div", { class: "bar" }, dlFill),
+    h("div", { class: "mm-foot" }, dlLeft, h("a", { class: "mm-free", href: "#models" }, "Models ›")));
+  document.getElementById("mini-monitor").replaceChildren(defs, dl, card, h("div", { class: "gauges" }, Object.values(g)));
+  return { dl, dlTitle, dlPct, dlFill, dlLeft, title, time, fill, model, top, row, bar, foot, waiting, card, g, free, need };
 })();
 
 function setGauge(el, frac, value, label) {
@@ -131,6 +135,22 @@ function miniMonitor() {
   setGauge(mm.g.cpu, (s.cpu_percent ?? 0) / 100, `${Math.round(s.cpu_percent ?? 0)}%`, "CPU");
 }
 
+// Model downloads on every screen: the sidebar card ("2 downloads · 47% · about 4 min left · Models ›") and a progress
+// ring on Models, like the spinner a running job gets
+function downloadCard() {
+  const d = downloads(), nav = document.querySelector('nav a[data-view="models"]');
+  mm.dl.hidden = !d;
+  nav.classList.toggle("downloading", !!d?.n);
+  if (!d) return;
+  const p = Math.round(d.frac * 100);
+  mm.dlTitle.textContent = d.n ? `${d.n} ${d.n === 1 ? "download" : "downloads"}` : `${d.paused} ${d.paused === 1 ? "download" : "downloads"} paused`;
+  mm.dlPct.textContent = d.n ? `${p}%` : "";
+  mm.dlFill.style.width = `${p}%`;
+  mm.dlLeft.textContent = d.n ? d.left || "measuring speed…" : "resume in Models";
+  nav.style.setProperty("--dl", `${p}%`);
+  nav.setAttribute("aria-description", d.n ? `Downloading ${p}%` : "");
+}
+
 // The brand block's second line: where this copy runs
 function brandLine() {
   document.getElementById("brandLine").textContent = setting("share_on_network") ? "On this Mac · shared" : "On this Mac";
@@ -152,6 +172,7 @@ window.addEventListener("hashchange", route);
 subscribe((w) => w === "updates" && badges());
 subscribe((w) => w === "settings" && brandLine());
 subscribe((w) => (w === "system" || w === "jobs") && miniMonitor());
+subscribe((w) => w === "models" && downloadCard());
 subscribe((w) => {
   if (w?.finished) onFinished(w.finished);
   if (w === "jobs" || w?.finished) activity();
@@ -181,5 +202,5 @@ function placeCrash() {
 boot().then(() => {
   // App Store-restricted features switched off in brand/features.json disappear from the sidebar
   document.querySelector('nav a[data-view="faceswap"]').hidden = state.features?.face_swap === false;
-  route(); badges(); crashNotice(); brandLine(); miniMonitor();
+  route(); badges(); crashNotice(); brandLine(); miniMonitor(); downloadCard();
 });

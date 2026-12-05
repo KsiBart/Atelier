@@ -142,6 +142,8 @@ With `keep_models_loaded` on (the default), an engine keeps its weights after a 
 
 Monitor's Memory card has one row per loaded engine (`engines.loaded()`, read from MLX / torch without importing them): the model it holds, its GB, how long it has been idle and **Unload · frees N GB** (disabled with the reason in words while a job uses it). A job whose model cannot load yet (`jobs._wait_for_memory`, stage "Waiting for memory · N GB needed, M GB free") shows as an amber *Waiting for memory* card on top of Monitor with how much more it needs, how long it has waited of the 10 minutes, and Unload for the largest idle engine; the sidebar job card turns amber with *Free memory ›*.
 
+**Model downloads from anywhere.** `views/models.js` follows downloads for the whole window (`downloads()`): while any runs, the sidebar shows a download card (count, %, time left, *Models ›*) above the job card and Models gets a progress ring; the Models drive bar says *Installing N · X of Y GB · time left* with *Pause all*; a model that lands shows *Ready* with *Open <Screen>* on its row for 10 minutes and a *<Model> is ready* toast on whatever screen is open. Installed rows show only *In memory · N GB* (the engine holding it, from the last job that ran on that engine) and *used 2 h ago*; *Remove from Mac…* names the waiting and running jobs that use the model and stops them first (the server refuses a removal while a job uses it).
+
 ## Adding an engine
 
 1. Create `atelier/engines/<name>.py` with a class `Engine` that has `run(job, model, progress) -> list[Path]` and `unload()`. Write outputs with `engines.output_path(job, suffix, index)`.
