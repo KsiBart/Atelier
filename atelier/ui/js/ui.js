@@ -149,8 +149,7 @@ export function slider(label, obj, key, { min, max, step = 1, fmt = (v) => v }) 
 // A result full size with its details in plain words (board 1-lightbox-details): ✕ Close (esc), "2 of 9 · ← →", the
 // prompt with Copy, Reuse settings as the main button, Download and Show in Finder, the details, the toolbar's two
 // groups of actions, Move to Trash last (with Undo).
-export function lightbox(job, { onReuse, index = 0 } = {}) {
-  const back = document.activeElement;
+export function lightbox(job, { onReuse, index = 0, back = document.activeElement } = {}) {
   const p = job.params, many = job.outputs.length > 1, path = job.outputs[index] || "";
   const keys = (e) => {
     if (e.target.closest?.("input, textarea, .menu, .extend-pop")) return;
@@ -166,7 +165,7 @@ export function lightbox(job, { onReuse, index = 0 } = {}) {
     e.stopPropagation();
   };
   const close = (refocus = true) => { document.removeEventListener("keydown", keys, true); box.remove(); if (refocus) back?.focus?.(); };
-  const go = (d) => { close(false); lightbox(job, { onReuse, index: (index + d + job.outputs.length) % job.outputs.length }); };
+  const go = (d) => { close(false); lightbox(job, { onReuse, back, index: (index + d + job.outputs.length) % job.outputs.length }); }; // focus still returns to the opener
   const trash = async () => { if (await trashResult(job, index)) close(); };
   document.addEventListener("keydown", keys, true);
   const team = teamOf(p), ids = (p.identity || []).some((x) => x != null);
