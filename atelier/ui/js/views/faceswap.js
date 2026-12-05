@@ -43,6 +43,7 @@ function pickCard({ label, key, accept, empty }) {
   const show = (url, video, text, meta) => {
     thumb.replaceChildren(video ? h("video", { src: url, muted: true, autoplay: true, loop: true, playsinline: true }) : h("img", { src: url, alt: "" }));
     name.replaceChildren(text, meta ? h("small", {}, meta) : "");
+    name.title = text; // a long file name is cut short beside Change
   };
   const n = form[key];
   if (n) show(`/uploads/${encodeURIComponent(n)}`, isVideo(n), nameOf(n) || `Your ${kindOf(n).toLowerCase()}`, [kindOf(n), names[n]?.size && size(names[n].size)].filter(Boolean).join(" · "));
@@ -100,7 +101,8 @@ function estimate(video) {
 // What Swap face will do, or why it can't yet: [line, disabled]
 function why() {
   const ff = state.models.find((m) => m.id === form.model);
-  if (!installed()) return [ff?.status.state === "downloading" ? "FaceFusion is downloading. Add a face and a picture meanwhile." : "Install FaceFusion first, then add a face and a picture.", true];
+  const both = form.source && form.target;
+  if (!installed()) return [ff?.status.state === "downloading" ? `FaceFusion is downloading.${both ? "" : " Add a face and a picture meanwhile."}` : `Install FaceFusion first${both ? "." : ", then add a face and a picture."}`, true];
   if (!form.source && !form.target) return ["Add a face and a photo or video", true];
   if (!form.source) return ["Add a face", true];
   if (!form.target) return ["Add a photo or video to put the face in", true];
