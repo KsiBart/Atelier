@@ -169,8 +169,11 @@ def test_settings_validate_and_flag_restart(tmp_path):
     assert client.put("/api/settings", json={"port": 80}).status_code == 400
     assert client.put("/api/settings", json={"models_dir": "relative/path"}).status_code == 400
     for raw in ("null", "[]", "1", '"x"', '{"port":[]}', '{"port":{}}', '{"port":1e400}', '{"parallel_jobs":[]}',
-                '{"prompt_helper_timeout":{}}', '{"models_dir":true}', '{"data_dir":1.5}', '{"data_dir":[1]}'):
+                '{"prompt_helper_timeout":{}}', '{"models_dir":true}', '{"data_dir":1.5}', '{"data_dir":[1]}',
+                '{"share_on_network":"false"}', '{"keep_models_loaded":"no"}', '{"port":7904.5}', '{"parallel_jobs":2.7}'):
         assert client.put("/api/settings", content=raw).status_code == 400, raw  # a client's mistake, never a 500
+    assert client.put("/api/settings", json={"port": "abc"}).json()["detail"] == "port: a whole number"  # not int()'s own text
+    assert not client.get("/api/settings").json()["values"]["share_on_network"]
     (tmp_path / "file").write_text("")  # a folder can't be made inside a file: plain words, no "[Errno 20]"
     bad = client.put("/api/settings", json={"data_dir": str(tmp_path / "file" / "d")}).json()["detail"]
     assert bad.startswith("Can't create a folder at") and "Errno" not in bad

@@ -190,6 +190,17 @@ def overridden() -> list[str]:
     return [k for k, v in _stored().items() if v != auto[k]]
 
 
+def _whole(key: str, value) -> int:
+    """7904, 7904.0 or "7904"; never a truncated 7904.5 or Python's own int() error text."""
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value)
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    if not isinstance(value, int):
+        raise ValueError(f"{key}: a whole number")
+    return value
+
+
 def save_settings(values: dict) -> dict:
     """Validate and store the user's choices. A value of None returns a key to automatic.
     Raises ValueError with a message the UI can show."""
@@ -208,13 +219,14 @@ def save_settings(values: dict) -> dict:
         if key in CHOICES and value not in CHOICES[key]:
             raise ValueError(f"{key}: must be one of {', '.join(CHOICES[key])}")
         if isinstance(default, bool):
-            value = bool(value)
+            if not isinstance(value, bool):  # bool("false") is True
+                raise ValueError(f"{key}: true or false")
         elif key == "port":
-            value = int(value)
+            value = _whole(key, value)
             if value and not 1024 <= value <= 65535:
                 raise ValueError("Use a port from 1024 to 65535, or tick Automatic.")
         elif key == "parallel_jobs":
-            value = int(value)
+            value = _whole(key, value)
             if not 1 <= value <= 3:
                 raise ValueError("parallel jobs: 1 to 3 (one per engine)")
         elif key == "prompt_helper_url":
@@ -226,7 +238,7 @@ def save_settings(values: dict) -> dict:
             if len(value) > 200:
                 raise ValueError("prompt helper model: up to 200 characters")
         elif key == "prompt_helper_timeout":
-            value = int(value)
+            value = _whole(key, value)
             if not 1 <= value <= 600:
                 raise ValueError("prompt helper wait: 1 to 600 seconds")
         elif key == "access_key":
