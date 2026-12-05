@@ -110,3 +110,28 @@ def test_a_restart_waits_for_the_old_copy_to_exit_instead_of_sharing():
         old.wait()
         crashlog._shared = False
         sys.excepthook, threading.excepthook = hooks
+
+
+def test_the_marker_survives_parallel_saves():
+    import json
+
+    hooks = sys.excepthook, threading.excepthook
+    try:
+        _new_process()
+        crashlog.start("9.9.9")
+        errors = []
+
+        def save():
+            try:
+                for _ in range(200):
+                    crashlog._save_marker()
+            except Exception as e:  # a race lost the temp file: FileNotFoundError killed a job worker before
+                errors.append(e)
+
+        threads = [threading.Thread(target=save) for _ in range(4)]
+        [t.start() for t in threads]
+        [t.join() for t in threads]
+        assert not errors and json.loads((config.LOGS / "running.json").read_text())["pid"] == os.getpid()
+        crashlog.stop()
+    finally:
+        sys.excepthook, threading.excepthook = hooks

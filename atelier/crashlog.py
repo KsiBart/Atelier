@@ -45,11 +45,15 @@ def _mem() -> str:
     return f"app {rss / 2**30:.1f} GB, system {vm.used / 2**30:.0f}/{vm.total / 2**30:.0f} GB used, swap {psutil.swap_memory().used / 2**30:.1f} GB"
 
 
+_marker_lock = threading.Lock()  # the memory-log thread and job workers save it at the same time
+
+
 def _save_marker():
-    _marker["memory"], _marker["at"] = _mem(), time.time()
-    tmp = _logs() / "running.json.tmp"
-    tmp.write_text(json.dumps(_marker))
-    tmp.replace(_logs() / "running.json")
+    with _marker_lock:
+        _marker["memory"], _marker["at"] = _mem(), time.time()
+        tmp = _logs() / "running.json.tmp"
+        tmp.write_text(json.dumps(_marker))
+        tmp.replace(_logs() / "running.json")
 
 
 def start(version: str):
