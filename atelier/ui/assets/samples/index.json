@@ -55,21 +55,31 @@
   "file": "start-1.jpg",
   "label": "Forest lake",
   "use": [
-   "start"
+   "start",
+   "scene"
   ]
  },
  {
   "file": "start-2.jpg",
   "label": "Coffee by the window",
   "use": [
-   "start"
+   "start",
+   "scene"
   ]
  },
  {
   "file": "start-3.jpg",
   "label": "Coastal road",
   "use": [
-   "start"
+   "start",
+   "scene"
+  ]
+ },
+ {
+  "file": "start-4.jpg",
+  "label": "Lighthouse at dusk",
+  "use": [
+   "scene"
   ]
  }
 ]
