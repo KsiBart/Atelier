@@ -21,7 +21,8 @@ function rate(fast) {
   if (!runs.length) return DEFAULT_SECONDS[fast ? "fast" : "best"] / BASE;
   return runs.reduce((s, j) => s + (j.finished - j.started) / (j.params.frames * j.params.width * j.params.height), 0) / runs.length;
 }
-const estimate = (fast) => rate(fast) * (form.seconds * form.fps + 1) * form.width * form.height + (form.avatars?.length && !form.image ? 60 : 0);
+const timeOf = (fast) => rate(fast) * (form.seconds * form.fps + 1) * form.width * form.height + (form.avatars?.length && !form.image ? 60 : 0);
+const estimate = (fast) => (fast ? Math.min(timeOf(true), timeOf(false)) : timeOf(false)); // a few slow Fast runs never make Fast read longer than Best
 const about = (s) => (s < 60 ? "under a minute" : `about ${Math.round(s / 60)} min`);
 const approx = (s) => (s < 60 ? "<1 min" : `~${Math.round(s / 60)} min`);
 const clock = (s) => { const t = Math.max(0, Math.floor(s)); return `${(t / 60) | 0}:${String(t % 60).padStart(2, "0")}`; };
