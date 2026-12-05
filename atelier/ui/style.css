@@ -1406,3 +1406,12 @@ dialog.av-sheet:not([open]) { display: none; }
 .enh-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-top: 1px solid var(--border); }
 .enh-foot .enh-note { margin-left: auto; }
 .enh-card[data-state="loading"] .enh-foot .enh-note { margin-left: auto; }
+
+/* R2 V3: on Video the Enhance card pushes the clip down instead of covering it; Camera / Motion / Sound chips */
+.studio-video .enh-card { position: relative; order: -1; top: auto; left: auto; right: auto; flex: none; width: calc(100% - 56px); max-height: 62vh; margin: 20px auto 0; }
+.enh-chips { display: grid; gap: 8px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.enh-chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.enh-chip-label { width: 64px; flex: none; font-size: 13px; color: var(--muted); }
+.enh-kept { margin: 10px 0 0; font-size: 12.5px; line-height: 18px; }
+.enh-kept .ok { color: var(--ok); }
+.enh-kept .warn { color: var(--warn); }

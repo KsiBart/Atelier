@@ -56,6 +56,36 @@ Turn the user's prompt into the one prompt that gives the best clip.
 }
 
 
+# Video's Enhance chips (Camera, Motion, Sound): each choice the owner can send, and the words the helper reads.
+# Not sent = "As written" (the prompt decides).
+HINTS = {
+    "camera": {"still": "a static camera, no camera move", "slow push-in": "a slow push-in towards the subject",
+               "pan": "a slow pan across the scene", "orbit": "a slow orbit around the subject",
+               "handheld": "a handheld camera with a slight natural sway"},
+    "motion": {"subtle": "subtle, minimal movement", "natural": "natural, moderate movement", "lively": "lively, energetic movement"},
+    "sound": {"ambient": "ambient sound and the sounds of the action, no speech, no music",
+              "speech": "a short line of speech in quotes that fits the scene", "music": "music that fits the mood",
+              "silent": "near silence: describe no sounds"},
+}
+
+
+def check_hint(kind: str, hint) -> dict:
+    """The hint as sent, or ValueError: only for video, only the fixed choices in HINTS."""
+    if hint is None:
+        return {}
+    if kind != "video":
+        raise ValueError("hint: only for video")
+    if not isinstance(hint, dict) or any(k not in HINTS or v is not None and v not in HINTS[k] for k, v in hint.items()):
+        raise ValueError("hint: {" + ", ".join(f"{k}: {' | '.join(v)}" for k, v in HINTS.items()) + "}")
+    return {k: v for k, v in hint.items() if v is not None}
+
+
+def hint_line(hint: dict) -> str:
+    """'The user chose: camera: a slow push-in …' for the system prompt, or '' (nothing chosen)."""
+    said = [f"{k}: {HINTS[k][v]}" for k, v in hint.items()]
+    return f"\n- The user chose, follow it even over the prompt's own words: {'; '.join(said)}." if said else ""
+
+
 class HelperError(Exception):
     """A failure the UI shows as it is: status is the HTTP code for the API, state the short machine word."""
 
@@ -198,9 +228,9 @@ def clean(text: str, kind: str) -> str:
     return text
 
 
-def enhance(kind: str, prompt: str) -> dict:
+def enhance(kind: str, prompt: str, hint: dict | None = None) -> dict:
     """{enhanced, model, ms, address, local, warnings}; raises HelperError (off, unreachable, no model, timeout, empty,
-    blocked). The owner's prompt is only read."""
+    blocked). The owner's prompt is only read. hint: Video's chips ({camera, motion, sound}, checked by check_hint)."""
     s = config.settings()
     if not s["prompt_helper"]:
         raise HelperError(409, "off", "The prompt helper is off. Turn it on in Settings › Prompt helper.")
@@ -212,7 +242,7 @@ def enhance(kind: str, prompt: str) -> dict:
     if not model:
         models = _models(address, min(10, timeout))
         model = models[0] if models else ""  # none listed: ask anyway, a server that loads on demand still answers
-    body = {"messages": [{"role": "system", "content": SYSTEM[kind].format(words=WORDS[kind])},
+    body = {"messages": [{"role": "system", "content": SYSTEM[kind].format(words=WORDS[kind]) + hint_line(hint or {})},
                          {"role": "user", "content": prompt.strip()}],
             "temperature": 0.7, "max_tokens": 1024, "stream": False}
     if model:

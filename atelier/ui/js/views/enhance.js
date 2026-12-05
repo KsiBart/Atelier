@@ -9,7 +9,7 @@
 //     studio's `overlay`; call refresh() after each rebuild and cleanup() when the screen closes.
 
 import { brandName, setting, subscribe } from "../store.js";
-import { button, icon, modelName, pill } from "../kit.js";
+import { button, icon, modelName, pill, rovingFocus } from "../kit.js";
 import { h, toast } from "../ui.js";
 import { openSettings } from "./settings.js";
 
@@ -33,6 +33,35 @@ export function diffWords(mine, theirs) {
 console.assert(JSON.stringify(diffWords("a cat, sleeping", "A ginger cat sleeping soundly.")) ===
   '[{"text":"A","added":false},{"text":"ginger","added":true},{"text":"cat sleeping","added":false},{"text":"soundly.","added":true}]', "diffWords");
 
+// "Kept from yours / Dropped" (R2 V3): your own words, in phrases, that the helper's version still has or lost.
+// Loose on purpose: "slow" survives as "slowly", order and small words (a, by, the) don't count.
+const SMALL = new Set("a an the and or of in on at to by with for from into onto over under its it is are this that".split(" "));
+const stem = (w) => { const k = w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, ""), s = k.replace(/(?:ly|ing|ed|es|s)$/, ""); return s.length >= 3 ? s : k; };
+export function keptDropped(mine, theirs) {
+  const there = new Set(theirs.split(/\s+/).map(stem));
+  const out = { kept: [], dropped: [] };
+  let run = null;
+  for (const w of mine.split(/\s+/)) {
+    const word = w.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    if (!word || SMALL.has(word.toLowerCase())) { run = null; continue; }
+    const side = there.has(stem(word)) ? "kept" : "dropped";
+    if (run?.side === side) run.words.push(word); else out[side].push((run = { side, words: [word] }).words);
+    if (/[,.;:!?]$/.test(w)) run = null; // "wall, slow camera": two phrases
+  }
+  return { kept: out.kept.map((x) => x.join(" ")), dropped: out.dropped.map((x) => x.join(" ")) };
+}
+console.assert(JSON.stringify(keptDropped("a red bicycle by a stone wall, slow camera", "A bright red bicycle leans on an old stone wall. The camera pushes in slowly.")) ===
+  '{"kept":["red bicycle","stone wall","slow camera"],"dropped":[]}', "keptDropped");
+
+// Video's chips (R2 V3): how the camera moves, how much moves, what you hear. Sent as `hint` (prompt_helper.HINTS);
+// null = as written. Remembered while the app runs.
+const CHIPS = [
+  ["camera", "Camera", [[null, "As written"], ["still", "Still"], ["slow push-in", "Slow push-in"], ["pan", "Pan"], ["orbit", "Orbit"], ["handheld", "Handheld"]]],
+  ["motion", "Motion", [["subtle", "Subtle"], ["natural", "Natural"], ["lively", "Lively"]]],
+  ["sound", "Sound", [["ambient", "Ambient"], ["speech", "Speech"], ["music", "Music"], ["silent", "Silent"]]],
+];
+const hint = { camera: null, motion: null, sound: null };
+
 const MAX_PROMPT = 4000; // prompt_helper.MAX_PROMPT
 const hostOf = (url) => { try { return new URL(url).hostname; } catch { return url || ""; } };
 const wait = (s) => (s >= 120 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
@@ -53,6 +82,7 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
   const card = h("section", { class: "enh-card", hidden: true, "aria-label": "Prompt helper" });
   const said = h("span", { class: "sr-only", role: "status" }); // announces each new state once
   let ctrl = null, now = null, sent = "", tick = null; // the request in flight, what the card shows, the prompt sent
+  let chipFocus = null; // the chip just picked, focused again after the card redraws
 
   const refresh = () => {
     btn.hidden = !setting("prompt_helper") || hidden();
@@ -92,7 +122,7 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
     tick = setInterval(() => { const s = card.querySelector(".enh-secs"); if (s) s.textContent = `${Math.round((Date.now() - t0) / 1000)} s`; }, 1000);
     let body;
     try {
-      const res = await fetch("/api/prompts/enhance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, prompt: text }), signal: me.signal });
+      const res = await fetch("/api/prompts/enhance", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ kind, prompt: text, ...(kind === "video" && { hint }) }), signal: me.signal });
       body = await res.json().catch(() => ({ detail: res.statusText }));
     } catch (e) {
       if (me.signal.aborted) return; // Stop, Keep mine or a new try
@@ -116,6 +146,15 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
       keep: (primary) => button(primary ? "secondary" : "quiet", "Keep mine", { onClick: () => close() }),
     };
     let head, body, foot;
+    // a chip changed with the card open asks again; Motion and Sound go back to "as written" on a second click
+    const chipRows = kind === "video" && ["loading", "done"].includes(s.state) && h("div", { class: "enh-chips" }, CHIPS.map(([key, name, opts]) => {
+      const row = h("div", { class: "enh-chip-row", role: "group", "aria-label": name }, h("span", { class: "enh-chip-label", "aria-hidden": "true" }, name),
+        opts.map(([v, label]) => h("button", { type: "button", class: `chip sm${hint[key] === v ? " on" : ""}`, "aria-pressed": String(hint[key] === v), "data-chip": `${key}:${v}`,
+          title: v == null ? "Leave the camera to your prompt" : hint[key] === v && key !== "camera" ? "Click again to leave it to your prompt" : null,
+          onclick: () => { hint[key] = hint[key] === v && key !== "camera" ? null : v; chipFocus = `${key}:${v}`; run(); } }, label)));
+      rovingFocus(row, "button");
+      return row;
+    }));
     if (s.state === "loading") {
       head = ["Enhancing…", null, [setting("prompt_helper_model"), h("span", { class: "enh-secs" }, "0 s")]];
       body = h("div", { class: "enh-body" }, h("p", { class: "enh-yours" }, `Yours: ${sent}`),
@@ -123,14 +162,19 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
       foot = [button("secondary", "Stop", { icon: "stop", title: "Stop asking the helper", onClick: () => close() }), h("span", { class: "enh-note" }, "Your text stays in the box while it works")];
     } else if (s.state === "done") {
       const words = s.enhanced.split(/\s+/).filter(Boolean).length;
+      const kd = kind === "video" && keptDropped(sent, s.enhanced);
       head = ["Enhanced prompt", !s.local && ["Remote", "warn"], [s.local && s.model, s.local ? "on this Mac" : hostOf(s.address), `${(s.ms / 1000).toFixed(1)} s`]];
       body = h("div", { class: "enh-body" },
         (s.warnings || []).map((w) => h("p", { class: "enh-warn" }, icon("alert"), h("span", {}, w))),
         h("div", { class: "enh-cols" },
           h("div", { class: "enh-col" }, h("div", { class: "enh-label" }, "Yours · unchanged"), h("p", {}, sent)),
           h("div", { class: "enh-col" }, h("div", { class: "enh-label" }, h("span", {}, `Enhanced for ${modelName(model()) || (kind === "video" ? "video" : "images")}`), h("span", {}, `${words} words`)),
-            h("p", { class: "enh-text" }, diffWords(sent, s.enhanced).flatMap((r, i) => [i ? " " : "", r.added ? h("u", {}, r.text) : r.text])))));
-      foot = [button("primary", "Use enhanced", { kbd: "⌘↩", onClick: use, attrs: { "data-act": "use" } }), act.keep(true), act.again(false),
+            h("p", { class: "enh-text" }, diffWords(sent, s.enhanced).flatMap((r, i) => [i ? " " : "", r.added ? h("u", {}, r.text) : r.text])),
+            kd && kd.kept.length + kd.dropped.length > 0 && h("p", { class: "enh-kept" },
+              kd.kept.length > 0 && h("span", { class: "ok" }, `✓ Kept from yours: ${kd.kept.join(", ")}`), kd.kept.length > 0 && kd.dropped.length > 0 && " · ",
+              kd.dropped.length > 0 && h("span", { class: "warn" }, `Dropped: ${kd.dropped.join(", ")}`)))));
+      foot = [button("primary", "Use enhanced", { kbd: "⌘↩", onClick: use, attrs: { "data-act": "use" } }), act.keep(true),
+        kind === "video" ? button("quiet", "Try again with these", { icon: "reuse", onClick: () => run(), attrs: { "data-act": "again" } }) : act.again(false),
         h("span", { class: "enh-note" }, "⌘↩ use · Esc keep mine")];
     } else {
       head = [typeof st.title === "function" ? st.title(s) : st.title, st.pill, [hostOf(address)]];
@@ -143,11 +187,14 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
       h("header", { class: "enh-head" }, icon("sparkle"), h("h3", {}, title), p && pill(null, { label: p[0], tone: p[1] }),
         h("span", { class: "enh-meta", title: s.model ? `Model: ${s.model}` : null }, meta.filter(Boolean).flatMap((m, i) => [i ? " · " : "", m])),
         button("quiet", "", { icon: "close", compact: true, title: s.state === "loading" ? "Stop (esc)" : "Keep mine (esc)", onClick: () => close() })),
-      body, h("footer", { class: "enh-foot" }, foot), said);
+      body, chipRows, h("footer", { class: "enh-foot" }, foot), said);
     card.dataset.state = s.state;
     card.hidden = false;
     said.textContent = s.state === "loading" ? "" : title;
-    if (focusIn) card.querySelector(".enh-foot .bt")?.focus();
+    const chip = chipFocus && card.querySelector(`[data-chip="${CSS.escape(chipFocus)}"]`);
+    if (chip) { chip.closest(".enh-chip-row").querySelectorAll("button").forEach((b) => (b.tabIndex = b === chip ? 0 : -1)); chip.focus(); } // the keyboard stays on the chip
+    else if (focusIn) card.querySelector(".enh-foot .bt")?.focus();
+    if (s.state !== "loading") chipFocus = null;
   }
 
   // ⌘E asks (also from the prompt box); with the card open Esc keeps yours and ⌘↩ uses the helper's (before Generate's ⌘↩)

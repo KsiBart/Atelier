@@ -48,8 +48,9 @@ REST
                                      (same label: replaced); DELETE /api/prompts/presets?kind=&label= removes one
   GET    /api/prompts/helper         Settings test of the prompt helper (prompt_helper.py): {on, address, local, model,
                                      models, state: ok|no_model|unreachable|timeout|error, message, warnings}. This Mac only
-  POST   /api/prompts/enhance        {kind: image|video, prompt} -> {enhanced, model, ms, address, local, warnings}: the
-                                     helper's rewrite, shown beside the owner's prompt (never written over it). Errors
+  POST   /api/prompts/enhance        {kind: image|video, prompt, hint?} -> {enhanced, model, ms, address, local, warnings}: the
+                                     helper's rewrite, shown beside the owner's prompt (never written over it). hint (video
+                                     only): {camera, motion, sound}, each one of prompt_helper.HINTS or null. Errors
                                      {detail, state}: 409 off / no_model, 502 unreachable / empty / error, 504 timeout,
                                      400 or 422 blocked. warnings: remote address, low memory. This Mac only
   GET|PUT /api/settings              {values, choices, paths, restart_needed, restart_pending, can_pick_folder}
@@ -1072,8 +1073,12 @@ async def enhance_prompt(request: Request):
         raise HTTPException(400, 'kind: "image" or "video"')
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > prompt_helper.MAX_PROMPT:
         raise HTTPException(400, f"prompt: text, at most {prompt_helper.MAX_PROMPT} characters")
+    try:
+        hint = prompt_helper.check_hint(kind, body.get("hint"))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
     try:  # a slow helper must not stall the event loop
-        return await asyncio.get_running_loop().run_in_executor(_HELPER_POOL, prompt_helper.enhance, kind, prompt)
+        return await asyncio.get_running_loop().run_in_executor(_HELPER_POOL, prompt_helper.enhance, kind, prompt, hint)
     except prompt_helper.HelperError as e:
         return JSONResponse({"detail": e.message, "state": e.state, **e.extra}, status_code=e.status)
 
