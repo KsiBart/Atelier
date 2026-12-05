@@ -16,7 +16,7 @@ const SCREEN = { image: "Image", video: "Video", faceswap: "Face Swap", avatars:
 const ENGINE = { mlx_image: "Image engine", ltx_video: "Video engine", facefusion: "Face swap engine", mlx_upscale: "Upscaler", birefnet: "Background remover" };
 const MEM_COLORS = { app: "#c4b5fd", other: "#ec4899", system: "#f5a65b66" };
 const WINDOW = 179; // seconds from the oldest to the newest of the server's 180 samples
-const RETRY_DROP = ["identity", "face_lock_note", "extend_note", "duration", "favourite"]; // written by the run, not settings
+const RETRY_DROP = ["identity", "face_lock_note", "face_lock_notes", "extend_note", "duration", "favourite"]; // written by the run, not settings
 const FOLDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>';
 const INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>';
 const CLOCK = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';

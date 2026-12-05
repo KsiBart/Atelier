@@ -21,7 +21,10 @@ const tickSaved = (quiet) => {
   if (!saved || Date.now() > saved.until) return;
   const at = document.activeElement?.closest?.(".settings-body .set-row") && document.activeElement; // a control saving another key (Auto port)
   const el = document.querySelector(`.settings-body [data-fk="${saved.key}"]`) || at;
-  savedTick(el?.closest(".set-row")?.querySelector(".name") || el, { quiet, ms: saved.until - Date.now() });
+  // beside the control, first in its column (where the eye already is): savedTick reuses the slot it finds there
+  const ctl = el?.closest(".ctl");
+  if (ctl && !ctl.querySelector(":scope > .saved-tick")) ctl.prepend(h("span", { class: "saved-tick", role: "status", "aria-live": "polite" }, quiet ? "✓ Saved" : ""));
+  savedTick(ctl || el?.closest(".set-row")?.querySelector(".name") || el, { quiet, ms: saved.until - Date.now() });
 };
 async function save(values) {
   try {
@@ -256,7 +259,7 @@ function helperBody(rerender) {
   const free = sys ? sys.ram_total - sys.ram_used : null;
   const enough = free != null && free - Math.max(16 * GB, sys.ram_total * 0.1) >= 32 * GB;
   return [
-    ...group(null, row("Enhance prompts", "Adds an Enhance button by the prompt on Image and Video. Off until you turn it on.", toggle("prompt_helper", "Enhance prompts"))),
+    ...group(null, row("Enhance prompts", `Adds an Enhance button by the prompt on Image and Video.${v.prompt_helper ? "" : " Off until you turn it on."}`, toggle("prompt_helper", "Enhance prompts"))),
     ...group("Server",
       row("Address", "Any OpenAI-style server, such as Strata. 127.0.0.1 means this Mac.", address),
       !local && host && fullRow(h("div", { class: "banner set-remote", role: "note" }, h("span", {}, h("b", {}, "Remote address. "),
@@ -310,16 +313,17 @@ function aboutBody() {
     fullRow(h("div", { class: "set-notes" }, h("b", {}, "What's new"),
       lines.length ? h("ul", {}, lines.map((l) => h("li", {}, l))) : null,
       a.latest.url && h("a", { class: "set-link", href: a.latest.url, target: "_blank", rel: "noopener" }, "Full release notes ↗")))];
-  } else top = [row(h("span", { class: "set-big" }, `${name} ${a?.current ?? ""}`), a?.error ? `${a.error.replace(/ \(\w+\)$/, "")}, so updates could not be checked. Try Check now when you are online.` : "Up to date.")];
+  } else top = [row(h("span", { class: "set-big" }, `${name} ${a?.current ?? ""}`), a?.error ? `${a.error.replace(/ \(\w+\)$/, "")}, so updates could not be checked. Try Check for updates when you are online.` : "Up to date.")];
   top[0].classList.add("set-hero");
   top[0].prepend(logo);
 
-  const check = h("button", { class: "set-link", "data-fk": "check-now", onclick: async (e) => {
-    const b = e.currentTarget;
-    b.disabled = true; b.textContent = "Checking…";
-    // a success re-renders the page; a failure puts the link back
-    await api.checkUpdates().catch((err) => { toast(err.message, true); b.disabled = false; b.textContent = "Check now"; b.focus(); });
-  } }, "Check now");
+  // a button with the same name as on Models, not a link that reads as the switch's label
+  const check = button("secondary", "Check for updates", { attrs: { "data-fk": "check-now" }, onClick: async (e) => {
+    const b = e.currentTarget, label = b.lastChild;
+    b.disabled = true; label.textContent = "Checking…";
+    // a success re-renders the page; a failure puts the button back
+    await api.checkUpdates().catch((err) => { toast(err.message, true); b.disabled = false; label.textContent = "Check for updates"; b.focus(); });
+  } });
   return [
     h("div", { class: "set-group" }, top),
     ...group("Automatic checks",
@@ -390,56 +394,93 @@ function sectionBody(id, rerender) {
 
 export function settingsView() {
   const search = h("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings" });
-  const none = h("p", { class: "settings-none", role: "status" });
-  const links = new Map(SECTIONS.map(([id, label]) => [id, h("button", { class: "settings-link", onclick: () => { search.value = ""; none.textContent = ""; show(id); } }, label)]));
+  const none = h("p", { class: "sr-only", role: "status" }); // the match count, said once to screen readers
+  const links = new Map(SECTIONS.map(([id, label]) => [id, h("button", { class: "settings-link", onclick: () => { clearSearch(); show(id); } }, label)]));
   const body = h("div", { class: "settings-body" });
-  const root = h("div", { class: "settings-layout" },
-    h("nav", { class: "settings-index", "aria-label": "Settings sections" },
-      h("h1", {}, "Settings"),
-      h("label", { class: "search" }, h("span", { html: SEARCH_ICON }), search), none,
-      [...links.values()]),
-    body);
+  const index = h("nav", { class: "settings-index", "aria-label": "Settings sections" },
+    h("h1", {}, "Settings"),
+    h("label", { class: "search" }, h("span", { html: SEARCH_ICON }), search), none,
+    [...links.values()]);
+  const root = h("div", { class: "settings-layout" }, index, body);
+  const rTitle = h("h2"), rSub = h("p", { class: "sub" });
+  const results = h("div", { class: "settings-results", hidden: true }, rTitle, rSub);
   const panes = new Map();
   const render = () => {
     const s = state.settings;
     panes.clear();
     for (const [id, label, sub] of SECTIONS)
       panes.set(id, h("section", { class: "settings-pane", "aria-label": label, hidden: id !== section },
-        h("h2", {}, label), h("p", { class: "sub" }, sub(s)), sectionBody(id, rerender)));
-    body.replaceChildren(...panes.values());
+        h("h2", {}, label), h("p", { class: "sub" }, sub(s)),
+        h("div", { class: "s-head" }, h("span", {}, label), h("button", { class: "set-link", onclick: () => { clearSearch(); show(id); } }, "Open section ›")),
+        sectionBody(id, rerender)));
+    body.replaceChildren(results, ...panes.values());
     badges();
+    applySearch();
   };
   const show = (id) => {
     section = id;
     panes.forEach((el, k) => (el.hidden = k !== id));
     links.forEach((a, k) => { a.classList.toggle("on", k === id); a.toggleAttribute("aria-current", k === id); });
     body.scrollTop = 0;
-    if (id === "helper" && !helper && !testing) testHelper(rerender); // tested when first shown: it asks the helper server
+    if (id === "helper" && !helper && !testing && state.settings.values.prompt_helper) testHelper(rerender); // tested when first shown while on: it asks the helper server
   };
   const badges = () => {
     const n = state.updates?.app?.available ? 1 : 0;
     const a = links.get("about");
     a.replaceChildren("About", n ? h("span", { class: "tag new" }, `${n} new`) : "");
   };
-  // Search: the first row whose name or hint matches opens its section, scrolls into view and lights up; Enter goes to the next
-  let hits = [], at = 0;
-  const jump = () => {
-    const row = hits[at];
-    if (!row) return;
-    show([...panes].find(([, el]) => el.contains(row))[0]);
-    document.querySelectorAll(".set-row.hit").forEach((el) => el.classList.remove("hit"));
-    row.classList.add("hit");
-    row.scrollIntoView({ block: "center", behavior: "smooth" });
+  // Search filters, it does not jump (board S3): every matching row in one list, grouped by section with the word marked;
+  // the index counts the hits per section. A section's own name matches all its rows. Esc or a section clears it.
+  const mark = (el, q) => {
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), found = [];
+    while (walk.nextNode()) if (walk.currentNode.nodeValue.toLowerCase().includes(q)) found.push(walk.currentNode);
+    for (const t of found) {
+      const text = t.nodeValue, parts = [];
+      let at = 0, k;
+      while ((k = text.toLowerCase().indexOf(q, at)) >= 0) { parts.push(text.slice(at, k), h("mark", {}, text.slice(k, k + q.length))); at = k + q.length; }
+      parts.push(text.slice(at));
+      t.replaceWith(...parts.filter((x) => x !== ""));
+    }
   };
-  search.oninput = () => {
-    const q = search.value.trim().toLowerCase();
-    document.querySelectorAll(".set-row.hit").forEach((el) => el.classList.remove("hit"));
-    hits = q ? [...body.querySelectorAll(".set-row:not(.set-sub)")].filter((el) => el.textContent.toLowerCase().includes(q) || [...panes.values()].some((p) => p.contains(el) && p.getAttribute("aria-label").toLowerCase().includes(q))) : [];
-    at = 0;
-    none.textContent = q && !hits.length ? "No setting matches." : q && hits.length > 1 ? `${hits.length} matches · Enter for the next` : "";
-    jump();
+  const applySearch = () => {
+    const raw = search.value.trim(), q = raw.toLowerCase();
+    body.classList.toggle("searching", !!q);
+    index.classList.toggle("searching", !!q);
+    results.hidden = !q;
+    links.forEach((a) => { a.querySelector(".s-count")?.remove(); a.classList.remove("hit"); });
+    if (!q) { none.textContent = ""; show(section); return; }
+    const hit = [];
+    for (const [id, pane] of panes) {
+      const whole = pane.getAttribute("aria-label").toLowerCase().includes(q);
+      let n = 0;
+      for (const r of pane.querySelectorAll(".set-row")) {
+        const sub = r.classList.contains("set-sub"); // a notice under a row follows that row
+        const on = sub ? !r.previousElementSibling?.classList.contains("s-out") && !!r.previousElementSibling : whole || r.textContent.toLowerCase().includes(q);
+        r.classList.toggle("s-out", !on);
+        if (on && !sub) { n++; r.querySelectorAll(".name, .hint").forEach((x) => mark(x, q)); r.querySelectorAll("details:has(mark)").forEach((d) => (d.open = true)); } // a word found in a closed "Why…" shows
+      }
+      pane.querySelectorAll(".set-group").forEach((g) => g.classList.toggle("s-out", !g.querySelector(".set-row:not(.s-out)")));
+      pane.querySelectorAll(".set-gh").forEach((t) => t.classList.toggle("s-out", !!t.nextElementSibling?.classList.contains("s-out")));
+      pane.hidden = !n;
+      const a = links.get(id);
+      a.classList.remove("on"); a.removeAttribute("aria-current");
+      if (n) { hit.push([id, n]); a.classList.add("hit"); a.append(h("span", { class: "s-count", "aria-label": `${n} ${n === 1 ? "match" : "matches"}` }, String(n))); }
+    }
+    const total = hit.reduce((x, [, n]) => x + n, 0), names = hit.map(([id]) => SECTIONS.find((x) => x[0] === id)[1]);
+    rTitle.textContent = total ? `${total} ${total === 1 ? "setting matches" : "settings match"} “${raw}”` : `No setting matches “${raw}”`;
+    rSub.textContent = total ? `${names.length > 1 ? "Across" : "In"} ${names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]}. Esc clears the search.` : "Try another word, or pick a section on the left. Esc clears the search.";
+    none.textContent = rTitle.textContent;
+    body.scrollTop = 0;
   };
-  search.onkeydown = (e) => { if (e.key === "Enter" && hits.length) { at = (at + 1) % hits.length; jump(); } };
+  const clearSearch = () => { if (search.value) { search.value = ""; render(); } };
+  search.oninput = () => render(); // fresh rows: the marks of the last query go
+  body.addEventListener("keydown", (e) => { // Esc on a found control: back to the search, cleared (a text field's Esc is its own)
+    if (e.key === "Escape" && search.value && !e.target.matches("input[type=text], input[type=number], input[type=password]")) { clearSearch(); search.focus(); }
+  });
+  search.onkeydown = (e) => {
+    if (e.key === "Escape" && search.value) { e.preventDefault(); e.stopPropagation(); clearSearch(); }
+    if (e.key === "Enter") body.querySelector(".settings-pane:not([hidden]) .set-row:not(.s-out) :is(input, select, button, a)")?.focus(); // to the first match
+  };
   const rerender = () => {
     const keep = body.scrollTop, fk = document.activeElement?.dataset?.fk;
     render();

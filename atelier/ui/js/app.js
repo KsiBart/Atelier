@@ -30,7 +30,6 @@ function route() {
   activity();
   main.firstChild?.cleanup?.();
   main.replaceChildren(VIEWS[name]());
-  placeCrash();
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
 }
 
@@ -179,26 +178,28 @@ subscribe((w) => {
   if (w?.finished) onFinished(w.finished);
   if (w === "jobs" || w?.finished) activity();
 });
-// After a crash: what was running when the app last died (the log has the details). Stays until dismissed.
+// After a crash: what was running when the app last died (the log has the details). One strip above every screen (its own
+// grid row in style.css), until dismissed; hidden while that job's own error card is on screen, which says it once.
 const WHAT = { image: "an image", video: "a video", faceswap: "a face swap", upscale: "an upscale", remove_background: "a background removal", avatar: "an avatar" };
-const crashEl = document.getElementById("crash"); // moved into each screen as it opens (placeCrash)
+const crashEl = document.getElementById("crash");
+let crashed = null; // the crashed jobs' ids while the note is up
 async function crashNotice() {
   const c = await api.crash().catch(() => null);
   const el = crashEl;
   if (!c) return;
-  const jobs = c.jobs.map((j) => `${WHAT[j.kind] || j.kind} (${[modelName(j.model), j.fast && "Fast", j.size].filter(Boolean).join(", ")})`);
+  const jobs = c.jobs.map((j) => `${WHAT[j.kind] || j.kind} (${[modelName(j.model_id) || j.model, j.fast && "Fast", j.size?.replace("x", "×")].filter(Boolean).join(", ")})`);
+  const text = `${brandName()} quit unexpectedly last time${jobs.length ? ` while making ${jobs.join(" and ")}` : ""}. `;
   el.replaceChildren(icon("info"),
-    h("p", {}, `${brandName()} quit unexpectedly last time${jobs.length ? ` while making ${jobs.join(" and ")}` : ""}. `, h("span", { class: "muted" }, "Your queue and results are safe.")),
+    h("p", { title: `${text}Your queue and results are safe.` }, text, h("span", { class: "muted" }, "Your queue and results are safe.")),
     button("secondary", "Show log", { compact: true, onClick: () => api.open("logs").catch((e) => toast(e.message, true)) }),
-    button("quiet", "", { icon: "close", title: "Dismiss", compact: true, onClick: () => { el.hidden = true; api.dismissCrash(); } }));
-  el.hidden = false;
-  placeCrash();
+    button("quiet", "", { icon: "close", title: "Dismiss", compact: true, onClick: () => { crashed = null; el.hidden = true; api.dismissCrash(); } }));
+  crashed = new Set(c.jobs.map((j) => j.id));
+  crashShown();
+  new MutationObserver(crashShown).observe(main, { childList: true, subtree: true }); // error cards come and go with each render
 }
-// The crash note sits in the screen, above its content (on Image, Video and Face Swap: above the picture), never over it
-function placeCrash() {
-  const el = crashEl;
-  const at = main.querySelector(".canvas") || main.firstElementChild;
-  if (at && el.parentElement !== at) at.prepend(el);
+function crashShown() {
+  const card = crashed && [...main.querySelectorAll(".err-card[data-job]")].some((e) => crashed.has(e.dataset.job));
+  if (crashed && crashEl.hidden !== !!card) crashEl.hidden = !!card;
 }
 
 boot().then(() => {

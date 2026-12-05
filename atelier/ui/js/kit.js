@@ -29,8 +29,8 @@
 //   emptyState({icon, pictures, title, text, actions, foot}) -> <div>   actions: elements or {label, run, href}; first is primary
 //   missingModel({screen, model, text, name}) -> <div>   "<Screen> needs <Model>", Install <Model> · <size>, Open Models;
 //       name: a shorter display name ("FaceFusion" for "FaceFusion 3.9")
-//   friendlyError(err | job, {kind}) -> {title, reason, action}   never "RuntimeError:"; action {label, href} or null
-//   errorCard(job, {onRetry, onDismiss, extra}) -> <div role="alert">    a failed job's card that stays: title, reason, a way out
+//   friendlyError(err | job, {kind}) -> {title, reason, short, action}   never "RuntimeError:"; action {label, href} or null
+//   errorCard(job, {onRetry, onDismiss, extra}) -> <div role="alert" data-job>   a failed job's card that stays: title, reason, a way out
 //       (extra: more secondary buttons after Try again, e.g. "Use Turbo")
 //   trashResult(job, index) -> Promise<boolean>   output `index` to the Trash, with an Undo toast
 //   kindLabel(kind), modelName(id)          "Face swap", "Qwen-Image 2.1": display names, never ids
@@ -45,8 +45,9 @@
 //       true (binary, as Activity Monitor). gbs(n) is the same number without the unit.
 //   likeness(score) -> {word, tone, title}   "Strong match" ok (>= 0.75) | "Partly alike" warn (0.5-0.75) | "Not alike" err;
 //       score null -> "No face". The number only in `title` (tooltip), Info and the API. pill(word, {tone, title}) shows it.
-//   didntFinish(job) -> {word, title, reason, action, line}   a failed job on a tile, a drawer row, Monitor, a toast:
-//       word "Didn't finish"; title/reason/action as friendlyError; line "Image didn't finish · not enough memory".
+//   didntFinish(job) -> {word, title, reason, short, action, line}   a failed job on a tile, a drawer row, Monitor, a toast:
+//       word "Didn't finish"; title/reason/action as friendlyError; short "Waited 10 min; 21 GB more is needed.";
+//       line "Image didn't finish · not enough memory" (no model name).
 //   failedToast(job)                         a failure on another screen: line + reason, and "Open <Screen>"
 //   faceLockNote(job, index?) -> "Face not locked · <reason>" | ""  (index: that output's note)   faceLockLine(job) -> <p class="lock-note"> (amber) | null
 //   waitingIndex(job) -> n                  "Waiting #n": its place among the waiting jobs only (1-based), 0 if not waiting
@@ -60,7 +61,7 @@
 //   Colours (style.css :root): --keep #be185d (filled kept / favourite, white text --on-keep), --keep-ring #ec4899 (rings,
 //       icons only), --run (blue: Running pills, the nav spinner, a running tile). Violet (--accent, --focus) is only focus and selection. Danger is red text (.bt-danger), never filled.
 
-import { api, screenOf, state } from "./store.js";
+import { api, brandName, screenOf, state } from "./store.js";
 import { downloadButton, h, toast } from "./ui.js";
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
@@ -348,17 +349,24 @@ const RULES = [ // [test, title, reason when the text is technical, way out]
   [/not installed|install it from the models/i, "A model is missing", "Install it from the Models screen.", { label: "Open Models", href: "#models" }],
   [/no space left|disk is full|ENOSPC/i, "The disk is full", "Free some space, or choose another folder in Settings.", { label: "Open Settings", href: "#settings" }],
   [/^Stopped\b/i, "Stopped", "", null],
-  [/stopped unexpectedly/i, "The app quit during this job", "", null],
+  [/stopped unexpectedly/i, "The app quit during this job", (j) => `${brandName()} quit while making this ${WHAT[j?.kind] || "job"}${made(j)}. Your other results and the queue are safe.`, null, true],
   [/could not be read|cannot identify image/i, "This file could not be read", "Try a JPEG or PNG.", null],
   [/content check stopped/i, "FaceFusion's content check stopped this swap", "FaceFusion checks every target before it swaps and refused this one. Nothing was saved. Another target usually works.", null, true],
   [/no face found|no source face/i, "No face found", "Use a photo where the face is clear.", null, true],
 ];
+const WHAT = { image: "image", video: "video", faceswap: "face swap", upscale: "upscale", remove_background: "background removal", avatar: "avatar" };
+const made = (j) => { const m = j?.model && modelName(j.model), p = j?.params || {}; const x = [m, p.width && p.height && `${p.width}×${p.height}`].filter(Boolean); return x.length ? ` (${x.join(", ")})` : ""; };
 // "Not enough memory to load Qwen-Image 2.1 after waiting 10 minutes. 66 GB needed, 45 GB free. Close other apps, then try again."
-// -> "Waited 10 min for memory; 66 GB needed, 45 GB free. Close…": its own sentence, never cut at the dot in "2.1"
-const memoryReason = (text) => {
+// -> {reason: "Waited 10 min for memory to free up; 21 GB more is needed. Close other apps, …", short: "Waited 10 min; 21 GB more is needed."}:
+// its own sentence, never cut at the dot in "2.1"
+const memoryReason = (text, model) => {
   const waited = /after waiting (\d+) minutes?\.\s*(.*)$/i.exec(text);
-  if (waited) return `Waited ${waited[1]} min for memory; ${waited[2]}`;
-  return text.replace(/^Not enough memory.*?\.\s+(?=[A-Z])/, "");
+  if (!waited) { const r = text.replace(/^Not enough memory.*?\.\s+(?=[A-Z])/, ""); return { reason: r, short: r }; }
+  const gb = /(\d+) GB needed, (\d+) GB free/.exec(waited[2]), more = /(\d+) GB more/.exec(waited[2]);
+  const need = gb ? `${Math.max(1, gb[1] - gb[2])} GB more is needed` : more ? `${more[1]} GB more is needed` : "";
+  if (!need) return { reason: `Waited ${waited[1]} min for memory; ${waited[2]}`, short: `Waited ${waited[1]} min for memory.` };
+  const way = model === "qwen-image-2.1" ? "Close other apps, or use Turbo, which needs less." : "Close other apps, then try again.";
+  return { reason: `Waited ${waited[1]} min for memory to free up; ${need}. ${way}`, short: `Waited ${waited[1]} min; ${need}.` };
 };
 
 export function friendlyError(err, { kind } = {}) {
@@ -368,15 +376,16 @@ export function friendlyError(err, { kind } = {}) {
   let reason = raw.replace(/^[A-Z]\w*(?:Error|Exception): /, "").split("\n")[0];
   const technical = prefixed || !reason || /^[a-z]|Traceback|0x[0-9a-f]+|\w+\.\w+\(/.test(reason);
   const rule = RULES.find(([re]) => re.test(raw));
-  if (technical || rule?.[4]) reason = rule?.[2] || "Something went wrong. The details are in Settings → About → Logs."; // [4]: our words always
+  if (technical || rule?.[4]) reason = (typeof rule?.[2] === "function" ? rule[2](err) : rule?.[2]) || "Something went wrong. The details are in Settings → About → Logs."; // [4]: our words always
   const model = rule === RULES[0] && err?.model && modelName(err.model); // "Not enough memory for Qwen-Image 2.1"
-  if (rule === RULES[0]) reason = memoryReason(reason) || rule[2]; // the title says it already
-  return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, action: rule?.[3] || null };
+  let short = reason;
+  if (rule === RULES[0]) ({ reason, short } = memoryReason(reason, err?.model)), (reason ||= rule[2]); // the title says it already
+  return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, short: short || reason, action: rule?.[3] || null };
 }
 
 export function errorCard(job, { onRetry, onDismiss, extra = [] } = {}) {
   const { title, reason, action: way } = friendlyError(job);
-  return h("div", { class: "err-card", role: "alert" },
+  return h("div", { class: "err-card", role: "alert", "data-job": job?.id || null }, // data-job: the crash note hides behind its own job's card
     h("span", { style: "display:contents", html: ICONS.alert }),
     h("div", {}, h("h3", {}, title), reason && h("p", {}, reason)),
     onDismiss && button("quiet", "", { icon: "close", title: "Dismiss", compact: true, onClick: onDismiss }),
@@ -510,16 +519,18 @@ export function likeness(score) {
 
 const SCREENS = { image: "Image", video: "Video", faceswap: "Face Swap", avatars: "Avatars" };
 export function didntFinish(job) {
-  const { title, reason, action: way } = friendlyError(job);
+  const { title, reason, short, action: way } = friendlyError(job);
   const generic = /didn't finish$/.test(title);
-  const what = kindLabel(job.kind);
-  return { word: "Didn't finish", title, reason, action: way,
-    line: generic ? title : /^(?:Not enough|A model|The disk)/.test(title) ? `${what} didn't finish · ${title[0].toLowerCase()}${title.slice(1)}` : title };
+  const what = kindLabel(job.kind), cause = title.replace(/^(Not enough memory) for .*$/, "$1"); // the model is on the card, not in a line
+  return { word: "Didn't finish", title, reason, short, action: way,
+    line: generic ? title : /^(?:Not enough|A model|The disk)/.test(title) ? `${what} didn't finish · ${cause[0].toLowerCase()}${cause.slice(1)}` : title };
 }
 
 export function failedToast(job) {
-  const { line, reason } = didntFinish(job), screen = screenOf(job.kind);
-  toast(reason ? `${line}. ${reason}` : line, true, SCREENS[screen] ? { label: `Open ${SCREENS[screen]}`, run: () => (location.hash = screen) } : null);
+  const { line, short } = didntFinish(job), screen = screenOf(job.kind), prompt = job.params?.prompt || "";
+  const body = h("span", { class: "toast-failed" }, h("span", { class: "tf-ic", html: ICONS.alert }),
+    h("span", {}, h("b", {}, line), (short || prompt) && h("small", { title: [short, prompt].filter(Boolean).join(" ") }, [short, prompt].filter(Boolean).join(" "))));
+  toast(body, true, SCREENS[screen] ? { label: `Open ${SCREENS[screen]}`, run: () => (location.hash = screen) } : null);
 }
 
 // Older records say "Face lock skipped: …" or "Face lock: Tomas was not found in the picture"
