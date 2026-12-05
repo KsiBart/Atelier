@@ -1185,6 +1185,8 @@ def _aspect(path: Path) -> float:
 
 
 def _upload(name: str) -> Path:
+    if not isinstance(name, str) or len(name) > 255 or "\0" in name:  # Path.exists() raises on these: a 400, not a 500
+        raise HTTPException(400, "bad upload name")
     path = (config.UPLOADS / name).resolve()
     if path.parent != config.UPLOADS.resolve():
         raise HTTPException(400, "bad upload name")

@@ -1067,8 +1067,13 @@ def test_a_stalled_download_resumes_over_plain_http(monkeypatch):
 def test_malformed_job_requests_get_a_400_not_a_500():
     assert client.post("/api/jobs", content=b"{bad", headers={"content-type": "application/json"}).status_code == 400
     for body in ([1], {"kind": "image", "model": "qwen-image-2.1", "params": "x"},
-                 {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": ["a"]}}):
+                 {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": ["a"]}},
+                 {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "image": "x" * 100000}},
+                 {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "image": "a\u0000b"}}):
         assert client.post("/api/jobs", json=body).status_code == 400
+    assert client.post("/api/avatars/detect", json={"photos": ["x" * 3000 + ".png"]}).status_code == 400
+    r = client.post("/api/avatars", json={"name": "T", "photos": ["a\u0000b.png"]})
+    assert r.status_code == 400 and "null" not in r.json()["detail"]
 
 
 def test_quitting_the_server_ends_the_bonjour_announcement(monkeypatch):
