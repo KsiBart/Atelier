@@ -81,6 +81,10 @@ export function extendButton(job, index = 0) {
       prompt,
       h("div", { class: "pop-foot" }, note, h("span", { class: "pop-acts" }, cancel, go)));
     rovingFocus(frames, ".frame-opt:not(:disabled)");
+    // a radio group: Tab lands on the picked frame, and the arrows pick as they move
+    const on = frames.querySelector('[aria-checked="true"]:not(:disabled)');
+    if (on) frames.querySelectorAll(".frame-opt").forEach((b) => (b.tabIndex = b === on ? 0 : -1));
+    frames.addEventListener("keydown", (e) => { const t = document.activeElement; if (/^(Arrow|Home$|End$)/.test(e.key) && frames.contains(t) && t !== on) t.click(); });
   };
   const inputId = `ext-${Math.random().toString(36).slice(2, 8)}`;
   const prompt = h("input", { type: "text", id: inputId, placeholder: "more of the table, a folded newspaper…", autocomplete: "off" });
