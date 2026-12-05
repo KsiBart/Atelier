@@ -46,6 +46,7 @@ export const api = {
   waiting: () => call("GET", "/api/queue").then((r) => r.waiting),
   reorder: (ids) => call("PUT", "/api/queue", { waiting: ids }).then((r) => r.waiting),
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
+  favourite: async (id, on) => { const job = await call("POST", `/api/jobs/${id}/favourite`, { on }); state.jobs.set(id, job); emit("jobs"); },
   useResult: (id, index = 0) => call("POST", `/api/jobs/${id}/use?index=${index}`),
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
   prompts: (fresh = false) => (fresh || !promptsCache ? (promptsCache = call("GET", "/api/prompts").catch((e) => { promptsCache = null; throw e; })) : promptsCache),

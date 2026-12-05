@@ -1,34 +1,84 @@
 // Gallery, Models and Monitor screens.
 
 import { activeJob, api, brandName, jobsOf, queued, state, subscribe } from "../store.js";
-import { deleteButton, downloadButton, duration, gb, h, media, pct, toast } from "../ui.js";
+import { deleteButton, downloadButton, duration, gb, h, isVideo, media, pct, toast } from "../ui.js";
 import { badge, openInStudio } from "./studio.js";
 
+const GALLERY_CHIPS = { "": "All", image: "Images", video: "Videos", faceswap: "Face swaps", fav: "Favourites" };
+const PLAY_ICON = '<svg viewBox="0 0 24 24"><path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/></svg>';
+const HEART_ICON = '<svg viewBox="0 0 24 24"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.5 2.7C19.5 15.4 12 20 12 20z"/></svg>';
+const SEARCH_ICON = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>';
+
+// "0:05", "1:20"
+const clock = (seconds) => { const t = Math.round(seconds); return `${(t / 60) | 0}:${String(t % 60).padStart(2, "0")}`; };
+
+// "Today", "Yesterday", "Tuesday, 2 December" (with the year when it is not this year)
+function dayLabel(time) {
+  const d = new Date(time * 1000), midnight = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate());
+  const ago = Math.round((midnight(new Date()) - midnight(d)) / 864e5);
+  if (ago === 0) return "Today";
+  if (ago === 1) return "Yesterday";
+  return `${d.toLocaleDateString("en-GB", { weekday: "long" })}, ${d.toLocaleDateString("en-GB", { day: "numeric", month: "long", ...(d.getFullYear() !== new Date().getFullYear() && { year: "numeric" }) })}`;
+}
+
 export function galleryView() {
-  let filter = "";
-  const grid = h("div", { class: "gallery" });
-  const chips = ["", "image", "video", "faceswap"].map((k) =>
-    h("button", { class: `chip${k === filter ? " on" : ""}`, onclick: (e) => { filter = k; chips.forEach((c) => c.classList.toggle("on", c === e.currentTarget)); render(); } },
-      { "": "All", image: "Images", video: "Videos", faceswap: "Face swaps" }[k]));
+  let filter = "", query = "", model = "";
+  const groups = h("div", { class: "gallery-days" });
+  const chips = Object.entries(GALLERY_CHIPS).map(([k, label]) =>
+    h("button", { class: `chip${k === filter ? " on" : ""}`, "aria-pressed": String(k === filter), onclick: (e) => {
+      filter = k;
+      chips.forEach((c) => { c.classList.toggle("on", c === e.currentTarget); c.setAttribute("aria-pressed", String(c === e.currentTarget)); });
+      render();
+    } }, label));
+  const search = h("input", { type: "search", placeholder: "Search prompts", "aria-label": "Search prompts", oninput: () => { query = search.value.trim().toLowerCase(); render(); } });
+  const models = h("select", { class: "gallery-model", "aria-label": "Filter by model", onchange: () => { model = models.value; render(); } });
+  const finished = (j) => (j.state === "done" || j.state === "cancelled") && j.outputs.length; // stopped early: keeps its images
+  const tile = (j) => {  // one tile per run; a run of several images is a stack that opens as a carousel
+    const n = j.outputs.length, all = n > 1 ? null : 0, p = j.params;
+    const video = isVideo(j.outputs[0]), length = p.duration ?? p.seconds;
+    const open = () => openInStudio(j, 0);
+    const fav = h("button", { class: `fav${p.favourite ? " on" : ""}`, title: p.favourite ? "Remove from Favourites" : "Add to Favourites", "aria-pressed": String(!!p.favourite), html: HEART_ICON,
+      onclick: (e) => { e.stopPropagation(); api.favourite(j.id, !p.favourite).catch((err) => toast(err.message, true)); } });
+    return h("div", { class: `thumb${n > 1 ? " stack" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: p.prompt || "", tabindex: 0, role: "button",
+      "aria-label": `${p.prompt || GALLERY_CHIPS[j.kind] || j.kind}${video ? ", video" : ""}`, onclick: open, onkeydown: (e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); open(); } } },
+      video  // the first frame (saved when the video finished; older ones get it on first view), never a black tile
+        ? h("img", { src: `/api/jobs/${j.id}/poster`, loading: "lazy", alt: "", onerror: (e) => e.target.replaceWith(media(j.outputs[0])) })
+        : media(j.outputs[0]),
+      video && h("span", { class: "play", html: PLAY_ICON }),
+      video && length && h("span", { class: "len" }, clock(length)),
+      p.avatar || p.avatars || p.edit_image || p.extend ? badge(j) : j.kind !== "image" && j.kind !== "video" && h("span", { class: "badge" }, { faceswap: "Face swap", avatar: "Avatar references", upscale: `Upscaled ×${p.scale_used || p.scale}`, remove_background: "Background removed" }[j.kind]),
+      n > 1 && h("span", { class: "count" }, n),
+      fav, downloadButton(j, { index: all }), deleteButton(j, { index: all, title: n > 1 ? `Delete all ${n} images from the app and the disk` : undefined }));
+  };
   let shown; // what the grid shows: a running job's progress ticks leave it alone (they rebuilt every tile, videos too)
   const render = () => {
-    const done = jobsOf(filter).filter((j) => (j.state === "done" || j.state === "cancelled") && j.outputs.length); // stopped early: keeps its images
-    const key = done.map((j) => j.outputs.join()).join("|");
+    const done = jobsOf(filter === "fav" ? "" : filter).filter(finished);
+    // the model menu lists the models that made something, by name
+    const used = [...new Set(done.map((j) => j.model))];
+    const names = Object.fromEntries(state.models.map((m) => [m.id, m.name]));
+    if (models.dataset.used !== used.join()) {
+      models.dataset.used = used.join();
+      if (model && !used.includes(model)) model = "";
+      models.replaceChildren(h("option", { value: "" }, "All models"), ...used.map((id) => h("option", { value: id, selected: id === model }, names[id] || id)));
+    }
+    const list = done.filter((j) => (filter !== "fav" || j.params.favourite) && (!model || j.model === model) && (!query || (j.params.prompt || "").toLowerCase().includes(query)));
+    const key = [filter, model, query, ...list.map((j) => `${j.id}:${j.outputs.join()}:${!!j.params.favourite}:${j.params.duration}`)].join("|");
     if (key === shown) return;
     shown = key;
-    grid.replaceChildren(...(done.length
-      ? done.map((j) => {  // one tile per run; a run of several images is a stack that opens as a carousel
-          const n = j.outputs.length, all = n > 1 ? null : 0;
-          return h("div", { class: `thumb${n > 1 ? " stack" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "", onclick: () => openInStudio(j, 0) },
-            media(j.outputs[0]), j.params.avatar || j.params.avatars || j.params.edit_image || j.params.extend ? badge(j) : j.kind !== "image" && h("span", { class: "badge" }, { video: "Video", faceswap: "Face swap", avatar: "Avatar references", upscale: `Upscaled ×${j.params.scale_used || j.params.scale}`, remove_background: "Background removed" }[j.kind]),
-            n > 1 && h("span", { class: "count" }, n),
-            downloadButton(j, { index: all }), deleteButton(j, { index: all, title: n > 1 ? `Delete all ${n} images from the app and the disk` : undefined }));
-        })
-      : [h("p", { style: "color:var(--muted)" }, "Nothing here yet.")]));
+    const days = new Map();
+    for (const j of list) { const d = dayLabel(j.created); days.set(d, [...(days.get(d) || []), j]); }
+    groups.replaceChildren(...(list.length
+      ? [...days].map(([day, jobs]) => h("section", { class: "gallery-day", "aria-label": day },
+          h("div", { class: "day-head" }, h("h2", {}, day), h("span", {}, `${jobs.length} ${jobs.length === 1 ? "item" : "items"}`)),
+          h("div", { class: "gallery" }, jobs.map(tile))))
+      : [h("p", { style: "color:var(--muted)" }, done.length ? "Nothing matches. Try another search, model or filter." : filter === "fav" ? "No favourites yet. Press the heart on a result to keep it here." : "Nothing here yet.")]));
   };
-  const off = subscribe((w) => w === "jobs" && render());
+  const off = subscribe((w) => (w === "jobs" || w === "models") && render());
   render();
-  const root = h("div", { class: "page" }, h("div", { class: "page-head" }, h("h1", {}, "Gallery"), h("div", { class: "chips" }, chips)), grid);
+  const root = h("div", { class: "page" },
+    h("div", { class: "page-head gallery-head" }, h("h1", {}, "Gallery"),
+      h("div", { class: "gallery-tools" }, h("label", { class: "search" }, h("span", { html: SEARCH_ICON }), search), models)),
+    h("div", { class: "chips gallery-chips" }, chips), groups);
   root.cleanup = off;
   return root;
 }
@@ -96,20 +146,47 @@ export function monitorView() {
   return root;
 }
 
+const KIND_LABEL = { image: "Image", video: "Video", faceswap: "Face swap", upscale: "Upscale", remove_background: "Remove background", avatar: "Avatar" };
+const whole = (bytes) => `${(bytes / 2 ** 30).toFixed(bytes >= 10 * 2 ** 30 ? 0 : 1)} GB`; // "61 GB", "2.4 GB"
+// Graphs: the value at the top right, as the design has it ("94% busy", "61 GB of 240 GB")
+const GRAPH_VALUES = [
+  (s) => `${s.gpu_util ?? 0}%<small> busy</small>`,
+  (s) => `${whole(s.gpu_mem_used ?? 0)}<small> of ${whole(s.gpu_limit)}</small>`,
+  (s) => `${whole(s.ram_used)}<small> of ${whole(s.ram_total)}</small>`,
+  (s) => `${Math.round(s.cpu_percent)}%${state.settings?.parallel?.cpu_cores ? `<small> ${state.settings.parallel.cpu_cores} cores</small>` : ""}`,
+];
+const WINDOW = 179; // seconds from the oldest to the newest of the server's 180 samples
+
 function graphs() {
   const cards = METRICS.map(([name]) => {
     const value = h("div", { class: "value" });
-    const canvas = h("canvas", { width: 600, height: 180 });
-    return { name, value, canvas, el: h("div", { class: "card metric" }, h("p", {}, name), value, canvas) };
+    const canvas = h("canvas", { role: "img", "aria-label": `${name}, last 3 minutes` });
+    const collecting = h("span", { class: "collecting" }, "Collecting · fills in over 3 min");
+    return { name, value, canvas, collecting, el: h("div", { class: "card metric" },
+      h("div", { class: "metric-head" }, h("p", {}, name), value),
+      h("div", { class: "plot" }, canvas, collecting),
+      h("div", { class: "axis", "aria-hidden": "true" }, ["−3 min", "−2 min", "−1 min", "now"].map((t) => h("span", {}, t)))) };
   });
   const jobsBody = h("tbody");
-  const disk = h("p");
+  const disk = h("p", { class: "disk" });
+  const sub = h("p", { class: "sub graphs-sub" });
   const render = () => {
     const s = state.system;
+    const end = state.history.at(-1)?.at ?? Date.now() / 1000;
+    // jobs that ran inside the window are shaded on every graph
+    const ran = jobsOf().filter((j) => j.started && (j.finished || end) > end - WINDOW);
+    const spans = ran.map((j) => [j.started, j.finished || end]);
+    const running = ran.find((j) => j.state === "running");
+    const modelName = (id) => state.models.find((m) => m.id === id)?.name || id;
+    sub.textContent = ["Last 3 minutes, one sample a second",
+      running ? `shaded: ${KIND_LABEL[running.kind] || running.kind} job · ${running.stage || pct(running.progress)} (${modelName(running.model)})` : ran.length ? `shaded: ${ran.length === 1 ? "a job" : `${ran.length} jobs`}` : ""].filter(Boolean).join(" · ");
     if (s) {
-      METRICS.forEach(([, frac, label], i) => {
-        cards[i].value.innerHTML = label(s);
-        spark(cards[i].canvas, state.history.map(frac));
+      // Right after the server starts the history is short: say so instead of looking blank
+      const short = !state.history.length || end - state.history[0].at < WINDOW - 10;
+      METRICS.forEach(([, frac], i) => {
+        cards[i].value.innerHTML = GRAPH_VALUES[i](s);
+        cards[i].collecting.hidden = !short;
+        spark(cards[i].canvas, state.history, frac, spans);
       });
       disk.textContent = `${brandName()} drive: ${gb(s.disk_free)} free of ${gb(s.disk_total)} · app memory ${gb(s.app_rss)}`;
     }
@@ -122,9 +199,9 @@ function graphs() {
   render();
   const el = h("div", {},
     h("div", { class: "monitor" }, cards.map((c) => c.el)),
-    h("div", { class: "card", style: "margin-top:16px" }, h("h3", {}, "Jobs"),
+    h("div", { class: "card", style: "margin-top:16px" }, h("h3", {}, "Jobs"), disk,
       h("table", { class: "jobs-table" }, h("thead", {}, h("tr", {}, ["Kind", "Model", "State", "Time", "Prompt"].map((t) => h("th", {}, t)))), jobsBody)));
-  return { el, sub: disk, off };
+  return { el, sub, off };
 }
 
 // --- dashboard layout ---------------------------------------------------------------------------------
@@ -201,19 +278,34 @@ function dashboard() {
   return { el, sub, off };
 }
 
-function spark(canvas, values) {
+// One graph: the samples by time (newest at the right edge), jobs that ran shaded behind, a gradient line and area.
+function spark(canvas, samples, frac, spans = []) {
+  const dpr = window.devicePixelRatio || 1;
+  const w = Math.round(canvas.clientWidth * dpr), hgt = Math.round(canvas.clientHeight * dpr);
+  if (!w || !hgt) return;
+  if (canvas.width !== w || canvas.height !== hgt) Object.assign(canvas, { width: w, height: hgt });
   const ctx = canvas.getContext("2d");
-  const { width: w, height: hgt } = canvas;
   ctx.clearRect(0, 0, w, hgt);
-  if (values.length < 2) return;
-  const x = (i) => (i / 179) * w;
-  const y = (v) => hgt - 6 - Math.max(0, Math.min(1, v)) * (hgt - 12);
-  const off = 180 - values.length;
-  const grad = ctx.createLinearGradient(x(off), 0, w, 0);
-  grad.addColorStop(0, "#8b5cf6"); grad.addColorStop(0.55, "#ec4899"); grad.addColorStop(1, "#f5a65b");
+  if (!samples.length) return;
+  const end = samples.at(-1).at;
+  const x = (t) => w * (1 - (end - t) / WINDOW);
+  const y = (v) => hgt - 3 * dpr - Math.max(0, Math.min(1, v)) * (hgt - 8 * dpr);
+  ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--text") || "#fff";
+  ctx.globalAlpha = 0.06;
+  for (const [a, b] of spans) {
+    const x0 = Math.max(0, x(a)), x1 = Math.min(w, x(b));
+    if (x1 > x0) ctx.fillRect(x0, 0, Math.max(x1 - x0, dpr), hgt);
+  }
+  ctx.globalAlpha = 1;
+  if (samples.length < 2) return;
+  const first = x(samples[0].at);
+  const line = ctx.createLinearGradient(first, 0, w, 0);
+  line.addColorStop(0, "#8b5cf6"); line.addColorStop(0.55, "#ec4899"); line.addColorStop(1, "#f5a65b");
   ctx.beginPath();
-  values.forEach((v, i) => (i ? ctx.lineTo(x(i + off), y(v)) : ctx.moveTo(x(i + off), y(v))));
-  ctx.strokeStyle = grad; ctx.lineWidth = 3; ctx.stroke();
-  ctx.lineTo(x(179), hgt); ctx.lineTo(x(off), hgt); ctx.closePath();
-  ctx.globalAlpha = 0.12; ctx.fillStyle = grad; ctx.fill(); ctx.globalAlpha = 1;
+  samples.forEach((s, i) => (i ? ctx.lineTo(x(s.at), y(frac(s))) : ctx.moveTo(x(s.at), y(frac(s)))));
+  ctx.strokeStyle = line; ctx.lineWidth = 2 * dpr; ctx.lineJoin = "round"; ctx.stroke();
+  ctx.lineTo(x(end), hgt); ctx.lineTo(first, hgt); ctx.closePath();
+  const area = ctx.createLinearGradient(0, 0, 0, hgt);
+  area.addColorStop(0, "rgba(236, 72, 153, .32)"); area.addColorStop(1, "rgba(139, 92, 246, 0)");
+  ctx.fillStyle = area; ctx.fill();
 }

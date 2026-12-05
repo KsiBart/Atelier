@@ -28,6 +28,10 @@ class FakeEngine:
                 job.outputs.append(str(out.relative_to(config.OUTPUTS)))
                 progress((i + 1) / job.params["count"], f"Image {i + 1}")
             return outs
+        if job.params.get("fake_mp4"):  # a real one-second video, for the poster frame
+            out = engines.output_path(job, "mp4")
+            write_mp4(out)
+            return [out]
         for i in range(5):
             progress((i + 1) / 5, f"step {i + 1}")
             time.sleep(0.02 if not job.params.get("slow") else 0.2)
@@ -37,6 +41,21 @@ class FakeEngine:
 
     def unload(self):
         pass
+
+
+def write_mp4(path, seconds=1, fps=8):
+    import av
+    import numpy as np
+
+    with av.open(str(path), "w") as c:
+        s = c.add_stream("libx264", rate=fps)
+        s.width, s.height, s.pix_fmt = 64, 48, "yuv420p"
+        for i in range(seconds * fps):
+            frame = np.full((48, 64, 3), (200, 40, 40) if i == 0 else (20, 20, 200), np.uint8)  # the first frame is red
+            for p in s.encode(av.VideoFrame.from_ndarray(frame, format="rgb24")):
+                c.mux(p)
+        for p in s.encode():
+            c.mux(p)
 
 
 fake = types.ModuleType("fake_engine")
@@ -1108,3 +1127,47 @@ def test_reorder_waiting_jobs():
     done = [wait(i, timeout=10) for i in (a, b, c, d)]
     started = sorted(done, key=lambda j: j["started"])
     assert [j["id"] for j in started] == [a, d, b, c]  # runs in the new order
+
+
+def test_a_finished_video_gets_a_poster_frame_and_its_length():
+    from PIL import Image
+
+    job = wait(client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "a", "fake_mp4": True}}).json()["id"])
+    video = config.OUTPUTS / job["outputs"][0]
+    poster = video.with_name(f"{video.stem}.poster.jpg")
+    assert poster.exists() and job["outputs"] == [job["outputs"][0]]  # the poster is never listed as a result
+    assert abs(job["params"]["duration"] - 1) < 0.2
+    assert Image.open(poster).getpixel((32, 24))[0] > 150  # the first frame (red), not a later one
+    r = client.get(f"/api/jobs/{job['id']}/poster")
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg"
+    client.delete(f"/api/jobs/{job['id']}")
+    assert not video.exists() and not poster.exists()
+
+
+def test_a_video_made_before_posters_gets_one_on_first_request():
+    job = wait(client.post("/api/jobs", json={"kind": "video", "model": "ltx-2.5", "params": {"prompt": "a", "fake_mp4": True}}).json()["id"])
+    video = config.OUTPUTS / job["outputs"][0]
+    video.with_name(f"{video.stem}.poster.jpg").unlink()
+    from atelier.server import queue
+
+    queue.jobs[job["id"]].params.pop("duration")
+    assert client.get(f"/api/jobs/{job['id']}/poster").status_code == 200
+    assert video.with_name(f"{video.stem}.poster.jpg").exists()
+    assert queue.jobs[job["id"]].params["duration"] > 0
+    image = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "b"}}).json()["id"])
+    assert client.get(f"/api/jobs/{image['id']}/poster").status_code == 404  # pictures need none
+    assert client.get(f"/api/jobs/{job['id']}/poster?index=3").status_code == 404
+
+
+def test_favourite_a_run_and_it_survives_a_restart():
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "c"}}).json()["id"])
+    assert client.post(f"/api/jobs/{job['id']}/favourite", json={"on": True}).json()["params"]["favourite"] is True
+    from atelier.jobs import Queue
+
+    fresh = Queue.__new__(Queue)
+    fresh.jobs = {}
+    fresh._load_history()  # what the next launch reads
+    assert fresh.jobs[job["id"]].params["favourite"] is True
+    assert "favourite" not in client.post(f"/api/jobs/{job['id']}/favourite", json={"on": False}).json()["params"]
+    assert client.post(f"/api/jobs/{job['id']}/favourite", content=b"nope").status_code == 400
+    assert client.post("/api/jobs/missing/favourite", json={"on": True}).status_code == 404

@@ -13,7 +13,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import config, crashlog, engines
+from . import config, crashlog, engines, posters
 from .engines import memory
 from .models import BY_ID
 
@@ -52,6 +52,11 @@ class Job:
 MAX_WORKERS = 3  # one per engine: two jobs never share an engine
 MEMORY_POLL = 3  # seconds between memory checks while a job waits to load its model
 MEMORY_WAIT = 600  # then the job fails instead of waiting on
+
+
+def _unlink(rel: str) -> None:
+    (config.OUTPUTS / rel).unlink(missing_ok=True)
+    posters.remove(rel)
 
 
 class Queue:
@@ -115,7 +120,7 @@ class Queue:
         if not job:
             return
         if index is not None and (len(job.outputs) > 1 or job.state == "running"):  # a run still rendering keeps going
-            (config.OUTPUTS / job.outputs.pop(index)).unlink(missing_ok=True)
+            _unlink(job.outputs.pop(index))
             self._rewrite_history()
             self._publish(job)
             return
@@ -127,7 +132,7 @@ class Queue:
             self.jobs.pop(job_id, None)
             self._deleted.add(job_id)
         for rel in job.outputs:
-            (config.OUTPUTS / rel).unlink(missing_ok=True)
+            _unlink(rel)
         self._rewrite_history()
         for fn in list(self._listeners):  # other windows and phones drop it too
             fn({"id": job_id, "state": "deleted"})
@@ -189,6 +194,11 @@ class Queue:
         self._publish(job)
         return job
 
+    def update(self, job: Job) -> None:
+        """Record a change to a finished job (a favourite, a backfilled duration) and tell every window."""
+        self._append(job)
+        self._publish(job)
+
     def listen(self, fn) -> None:
         self._listeners.append(fn)
 
@@ -235,9 +245,11 @@ class Queue:
                 job.state, job.error = "error", f"{type(e).__name__}: {e}"
                 (config.LOGS / f"job-{job.id}.log").write_text(traceback.format_exc())
                 crashlog.log.error("job %s failed", job.id, exc_info=True)
+            if job.state == "done":
+                posters.add(job)  # before _finish, so params.duration is in the history line
             if job.id in self._deleted:  # deleted while it ran: images it saved since go too, and it stays gone
                 for rel in job.outputs:
-                    (config.OUTPUTS / rel).unlink(missing_ok=True)
+                    _unlink(rel)
                 job.finished = time.time()
                 crashlog.job_finished(job)
                 engines.PREVIEWS.pop(job.id, None)

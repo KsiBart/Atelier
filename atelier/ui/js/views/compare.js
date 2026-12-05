@@ -29,8 +29,7 @@ export function openCompare(job) {
     const j = state.jobs.get(id), drop = j.outputs.map((_, i) => i).filter((i) => !keep.has(i));
     try {
       const undo = await api.trash(id, drop);
-      // the keepers' run becomes a favourite (Gallery's heart, params.favourite); a build without that route skips it
-      fetch(`/api/jobs/${id}/favourite`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ on: true }) }).catch(() => {});
+      api.favourite(id, true).catch(() => {}); // the keepers' run becomes a favourite (the Gallery's heart, params.favourite)
       close();
       toast(`Moved ${drop.length} to the Trash`, false, { label: "Undo", run: () => api.untrash(id, undo).catch((e) => toast(e.message, true)) });
     } catch (e) { toast(e.message, true); }
