@@ -1320,7 +1320,7 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-open:hover { background: rgba(0, 0, 0, .75); }
 /* A3: the avatar sheet (views/avatars.js openAvatar) */
 dialog.sheet.av-view { width: min(960px, 94vw); height: min(668px, 90vh); padding: 0; overflow: hidden; }
-dialog.av-view[open] { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); }
+dialog.av-view[open] { display: grid; grid-template-columns: minmax(0, 460px) minmax(0, 1fr); }
 .av-view-media { display: flex; flex-direction: column; min-height: 0; background: var(--panel-2); }
 .av-view-big { position: relative; flex: 1; min-height: 0; margin: 0; background: #000; }
 .av-view-big img { width: 100%; height: 100%; object-fit: contain; display: block; }
@@ -1358,7 +1358,8 @@ dialog.av-view[open] { display: grid; grid-template-columns: minmax(0, 480px) mi
 .av-view-add.over { outline: 1.5px dashed var(--accent); outline-offset: 4px; }
 .av-view-add > div { display: flex; align-items: center; gap: 10px; }
 .av-view-add small { font-size: 12px; color: var(--muted); }
-.av-view-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--border); }
+.av-view-acts { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; padding-top: 14px; border-top: 1px solid var(--border); }
+.av-view-acts .bt-quiet { margin-left: auto; }
 /* A4 · empty state: the kit's empty state, two-choice-tiles variant */
 .empty-state.av-empty { max-width: 680px; margin-top: 60px; gap: 14px; }
 .av-empty .empty-pics { margin-bottom: 10px; align-items: center; }

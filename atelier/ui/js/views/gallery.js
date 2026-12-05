@@ -341,7 +341,7 @@ export function galleryView() {
   const seenAt = Number(localStorage.getItem("gallery.seen")) || Date.now() / 1000; // what finished since then is New
   const tokens = h("div", { class: "g-tokens" });
   const matches = (j, f) => (!f.kind || screenOf(j.kind) === f.kind) && (!f.fav || j.params.favourite) && (!f.model || j.model === f.model)
-    && (!f.person || teamOf(j.params).includes(f.person)) && (!f.q || (j.params.prompt || "").toLowerCase().includes(f.q));
+    && (!f.person || (j.kind !== "avatar" && teamOf(j.params).includes(f.person))) && (!f.q || (j.params.prompt || "").toLowerCase().includes(f.q));
   const filters = () => ({ kind, fav, model, person, q: query.toLowerCase() });
   const apply = (f) => { ({ kind, fav, model, person = "" } = f); if (f.q !== query.toLowerCase()) { query = f.q; search.value = f.q; } render(); };
   const clearAll = () => apply({ kind: "", fav: false, model: "", person: "", q: "" });
