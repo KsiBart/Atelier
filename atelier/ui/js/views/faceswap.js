@@ -1,5 +1,5 @@
 import { api, jobsOf, state, subscribe } from "../store.js";
-import { button, icon, kindLabel, makeRow, modelName, timeLeft } from "../kit.js";
+import { button, icon, kindLabel, makeRow, missingModel, modelName, timeLeft } from "../kit.js";
 import { duration, h, isVideo, mediaUrl, pct, toast } from "../ui.js";
 import { openQueue } from "./queue.js";
 import { ago, generate, modelPicker, restore, studio } from "./studio.js";
@@ -88,6 +88,7 @@ function examples() {
 }
 
 const installed = () => state.models.find((m) => m.id === form.model)?.status.state === "installed";
+const setup = () => (installed() ? "ready" : state.models.some((m) => m.id === form.model) ? "missing" : ""); // "": models not loaded yet
 
 // "About 20 s": the last swaps of the same kind on this Mac, else a typical time
 function estimate(video) {
@@ -122,7 +123,8 @@ function build() {
   controls.replaceChildren(...[
     h("h1", {}, "Face Swap"),
     h("p", { class: "sub" }, "Put a face onto a photo or video. Use your own face or people who agreed to it."),
-    modelPicker("faceswap", form),
+    setup() === "ready" && modelPicker("faceswap", form),
+    setup() === "missing" && missingModel({ screen: "Face Swap", model: form.model, name: "FaceFusion", text: "One 2 GB download. It runs on this Mac only; pictures never leave it." }),
     h("div", { class: "fs-pair" },
       pickCard({ label: "Face", key: "source", accept: "image/*", empty: "A clear, front-facing photo" }),
       h("button", { type: "button", class: "fs-swap", html: SWAP, "data-k": "flip", title: flip || "Swap Face and Target", "aria-label": "Swap Face and Target", disabled: !!flip,
@@ -201,6 +203,24 @@ function tile(j) {
   return { label: `${from} into ${into} · ${when}`, info: [
     !busy && p.source && h("img", { class: "fs-face", src: upload(p.source), alt: "", onerror: (e) => e.target.remove() }),
     h("span", { class: "fs-cap" }, busy ? h("b", {}, when) : [h("b", {}, from), ` → ${into}`, h("br"), when])] };
+}
+
+// ---- before the first result: a worked example in plain words ------------------------------------------------------
+async function tryPair() {
+  const [face, scene] = pair();
+  await useSample(face, "source");
+  await useSample(scene, "target");
+}
+const pair = () => [samples.find((x) => x.use.includes("face")) || { file: "face-1.jpg", label: "Woman, 30s" },
+  samples.find((x) => x.use.includes("target")) || { file: "target-1.jpg", label: "Rainy street" }];
+function emptyStage() {
+  const [face, scene] = pair();
+  const fig = (x, cls, caption) => h("figure", {}, h("img", { class: cls, src: `assets/samples/${x.file}`, alt: "" }), h("figcaption", {}, caption));
+  return h("div", { class: "fs-teach" },
+    h("div", { class: "fs-teach-pair" }, fig(face, "face", "Face"), h("span", { class: "fs-teach-arrow", html: ARROW }), fig(scene, "scene", "Target: a photo or video")),
+    h("h2", {}, "Put one face into another picture"),
+    h("p", {}, "Pick a clear, front-facing face, then the photo or video to put it in. Drop files on either card, or start with an example."),
+    button("secondary", "Try an example pair", { onClick: tryPair, attrs: { "data-act": "fs-try" } }));
 }
 
 // ---- running and waiting ---------------------------------------------------------------------------------------
@@ -303,16 +323,16 @@ export function faceswapView() {
   const root = studio("faceswap", controls, {
     onReuse: (job) => { restore(form, job.params); remember(job.params); build(); },
     onInput: (p) => { form.target = p.target; build(); },
-    actions, tile, busy, line,
+    actions, tile, busy, line, empty: emptyStage,
   });
   root.classList.add("fs-studio");
   const stage = root.querySelector(".stage");
   const watch = new MutationObserver(() => beforeAfter(stage));
   watch.observe(stage, { childList: true });
   beforeAfter(stage);
-  let was = installed();
+  let was = setup();
   const off = subscribe((what) => {
-    if (what === "models" && installed() !== was) { was = installed(); build(); }
+    if (what === "models" && setup() !== was) { was = setup(); build(); }
     else if (what === "jobs" || what === "models") goRow.setReason(...why());
   });
   const keys = (e) => { // ⌘↩ swaps from anywhere on this screen; ⌘C and ⌥⌘R act on the result shown

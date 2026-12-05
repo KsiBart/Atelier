@@ -11,7 +11,6 @@ import { openQueue } from "./queue.js";
 const EMPTY = {
   image: ["Describe an image", "Write a prompt on the left and press Generate. Everything runs on this Mac."],
   video: ["Make a short video", "Write a scene, or add a start image to animate it. Videos include sound."],
-  faceswap: ["Swap a face", "Add a source face and a target image or video. FaceFusion does the rest."],
 };
 
 let toOpen = null; // a result the Gallery asked to open here
@@ -132,8 +131,9 @@ export function restore(form, params, sizes = {}) {
 
 // Options a screen may add: actions (its result toolbar, see resultActions); tile(job) -> {info: [nodes], label} for its
 // strip tiles (instead of the age · model badge); busy(job) -> the stage while the run shown has no result yet;
-// line({sel, running, active, waiting}) -> a slim line under the picture instead of the floating progress card.
-export function studio(kind, controls, { onReuse, onInput, cleanup, actions, tile, busy: busyStage, line } = {}) {
+// line({sel, running, active, waiting}) -> a slim line under the picture instead of the floating progress card;
+// empty() -> the stage before the first result (instead of EMPTY).
+export function studio(kind, controls, { onReuse, onInput, cleanup, actions, tile, busy: busyStage, line, empty } = {}) {
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
   toOpen = toUse = null;
@@ -211,7 +211,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, actions, til
       }
     } else if (busyStage && mine && (sel.state === "running" || sel.state === "queued")) {
       stage.append(busyStage(sel));
-    } else {
+    } else if (empty) stage.append(empty());
+    else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "brand/logo.svg" }), h("h2", {}, title), h("p", {}, text)));
     }

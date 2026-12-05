@@ -558,6 +558,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-controls :is(.fs-thumb, .fs-link, .fs-swap, .fs-ex, .fs-toggle input):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* strip: the picture, the face used on it, "Man, 20s → Hiker / Just now" under it */
 .fs-studio .strip { align-items: flex-start; gap: 12px; border-top: 1px solid var(--border); }
+.fs-studio .strip:empty { display: none; }
 .fs-studio .strip .thumb, .fs-studio .strip .thumb.sel { position: relative; display: grid; grid-template-rows: 68px auto; gap: 5px; width: auto; min-width: 92px; height: auto; padding: 0; border: 0; border-radius: 10px; background: none; overflow: visible; }
 .fs-studio .strip .thumb > img, .fs-studio .strip .thumb > video { width: 92px; height: 68px; border-radius: 10px; border: 1px solid var(--border); background: var(--panel-2); }
 .fs-studio .strip .thumb.sel > img, .fs-studio .strip .thumb.sel > video { border: 2px solid var(--accent); border-radius: 10px; }
@@ -593,6 +594,22 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-dot.run { background: var(--accent); animation: pill-pulse 1.4s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .fs-dot.run { animation: none; } }
 .result-bar + .fs-line { margin-top: 4px; }
+/* first run: the install card on top, a worked example on the stage */
+.fs-controls .missing-model { gap: 4px; padding: 14px; background: color-mix(in srgb, var(--accent) 9%, var(--panel)); border-color: color-mix(in srgb, var(--accent) 35%, var(--border)); }
+.fs-controls .missing-model h3 { font-size: 14px; }
+.fs-controls .missing-acts { flex-wrap: nowrap; gap: 4px; }
+.fs-controls .missing-acts .bt-quiet { padding: 0 8px; }
+.fs-controls .missing-model p { font-size: 12.5px; line-height: 18px; }
+.fs-teach { display: grid; justify-items: center; gap: 22px; max-width: 640px; padding: 20px; text-align: center; }
+.fs-teach-pair { display: flex; align-items: center; gap: 18px; }
+.fs-teach figure { display: grid; justify-items: center; gap: 6px; margin: 0; }
+.fs-teach img { width: 120px; height: 120px; border-radius: 16px; object-fit: cover; display: block; }
+.fs-teach img.scene { width: 160px; }
+.fs-teach figcaption { font-size: 12px; color: var(--muted); }
+.fs-teach-arrow { display: grid; color: var(--muted); }
+.fs-teach-arrow svg { width: 26px; height: 26px; }
+.fs-teach h2 { margin: 0; font-size: 18px; line-height: 24px; }
+.fs-teach p { margin: -10px 0 0; color: var(--muted); }
 .before-after { position: relative; display: grid; --pos: 50%; }
 .before-after > .result { grid-area: 1 / 1; }
 .before-after .before { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; clip-path: inset(0 calc(100% - var(--pos)) 0 0); pointer-events: none; }

@@ -25,7 +25,8 @@
 //       ("Failed"); any other word with opts.tone "ok" | "warn" | "err" | "run" | "neutral". A user stop is never red.
 //   card({media, name, meta, pill, primary, actions, more, trash, remove, selected, onOpen, cls}) -> <article>
 //   emptyState({icon, pictures, title, text, actions, foot}) -> <div>   actions: elements or {label, run, href}; first is primary
-//   missingModel({screen, model, text}) -> <div>   "<Screen> needs <Model>", Install <Model> · <size>, Open Models
+//   missingModel({screen, model, text, name}) -> <div>   "<Screen> needs <Model>", Install <Model> · <size>, Open Models;
+//       name: a shorter display name ("FaceFusion" for "FaceFusion 3.9")
 //   friendlyError(err | job, {kind}) -> {title, reason, action}   never "RuntimeError:"; action {label, href} or null
 //   errorCard(job, {onRetry, onDismiss}) -> <div role="alert">    a failed job's card that stays: title, reason, a way out
 //   trashResult(job, index) -> Promise<boolean>   output `index` to the Trash, with an Undo toast
@@ -266,20 +267,20 @@ export function emptyState({ icon: ic, pictures, title, text, actions = [], foot
     foot && h("p", { class: "empty-foot" }, foot));
 }
 
-export function missingModel({ screen, model, text } = {}) {
+export function missingModel({ screen, model, text, name } = {}) {
   const box = h("div", { class: "missing-model" });
   const id = typeof model === "string" ? model : model?.id;
   const render = () => {
     const m = state.models.find((x) => x.id === id) || model;
     const s = m.status || {};
-    const busy = s.state === "downloading";
+    const busy = s.state === "downloading", label = name || m.name;
     const got = busy && s.total ? ` ${Math.round((s.done / s.total) * 100)}%` : "";
     box.replaceChildren(
-      h("h3", {}, `${screen} needs ${m.name}`),
+      h("h3", {}, `${screen} needs ${label}`),
       h("p", {}, text || "It runs on this Mac: one download, then nothing you make leaves it."),
-      s.error && h("p", { class: "err-text" }, friendlyError(s.error).reason),
+      s.error ? h("p", { class: "err-text" }, friendlyError(s.error).reason) : "", // replaceChildren would print undefined
       h("div", { class: "missing-acts" },
-        button("primary", busy ? `Downloading${got}` : `Install ${m.name} · ${m.size_gb} GB`, { icon: "download", disabled: busy,
+        button("primary", busy ? `Downloading${got}` : `Install ${label} · ${m.size_gb} GB`, { icon: "download", disabled: busy,
           onClick: () => api.install(m.id).catch((e) => toast(e.message, true)) }),
         h("a", { class: "bt bt-quiet", href: "#models" }, "Open Models")));
   };
