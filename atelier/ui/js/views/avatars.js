@@ -1,7 +1,7 @@
 // Avatars: a person made once (from a description, or from your photos) and reused in Image and Video.
 
 import { api, state, subscribe, teamOf } from "../store.js";
-import { button, contextMenu, friendlyError, icon, moreMenu, pill, rovingFocus } from "../kit.js";
+import { button, contextMenu, emptyState, friendlyError, icon, moreMenu, pill, rovingFocus } from "../kit.js";
 import { h, mediaUrl, pct, toast } from "../ui.js";
 import { useAvatarInImage } from "./image.js";
 import { useAvatarInVideo } from "./video.js";
@@ -300,9 +300,32 @@ function avatarCard(a) {
   return el;
 }
 
+// No avatars yet: what one is, and the two ways in (each opens the sheet on its tab). The faces are the app's own
+// fictional samples, faded: what you get, not real people.
+const DESCRIBE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg>';
+const CAMERA = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h3l2-2.5h6L17 8h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>';
+function empty() {
+  const tile = (ic, title, text, cta, tab) => h("button", { type: "button", class: "av-choice", onclick: () => openSheet(tab) },
+    h("span", { class: "av-choice-ic", html: ic }), h("b", {}, title), h("span", {}, text), h("span", { class: "av-choice-cta" }, cta));
+  const ff = ffInstalled();
+  const el = emptyState({ pictures: ["face-1.jpg", "face-2.jpg", "face-3.jpg"].map((f) => `assets/samples/${f}`),
+    title: "Make your first avatar",
+    text: "Draw a person once — a portrait, a side view and a full body — then pick them in Image or Video and they keep the same face.",
+    actions: [tile(DESCRIBE, "Describe a person", "Age, face, hair, eyes, marks. Best for fictional characters.", h("span", {}, "Describe… ", h("kbd", {}, "⌘N")), "describe"),
+      tile(CAMERA, "From photos", "1–4 photos of someone who agreed to it; you pick the person.", "Choose photos…", "photos")],
+    foot: ["Takes about 2 minutes on this Mac · Face lock needs FaceFusion ", ff ? "(installed)" : h("a", { href: "#models" }, "(install it in Models)")] });
+  el.classList.add("av-empty");
+  return el;
+}
+
 export function avatarsView() {
   const cards = h("div", { class: "cards avatars" });
-  const render = () => cards.replaceChildren(...(state.avatars.length ? state.avatars.map(avatarCard) : [h("p", { class: "sub" }, "No avatars yet.")]));
+  const add = button("primary", "New avatar", { icon: "plus", onClick: () => openSheet() });
+  const render = () => {
+    add.style.display = state.avatars.length ? "" : "none"; // the empty state offers the two ways in itself
+    cards.classList.toggle("cards", state.avatars.length > 0);
+    cards.replaceChildren(...(state.avatars.length ? state.avatars.map(avatarCard) : [empty()]));
+  };
   // job progress redraws the cards only while one is being drawn, and never under your typing
   const off = subscribe((w) => {
     if (w === "avatars" || (w === "jobs" && state.avatars.some((a) => a.state === "creating") && !cards.contains(document.activeElement))) render();
@@ -311,11 +334,14 @@ export function avatarsView() {
   const root = h("div", { class: "page" },
     h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Avatars"),
       h("p", { class: "sub", style: "margin:6px 0 0" }, "A person you make once and put in any image or video: the same face every time.")),
-      button("primary", "New avatar", { icon: "plus", onClick: () => openSheet() })),
+      add),
     cards);
+  // ⌘N: New avatar (Describe), on this screen only
+  const keys = (e) => { if (e.key === "n" && (e.metaKey || e.ctrlKey) && !e.shiftKey && !document.querySelector("dialog[open]")) { e.preventDefault(); openSheet("describe"); } };
+  document.addEventListener("keydown", keys);
   root.open = (tab) => openSheet(tab);
   openHere = root;
   if (pending) { const tab = pending; pending = null; queueMicrotask(() => root.isConnected && openSheet(tab)); }
-  root.cleanup = () => { off(); document.querySelector("dialog.av-sheet")?.remove(); };
+  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); document.querySelector("dialog.av-sheet")?.remove(); };
   return root;
 }

@@ -709,3 +709,22 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-nolock { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
 .av-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .av-card .bar { height: 6px; }
+/* A4 · empty state: the kit's empty state, two-choice-tiles variant */
+.empty-state.av-empty { max-width: 680px; margin-top: 60px; gap: 14px; }
+.av-empty .empty-pics { margin-bottom: 10px; align-items: center; }
+.av-empty .empty-pics img { width: 84px; height: 104px; border: 0; opacity: .55; }
+.av-empty .empty-pics img:first-child { transform: rotate(-6deg); }
+.av-empty .empty-pics img:last-child { transform: rotate(6deg); }
+.av-empty .empty-pics img:nth-child(2) { position: relative; z-index: 1; width: 96px; height: 120px; opacity: 1; box-shadow: 0 12px 30px #0008; }
+.av-empty .empty-pics img + img { margin-left: -6px; }
+.av-empty h2 { font-size: 20px; }
+.av-empty > p:not(.empty-foot) { max-width: 470px; }
+.av-empty .empty-acts { gap: 16px; margin-top: 14px; flex-wrap: nowrap; }
+.av-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 300px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--muted); font-size: 13px; line-height: 18px; text-align: left; cursor: pointer; transition: border-color .15s; }
+.av-choice:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.av-choice b { color: var(--text); font-size: 15px; line-height: 20px; }
+.av-choice-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.av-choice-cta { margin-top: 4px; color: var(--accent); font-size: 12.5px; font-weight: 600; }
+.av-choice-cta kbd { font: inherit; margin-left: 4px; }
+.av-empty .empty-foot { margin-top: 6px; }
+.av-empty .empty-foot a { color: var(--accent); }
