@@ -197,6 +197,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
     const n = slides(sel);
     const focused = document.activeElement;
     const refocus = notes.contains(focused) ? focused.dataset.act : strip.contains(focused) ? focused.dataset.id : null;
+    const barFocus = bar.contains(focused) && (focused.getAttribute("aria-label") || focused.textContent); // a rebuilt toolbar (after Move to Trash) keeps keyboard focus
     stage.replaceChildren();
     let toolKey = null;
     if (live) {
@@ -237,6 +238,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
       ].filter(Boolean)); // Element.append would print false as text
     if (!toolKey) tools = null;
     bar.replaceChildren(...(tools ? [tools.el] : []));
+    if (barFocus && !bar.contains(document.activeElement)) [...bar.querySelectorAll("button, a")].find((x) => (x.getAttribute("aria-label") || x.textContent) === barFocus)?.focus();
     // a failed run says why in a card that stays until closed (or the next run of this screen)
     const failed = jobs[0]?.state === "error" && !/^Stopped\b/.test(jobs[0].error || "") && !dismissed.has(jobs[0].id) ? jobs[0] : null;
     const close = (j) => () => { dismissed.add(j.id); render(); };
