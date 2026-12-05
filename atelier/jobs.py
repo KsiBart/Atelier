@@ -40,7 +40,7 @@ def friendly_error(e: BaseException) -> str:
         return f"A file this job needs is missing{f' ({Path(e.filename).name})' if e.filename else ''}. Add it again and retry."
     if isinstance(e, (RuntimeError, ValueError)) and text:
         return text
-    return f"Something went wrong ({type(e).__name__}). The details are in Settings → App → Logs."
+    return f"Something went wrong ({type(e).__name__}). The details are in Settings → About → Logs."
 
 
 class Cancelled(Exception):
@@ -419,7 +419,7 @@ class Queue:
                 continue
             job = known or Job(kind=info["kind"], model=info["model_id"], params={}, id=job_id)
             job.state, job.started = "error", info.get("started")
-            job.error = f"{config.DISPLAY_NAME} stopped unexpectedly while running this job. Details: Settings → App → Logs."
+            job.error = f"{config.DISPLAY_NAME} stopped unexpectedly while running this job. Details: Settings → About → Logs."
             self.jobs[job_id] = job
             self._finish(job)
         crashlog.mark_recorded()

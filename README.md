@@ -43,7 +43,7 @@ DeNoir Studio is a simple app for the **current** generation of open image and v
 | **Upscale** | ×2 or ×4 on any image result with SeedVR2 7B: real added detail, up to 4096 px |
 | **Remove background** | On any image result with BiRefNet: a transparent PNG at full size, hair included |
 | **Face Swap** | Swap a face into a photo or a whole video, optional face enhancer |
-| **Example prompts** | An Examples menu above the prompt on Image and Video; add your own in a JSON file (Settings → App → Example prompts) |
+| **Example prompts** | An Examples menu above the prompt on Image and Video; add your own in a JSON file (Settings → Appearance → Example prompts) |
 | **Gallery** | Every result with its prompt and settings; click one to open it with its prompt and settings filled in, ready to tweak and run again; hover for a Download button (save anywhere, Downloads first) |
 | **Models** | One-click install from Hugging Face, progress, licences, stored on the drive you choose |
 | **Monitor** | Two layouts: live graphs, or a dashboard with gauges, a unified-memory breakdown, loaded models (with Unload) and a job timeline |

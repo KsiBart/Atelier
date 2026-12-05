@@ -1262,7 +1262,7 @@ def test_a_failed_job_says_why_in_plain_words():
     assert friendly_error(RuntimeError("MPS backend out of memory (MPS allocated: 47 GiB)")).startswith("Not enough memory for this job.")
     assert friendly_error(OSError(28, "No space left on device")).startswith("The disk is full.")
     assert "(face.png)" in friendly_error(FileNotFoundError(2, "No such file", "/x/uploads/face.png"))
-    assert friendly_error(KeyError("latents")) == "Something went wrong (KeyError). The details are in Settings → App → Logs."
+    assert friendly_error(KeyError("latents")) == "Something went wrong (KeyError). The details are in Settings → About → Logs."
 
     class Broken(FakeEngine):
         def run(self, job, model, progress):

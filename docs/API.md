@@ -25,7 +25,7 @@ Each call waits for the result, reports progress, and returns `{job_id, files, s
 
 ## REST
 
-The address is in `~/Library/Application Support/Atelier/server.json` (`{"url": "http://127.0.0.1:<port>"}`), written at every start; each copy of DeNoir Studio takes the first free port from 7860 unless Settings → App → Port is set.
+The address is in `~/Library/Application Support/Atelier/server.json` (`{"url": "http://127.0.0.1:<port>"}`), written at every start; each copy of DeNoir Studio takes the first free port from 7860 unless Settings → Network → Port is set.
 
 ```bash
 URL=$(python3 -c 'import json,os;print(json.load(open(os.path.expanduser("~/Library/Application Support/Atelier/server.json")))["url"])')
