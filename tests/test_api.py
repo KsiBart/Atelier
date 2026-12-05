@@ -970,7 +970,7 @@ def test_a_stalled_download_resumes_over_plain_http(monkeypatch):
     monkeypatch.setattr(models, "plan_files", lambda repo, ignore: ([("a.safetensors", 300), ("b.safetensors", 100)], "abc"))
     monkeypatch.setattr(models, "RETRY_WAIT", 0)
 
-    def download(repo, name, revision=None):
+    def download(repo, name, revision=None, **kw):
         calls.append(name)
         if calls.count(name) == 1 and name == "a.safetensors":  # the first try writes part of the file, then stalls
             (blobs / "x.incomplete").write_bytes(b"0" * 120)

@@ -1,4 +1,4 @@
-// Gallery, Models and Monitor screens.
+// Gallery and Monitor screens (Models: models.js).
 
 import { activeJob, api, brandName, jobsOf, queued, state, subscribe } from "../store.js";
 import { deleteButton, downloadButton, duration, gb, h, isVideo, media, pct, toast } from "../ui.js";
@@ -6,48 +6,6 @@ import { openCompare } from "./compare.js";
 import { badge, openInStudio } from "./studio.js";
 
 export { galleryView } from "./gallery.js"; // the Gallery has its own file (ux2 boards 5-*)
-
-const STATE_TAG = { installed: ["ok", "Installed"], downloading: ["warn", "Downloading"], gated: ["err", "Needs access"], error: ["err", "Failed"], available: ["", "Not installed"] };
-
-export function modelsView() {
-  const cards = h("div", { class: "cards" });
-  const news = h("div");
-  const render = () => cards.replaceChildren(...state.models.map((m) => {
-    const s = m.status;
-    const [cls, label] = STATE_TAG[s.state] || ["", s.state];
-    const progress = s.state === "downloading" && s.total ? s.done / s.total : null;
-    const update = s.state === "installed" && m.update;
-    return h("div", { class: "card" },
-      h("h3", {}, m.name, h("span", { class: `tag ${cls}` }, label), update && h("span", { class: "tag warn" }, "Update")),
-      h("p", {}, m.description),
-      h("div", { class: "meta" }, h("span", { class: "tag" }, m.kind.replace("_", " ")), h("span", {}, `${m.size_gb} GB`), m.repo && h("span", {}, m.repo)),
-      update && h("p", { style: "font-size:12.5px" }, "The publisher updated these weights. ", h("a", { href: update.url, target: "_blank" }, "What changed")),
-      progress != null && h("div", { class: "bar" }, h("i", { style: `width:${pct(progress)}` })),
-      s.state === "downloading" && s.stage && h("p", { style: "font-size:12.5px" }, s.stage),
-      s.error && h("p", { class: "err-text" }, s.error),
-      h("div", { class: "actions" },
-        (s.state !== "installed" || update) && h("button", { class: "btn", disabled: s.state === "downloading", onclick: () => api.install(m.id).catch((e) => toast(e.message, true)) },
-          s.state === "downloading" ? (progress != null ? `Downloading ${pct(progress)}` : "Preparing…")
-            : update ? "Update" : s.state === "available" ? "Install" : "Retry"),
-        m.license_url && h("a", { class: "btn", href: m.license_url, target: "_blank" }, "Licence")));
-  }));
-  const renderNews = () => {
-    const items = state.updates?.models?.new || [];
-    news.replaceChildren(items.length ? h("div", { class: "card", style: "margin-top:18px" },
-      h("h3", {}, "New from publishers"),
-      h("p", {}, `These came out after this version of ${brandName()}. They need engine support before they can run here; an app update will add them.`),
-      ...items.map((n) => h("div", { class: "engine-row" }, h("a", { href: n.url, target: "_blank" }, n.repo), h("span", {}, n.version || (n.created || "").slice(0, 10))))) : "");
-  };
-  const off = subscribe((w) => { if (w === "models") render(); if (w === "updates") renderNews(); });
-  render();
-  renderNews();
-  const root = h("div", { class: "page" },
-    h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Models"), h("p", { class: "sub", style: "margin:6px 0 0" }, `Stored in ${state.system?.models_dir || "the models folder"}. Everything runs offline once installed.`)),
-      h("button", { class: "btn", onclick: (e) => { e.target.textContent = "Checking…"; api.checkUpdates().finally(() => (e.target.textContent = "Check for updates")); } }, "Check for updates")),
-    cards, news);
-  root.cleanup = off;
-  return root;
-}
 
 const METRICS = [
   ["GPU", (s) => (s.gpu_util ?? 0) / 100, (s) => `${s.gpu_util ?? 0}<small>%</small>`],

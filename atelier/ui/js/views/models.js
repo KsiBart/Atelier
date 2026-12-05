@@ -1,0 +1,329 @@
+// Models screen. One list grouped by what each model unlocks, the models drive up top, and one clear next step per
+// row (Install · size, Pause, Resume, Update, Open licence page). Licence, publisher, Show in Finder and Remove from
+// Mac… live in each row's ⋯. With nothing installed it opens on a starter set instead.
+
+import { api, brandName, jobsOf, state, subscribe } from "../store.js";
+import { button, confirmSheet, friendlyError, ICONS, icon, kindLabel, moreMenu, pill } from "../kit.js";
+import { h, toast } from "../ui.js";
+
+const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
+const ICON = {
+  refresh: svg('<path d="M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7"/>'),
+  folder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'),
+  tools: svg('<path d="M6 4v16M12 4v16M18 4v16"/><circle cx="6" cy="9" r="2"/><circle cx="12" cy="15" r="2"/><circle cx="18" cy="8" r="2"/>'),
+};
+const GROUPS = [["Image", ICONS.image, ["image"]], ["Video", ICONS.video, ["video"]], ["Tools for your results", ICON.tools, ["upscale", "remove_background", "faceswap"]]];
+// the screens each model makes work
+const USED_BY = { "qwen-image-2.1": "Image, Avatars", "qwen-image-2.1-turbo": "Image", "ltx-2.5": "Video", "seedvr2-7b": "Upscale",
+  birefnet: "Remove background", facefusion: "Face Swap, Avatars" };
+const SCREENS = { image: "Image", video: "Video", faceswap: "Face Swap", avatars: "Avatars", gallery: "Gallery" };
+// first run: the starter set (checked) and what each one is for
+const ESSENTIALS = [["qwen-image-2.1-turbo", "Image · fast drafts, ready first", true], ["birefnet", "Remove background from any result", true],
+  ["seedvr2-7b", "Upscale results ×2 or ×4", true], ["facefusion", "Face Swap and avatar likeness", false]];
+const ALSO = { "qwen-image-2.1": "Best quality", "ltx-2.5": "Video with sound" };
+const PICTURES = [["qwen-image-2.1", "Image"], ["birefnet", "Remove background"], ["seedvr2-7b", "Upscale ×4"], ["ltx-2.5", "Video"]];
+
+const thumb = (id, cls = "mdl-thumb") => h("img", { class: cls, src: `assets/models/${id}.jpg`, alt: "", loading: "lazy" });
+// "13.3", "0.44", "812": GB as the catalog writes them (decimal)
+const gbs = (bytes) => { const g = bytes / 1e9; return g >= 100 ? String(Math.round(g)) : String(Number(g.toFixed(g < 1 ? 2 : 1))); };
+const openUrl = (url) => h("a", { href: url, target: "_blank", rel: "noopener" }).click();
+const ago = (t) => { const s = Date.now() / 1000 - t; return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
+const minutes = (bytes, bps) => { const m = bytes / bps / 60; return m < 1.5 ? "about a minute" : m < 90 ? `about ${Math.round(m)} min` : `about ${Math.round(m / 60)} h`; };
+
+// Download speed: measured from the progress polls (remembered for the next estimate), else a typical 40 MB/s
+const speeds = new Map(); // model id -> {t, done, bps}
+const typicalBps = () => Number(localStorage.getItem("models-bps")) || 40e6;
+function measure(m) {
+  const s = m.status, now = Date.now() / 1000, last = speeds.get(m.id);
+  if (s.state !== "downloading" || !s.total) return speeds.delete(m.id), null;
+  if (!last || s.done < last.done) return speeds.set(m.id, { t: now, done: s.done, bps: 0 }), null;
+  if (now - last.t >= 1 && s.done > last.done) {
+    const bps = (s.done - last.done) / (now - last.t);
+    last.bps = last.bps ? last.bps * 0.7 + bps * 0.3 : bps;
+    Object.assign(last, { t: now, done: s.done });
+    localStorage.setItem("models-bps", String(Math.round(last.bps)));
+  }
+  return last.bps || null;
+}
+
+// What failed, in words, with the way out
+function downloadError(m) {
+  const e = m.status.error || "";
+  if (/^The drive is full/.test(e)) return { text: e, full: true };
+  if (/timed? ?out|connect|network|resolve|offline|getaddrinfo|reset by peer/i.test(e)) return { text: "The connection dropped. Check the internet, then resume: finished files are kept." };
+  return { text: friendlyError(e, { kind: m.kind }).reason || "The download stopped." };
+}
+
+// Any "Open Models" / "Install FaceFusion…" link on another screen: remember where it came from and which model it
+// means (named in the link or its card, else the screen's missing one), so that row is ringed on arrival.
+document.addEventListener("click", (e) => {
+  const a = e.target.closest?.('a[href="#models"]');
+  const screen = location.hash.slice(1);
+  if (!a || screen === "models" || a.closest("nav")) return; // the sidebar is plain navigation, not "you came from"
+  const text = `${a.textContent} ${a.closest(".card, .missing-model, label")?.textContent || ""}`;
+  const kind = { faceswap: "faceswap", avatars: "faceswap", video: "video" }[screen] || "image";
+  const m = state.models.find((x) => text.includes(x.name.split(" ")[0]) && x.status.state !== "installed")
+    || state.models.find((x) => x.kind === kind && x.status.state !== "installed") || state.models.find((x) => text.includes(x.name.split(" ")[0]));
+  if (m) sessionStorage.setItem("models-from", JSON.stringify({ screen, id: m.id }));
+}, true);
+
+export function modelsView() {
+  const from = (() => { // arrived from "Open Models" on a screen that needs a model: that row is ringed
+    try { return JSON.parse(sessionStorage.getItem("models-from") || "null"); } catch { return null; } finally { sessionStorage.removeItem("models-from"); }
+  })();
+  let disk = null, diskKey = "", checking = false, ringed = false;
+  const checked = new Set(ESSENTIALS.filter((e) => e[2]).map((e) => e[0]));
+
+  const checkNote = h("span", { class: "mdl-checked", role: "status" });
+  const checkBtn = button("secondary", "Check for updates", { icon: ICON.refresh, onClick: async () => {
+    checking = true; checkBtn.disabled = true; renderCheck();
+    try { await api.checkUpdates(); } catch (e) { toast(e.message, true); }
+    checking = false; checkBtn.disabled = false; renderCheck();
+  } });
+  const sub = h("p", { class: "sub mdl-sub" });
+  const body = h("div", { class: "mdl-body" });
+
+  function renderCheck() {
+    const u = state.updates?.models;
+    if (checking) return (checkNote.textContent = "Checking…");
+    if (!u?.checked) return (checkNote.textContent = "");
+    const n = Object.keys(u.models || {}).length, news = u.new?.length || 0;
+    const found = n ? `${n} ${n === 1 ? "update" : "updates"} ready` : news ? `${news} new from publishers` : u.errors?.length ? "couldn't reach every publisher" : "all up to date";
+    checkNote.textContent = `Checked ${ago(u.checked)} · ${found}`;
+  }
+
+  const installed = () => state.models.filter((m) => m.status.state === "installed");
+  const firstRun = () => state.models.length && state.models.every((m) => m.status.state === "available");
+
+  async function refreshDisk() {
+    try { disk = await api.modelsDisk(); } catch { return; }
+    render();
+  }
+
+  // ---- the drive: what the models take, what is left -----------------------------------------------------------
+  function diskBar() {
+    diskShown = JSON.stringify([disk?.free, state.models.map((m) => [m.status.state, Math.round((m.status.done || 0) / 1e9)])]);
+    const inst = installed(), used = inst.reduce((a, m) => a + m.size_gb * 1e9, 0);
+    const going = state.models.filter((m) => ["downloading", "paused"].includes(m.status.state)).reduce((a, m) => a + (m.status.done || 0), 0);
+    const all = disk ? used + going + disk.free : 0; // empty until the drive is known: never a "full" bar on first paint
+    return h("section", { class: "mdl-disk", "aria-label": "On this Mac" },
+      h("b", {}, "On this Mac"),
+      h("span", { class: "mdl-muted" }, `${inst.length} of ${state.models.length} installed · ${gbs(used)} GB`),
+      h("div", { class: "bar mdl-diskbar", role: "img", "aria-label": disk ? `Models use ${gbs(used)} GB, ${gbs(disk.free)} GB free` : "Models drive" },
+        h("i", { style: `width:${all ? (used / all) * 100 : 0}%` }), going > 0 && all > 0 && h("i", { class: "going", style: `width:${(going / all) * 100}%` })),
+      h("span", { class: "mdl-muted" }, disk ? `${gbs(disk.free)} GB free on ${disk.volume}` : ""),
+      button("secondary", "Show in Finder", { icon: ICON.folder, compact: true, title: "Open the models folder", onClick: () => api.open("models").catch((e) => toast(e.message, true)) }));
+  }
+
+  // ---- one row per model ----------------------------------------------------------------------------------------
+  function row(m) {
+    const s = m.status, st = s.state, update = st === "installed" && m.update;
+    const size = `${gbs(m.size_gb * 1e9)} GB`;
+    const run = (p) => p.then(() => api.models()).catch((e) => toast(e.message, true));
+    const install = () => run(api.install(m.id));
+    let status, detail, bar = null, acts = [], sizeText = size;
+    const frac = s.total ? Math.min(1, s.done / s.total) : 0;
+    const doneOf = s.total ? `${gbs(s.done)} of ${gbs(s.total)} GB` : "";
+
+    if (st === "downloading") {
+      const bps = measure(m);
+      status = pill("downloading", { tone: "warn", label: s.total ? `Downloading ${Math.round(frac * 100)}%` : "Preparing…" });
+      bar = h("div", { class: "bar mdl-progress", role: "progressbar", "aria-label": `${m.name} download`, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(frac * 100) }, h("i", { style: `width:${frac * 100}%` }));
+      detail = s.stage || [doneOf, bps && `${(bps / 1e6).toFixed(0)} MB/s`, bps && s.total && `${minutes(s.total - s.done, bps)} left`, "you can keep working"].filter(Boolean).join(" · ");
+      if (m.repo) acts = [button("secondary", "Pause", { onClick: () => run(api.pauseModel(m.id)) }),
+        button("quiet", "Cancel download", { onClick: () => run(api.cancelModel(m.id)) })];
+    } else if (st === "paused") {
+      status = pill("paused", { tone: "neutral", label: s.total ? `Paused ${Math.round(frac * 100)}%` : "Paused" });
+      bar = h("div", { class: "bar mdl-progress paused", "aria-hidden": "true" }, h("i", { style: `width:${frac * 100}%` }));
+      detail = `${doneOf} downloaded · resume any time`;
+      sizeText = doneOf || size;
+      acts = [button("secondary", "Resume", { onClick: install }), button("quiet", "Cancel download", { onClick: () => run(api.cancelModel(m.id)) })];
+    } else if (st === "gated") {
+      status = pill("gated", { tone: "warn", label: "Needs access" });
+      detail = h("span", { class: "mdl-steps" }, h("span", {}, "1 · Accept the licence on Hugging Face"), h("span", {}, "2 · Sign in once in Settings › Network"));
+      acts = [button("secondary", "Open licence page ↗", { onClick: () => openUrl(m.license_url) }), h("a", { class: "bt bt-secondary", href: "#settings" }, "Sign in…")];
+    } else if (st === "error") {
+      const err = downloadError(m);
+      status = pill("error", { tone: "err", label: "Download stopped" });
+      detail = h("span", { class: "mdl-err" }, err.text);
+      if (s.total) sizeText = doneOf;
+      acts = [button("secondary", "Resume", { onClick: install }), err.full && h("a", { class: "bt bt-quiet", href: "#settings" }, "Change folder…")];
+    } else if (update) {
+      status = pill("update", { tone: "ok", label: "Update ready" });
+      detail = h("span", {}, "The publisher updated these weights · ", h("a", { class: "mdl-link", href: update.url, target: "_blank", rel: "noopener" }, "What changed ↗"));
+      acts = [button("secondary", "Update", { onClick: install }), button("quiet", "Later", { onClick: () => run(api.laterModel(m.id)) })];
+    } else if (st === "installed") {
+      status = pill("installed", { tone: "ok", label: "Installed" });
+      detail = m.description;
+      if (from?.id === m.id) {
+        const last = jobsOf().find((j) => j.model === m.id);
+        const when = last && (new Date(last.created * 1000).toDateString() === new Date().toDateString() ? "last used today" : `last used ${new Date(last.created * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`);
+        detail = [`You came from ${SCREENS[from.screen] || from.screen}`, "ready", when].filter(Boolean).join(" · ");
+      }
+    } else { // available
+      status = pill("available", { tone: "off", label: "Not installed" });
+      const need = m.size_gb * 1e9;
+      detail = [from?.id === m.id ? `You came from ${SCREENS[from.screen] || from.screen}` : m.description.replace(/\.$/, ""), `${minutes(need, typicalBps())} to download`, disk && `${gbs(Math.max(0, disk.free - need))} GB free after`].filter(Boolean).join(" · ");
+      acts = [button("secondary", `Install · ${size}`, { icon: "download", onClick: install })];
+    }
+
+    const more = moreMenu(() => [
+      (st === "gated" || st === "error") && { label: "Try again", run: install },
+      { label: "Show in Finder", run: () => api.revealModel(m.id).catch((e) => toast(e.message, true)) },
+      m.license_url && { label: "Licence ↗", run: () => openUrl(m.license_url) },
+      { label: "Publisher page ↗", run: () => openUrl(m.repo ? `https://huggingface.co/${m.repo.split("/")[0]}` : "https://github.com/facefusion") },
+      st === "installed" && "-",
+      st === "installed" && { label: "Remove from Mac…", kbd: size, danger: true, run: () => removeModel(m) },
+    ].filter(Boolean), { compact: true, label: `More for ${m.name}` });
+
+    const el = h("div", { class: `mdl-row${from?.id === m.id ? " sel" : ""}`, "data-id": m.id, role: "listitem", "aria-label": m.name },
+      thumb(m.id),
+      h("div", { class: "mdl-main" }, h("h3", {}, m.name), bar, h("p", {}, detail)),
+      h("span", { class: "mdl-uses", title: "Used by" }, USED_BY[m.id] || kindLabel(m.kind)),
+      h("span", { class: "mdl-size" }, sizeText),
+      h("span", { class: "mdl-state" }, status),
+      h("div", { class: "mdl-acts" }, acts.filter(Boolean), more));
+    el.addEventListener("contextmenu", (e) => { e.preventDefault(); more.openAt(e.clientX, e.clientY); });
+    return el;
+  }
+
+  async function removeModel(m) {
+    const size = `${gbs(m.size_gb * 1e9)} GB`;
+    const ok = await confirmSheet({ title: `Remove ${m.name} from this Mac?`, ok: "Remove from Mac",
+      text: `This deletes its ${size} of weights. ${(USED_BY[m.id] || kindLabel(m.kind)).replace(", ", " and ")} will need it installed again, a ${size} download. Your results stay.` });
+    if (!ok) return;
+    try {
+      const r = await api.removeModel(m.id);
+      toast(r.freed >= 1e7 ? `${m.name} removed · ${gbs(r.freed)} GB freed` : `${m.name} removed`);
+      refreshDisk();
+    } catch (e) { toast(e.message, true); }
+  }
+
+  // ---- first run: one decision, one primary button --------------------------------------------------------------
+  function starter() {
+    const byId = Object.fromEntries(state.models.map((m) => [m.id, m]));
+    const pick = ESSENTIALS.filter(([id]) => byId[id]);
+    const total = () => pick.filter(([id]) => checked.has(id)).reduce((a, [id]) => a + byId[id].size_gb * 1e9, 0);
+    const go = button("primary", "Install", { icon: "download", onClick: async () => {
+      go.disabled = true;
+      for (const [id] of pick.filter(([i]) => checked.has(i))) {
+        try { await api.install(id); } catch (e) { toast(e.message, true); break; }
+      }
+      go.disabled = false;
+    } });
+    const label = go.lastChild;
+    const note = h("span", { class: "mdl-muted" });
+    const sum = () => {
+      const n = pick.filter(([id]) => checked.has(id)).length, t = total();
+      label.textContent = n ? `Install ${n} ${n === 1 ? "model" : "models"} · ${gbs(t)} GB` : "Pick a model to install";
+      go.disabled = !n;
+      note.textContent = n ? [minutes(t, typicalBps()).replace(/^a/, "A"), disk && `${gbs(Math.max(0, disk.free - t))} GB free after`].filter(Boolean).join(" · ") : "";
+    };
+    const opts = pick.map(([id, meta]) => {
+      const m = byId[id];
+      const box = h("input", { type: "checkbox", checked: checked.has(id), "aria-describedby": `mdl-opt-${id}`,
+        onchange: () => { box.checked ? checked.add(id) : checked.delete(id); opt.classList.toggle("on", box.checked); sum(); } });
+      const opt = h("label", { class: `mdl-opt${checked.has(id) ? " on" : ""}` }, box,
+        h("span", { class: "mdl-opt-text" }, h("b", {}, m.name), h("small", { id: `mdl-opt-${id}` }, meta)),
+        h("span", { class: "mdl-size" }, `${gbs(m.size_gb * 1e9)} GB`));
+      return opt;
+    });
+    sum();
+    const ram = state.system?.ram_total;
+    const mac = [ram && `${Math.round(ram / 2 ** 30)} GB memory`, disk && `${gbs(disk.free)} GB free`].filter(Boolean).join(", ");
+    const also = state.models.filter((m) => ALSO[m.id]);
+    return [
+      h("section", { class: "mdl-start", "aria-labelledby": "mdl-start-title" },
+        h("div", { class: "mdl-start-text" },
+          h("h2", { id: "mdl-start-title" }, "Start with the essentials"),
+          h("p", { class: "mdl-muted" }, `Picked for this Mac${mac ? ` (${mac})` : ""}. Downloads run in the background; you can start making images as soon as the first one lands.`),
+          h("div", { class: "mdl-opts", role: "group", "aria-label": "Starter models" }, opts),
+          h("div", { class: "mdl-go" }, go, note)),
+        h("div", { class: "mdl-pics", "aria-hidden": "true" }, PICTURES.map(([id, cap]) => h("figure", {}, thumb(id, ""), h("figcaption", {}, cap))))),
+      also.length > 0 && h("h2", { class: "mdl-lbl" }, "Also available"),
+      also.length > 0 && h("div", { class: "mdl-also" }, also.map((m) => h("div", { class: "mdl-also-card" }, thumb(m.id),
+        h("div", { class: "mdl-main" }, h("h3", {}, m.name), h("p", {}, ALSO[m.id])),
+        button("secondary", `Install · ${gbs(m.size_gb * 1e9)} GB`, { onClick: () => api.install(m.id).catch((e) => toast(e.message, true)) })))),
+    ];
+  }
+
+  // ---- news: models that came out after this version -------------------------------------------------------------
+  function news() {
+    const items = state.updates?.models?.new || [];
+    if (!items.length) return null;
+    return h("section", { class: "mdl-grp", "aria-label": "New from publishers" },
+      h("h2", { class: "mdl-lbl" }, "New from publishers"),
+      h("div", { class: "mdl-news" },
+        h("p", { class: "mdl-muted" }, `These came out after this version of ${brandName()}. They need engine support before they can run here; an app update will add them.`),
+        items.map((n) => h("div", { class: "engine-row" }, h("a", { class: "mdl-link", href: n.url, target: "_blank", rel: "noopener" }, `${n.repo} ↗`), h("span", {}, n.version || (n.created || "").slice(0, 10))))));
+  }
+
+  // ---- render ---------------------------------------------------------------------------------------------------
+  let shown = "";
+  const rows = new Map(); // model id -> {key, el}
+  let diskShown = "";
+  function render() {
+    const key = state.models.map((m) => m.status.state).join();
+    if (key !== diskKey) { diskKey = key; if (disk) refreshDisk(); } // a model landed or left: the drive changed
+    const first = firstRun();
+    sub.textContent = first ? "Nothing installed yet. Everything runs offline once installed." : "Everything runs offline once installed. Install only what you use.";
+    // keep keyboard focus across the progress polls: put it back on the same control after the rows are rebuilt
+    const active = document.activeElement, row$ = active?.closest?.(".mdl-row"), at = row$ && [...row$.querySelectorAll("button, a")].indexOf(active);
+    if (first) { // rebuilt only when what it says changes: the checkboxes keep their state and focus
+      const k = `first:${Math.round(state.system?.ram_total / 2 ** 30) || ""}:${disk ? Math.round(disk.free / 1e9) : ""}`;
+      if (shown !== k) body.replaceChildren(...starter().filter(Boolean));
+      shown = k;
+      return;
+    }
+    // The list's layout is rebuilt only when it changes; otherwise only the rows (and the drive) whose content changed are
+    // swapped, so an open ⋯ menu keeps its button and a progress tick leaves the other rows alone.
+    const rowKey = (m) => JSON.stringify([m.status, m.update, disk?.free, m.status.state === "downloading" && speeds.get(m.id)?.bps]);
+    const news$ = news();
+    const layout = `list:${state.models.map((m) => m.id).join()}:${news$?.textContent || ""}`;
+    if (shown !== layout) {
+      shown = layout;
+      rows.clear();
+      body.replaceChildren(diskBar(),
+        ...GROUPS.map(([label, ic, kinds]) => {
+          const list = state.models.filter((m) => kinds.includes(m.kind));
+          return list.length > 0 && h("section", { class: "mdl-grp", "aria-label": label },
+            h("h2", { class: "mdl-lbl" }, icon(ic), label),
+            h("div", { class: "mdl-list", role: "list" }, list.map((m) => { const el = row(m); rows.set(m.id, { key: rowKey(m), el }); return el; })));
+        }).filter(Boolean), news$ || "");
+    } else {
+      const dk = JSON.stringify([disk?.free, state.models.map((m) => [m.status.state, Math.round((m.status.done || 0) / 1e9)])]);
+      if (dk !== diskShown) {
+        const had = active?.closest?.(".mdl-disk");
+        body.querySelector(".mdl-disk")?.replaceWith(diskBar());
+        if (had) body.querySelector(".mdl-disk button")?.focus();
+      }
+      for (const m of state.models) {
+        const old = rows.get(m.id), key = rowKey(m);
+        if (!old || old.key === key) continue;
+        if (old.el.querySelector('[aria-expanded="true"]')) continue; // its ⋯ menu is open: update after it closes
+        const el = row(m);
+        old.el.replaceWith(el);
+        rows.set(m.id, { key: rowKey(m), el });
+      }
+    }
+    if (row$ && !row$.isConnected) { // the row now has fewer controls (Remove, Cancel): focus its last one, the ⋯
+      const ctl = body.querySelector(`.mdl-row[data-id="${row$.dataset.id}"]`)?.querySelectorAll("button, a") || [];
+      (ctl[at] || ctl[ctl.length - 1])?.focus();
+    }
+    if (from && !ringed) { ringed = true; body.querySelector(".mdl-row.sel")?.scrollIntoView({ block: "center" }); }
+  }
+
+  const off = subscribe((w) => {
+    if (w === "models" || w === "updates" || (w === "system" && shown.startsWith("first:"))) render();
+    if (w === "updates") renderCheck();
+  });
+  const tick = setInterval(() => { renderCheck(); if (state.models.some((m) => m.status.state === "downloading")) refreshDisk(); }, 15000);
+  render();
+  renderCheck();
+  refreshDisk();
+  const root = h("div", { class: "page mdl-page" },
+    h("div", { class: "page-head" }, h("div", {}, h("h1", {}, "Models"), sub), h("div", { class: "mdl-head-acts" }, checkNote, checkBtn)),
+    body);
+  root.cleanup = () => { off(); clearInterval(tick); };
+  return root;
+}
