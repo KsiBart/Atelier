@@ -218,7 +218,7 @@ export function lightbox(job, { onReuse, index = 0, back = document.activeElemen
     list.slice(Math.max(0, at - 5), at + 6).map((x) => h("button", { type: "button", class: x.id === job.id ? "on" : "", "aria-current": x.id === job.id ? "true" : null,
       "aria-label": plainPrompt(x.params) || x.kind, title: plainPrompt(x.params) || "", tabindex: -1, onclick: () => x.id !== job.id && show(x) },
       h("img", { src: isVideo(x.outputs[0] || "") ? `/api/jobs/${x.id}/poster` : mediaUrl(x.outputs[0] || ""), alt: "", loading: "lazy" }))));
-  const where = walk && at >= 0 ? h("div", { class: "lb-where" }, h("b", {}, walk.label(job)), ` · ${at + 1} of ${list.length} · ← → next result`,
+  const where = walk && at >= 0 ? h("div", { class: "lb-where" }, h("b", {}, walk.label(job)), ` · ${at + 1} of ${list.length}${list.length > 1 ? " · ← → next result" : ""}`, // one result: the arrows do nothing, so no hint
     many && ` · ${isVideo(path) ? "video" : "picture"} ${index + 1} of ${job.outputs.length} · ↑ ↓`)
     : many && h("div", { class: "counter" }, `${index + 1} of ${job.outputs.length} · ← →`);
   const arrows = walk ? [at > 0 && h("button", { class: "nav-arrow prev", title: "Previous result (←)", "aria-label": "Previous result", onclick: () => step(-1) }, "‹"),

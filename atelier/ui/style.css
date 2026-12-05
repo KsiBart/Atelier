@@ -484,6 +484,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .strip .thumb .compare-btn:hover { background: rgba(0, 0, 0, .82); }
 .strip .thumb:has(.compare-btn) .badge.meta { display: none; } /* its age · model stays in the tooltip */
 .compare { position: fixed; inset: 0 0 0 224px; z-index: 9; background: var(--bg); padding: 22px 30px; display: flex; flex-direction: column; gap: 14px; outline: none; --zx: 50%; --zy: 40%; }
+.compare:focus-visible { outline: none; } /* the dialog itself holds focus between keys; only its controls show a ring */
 .compare header { display: flex; align-items: center; gap: 14px; }
 .compare .cmp-title { flex: 1; min-width: 0; }
 .compare h2 { margin: 0; font-size: 20px; line-height: 26px; font-weight: 700; }
