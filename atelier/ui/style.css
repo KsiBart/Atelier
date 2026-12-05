@@ -703,6 +703,7 @@ nav a.downloading::after { content: ""; position: absolute; right: 12px; top: 50
 .g-pv.cutout > img { object-fit: contain; }
 .g-pv .g-of { position: absolute; left: 10px; top: 10px; }
 .g-dots { display: flex; justify-content: center; }
+@media (max-height: 860px) { .g-pv-wrap:has(.g-dots) .g-pv { max-height: 104px; } } /* a run's extra rows (dots, Compare): Move to Trash stays above the fold at 800 px */
 .g-dots button { display: grid; place-items: center; width: 20px; height: 20px; padding: 0; border: 0; border-radius: 6px; background: none; cursor: pointer; }
 .g-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--border); }
 .g-dots button[aria-current] i { background: var(--text); }
