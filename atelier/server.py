@@ -16,6 +16,9 @@ REST
                                      tries, params.extend_note when none passed (the best one is kept)
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
+  GET    /api/jobs/{id}/poster?index=I  first frame of video output I (JPEG, made on first request for older videos);
+                                     a video job's params.duration is its length in seconds
+  POST   /api/jobs/{id}/favourite    {on: bool}: marks the run a favourite (params.favourite) or not
   POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
   POST   /api/jobs/{id}/cancel
   DELETE /api/jobs/{id}?index=I      removes the job and its files (or only output I)
@@ -75,12 +78,12 @@ from dataclasses import asdict
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import FileResponse, JSONResponse, Response
 from urllib.parse import parse_qs
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
-from . import avatars, config, crashlog, engines, models, monitor, network, updates
+from . import avatars, config, crashlog, engines, models, monitor, network, posters, updates
 from .engines import outpaint
 from .jobs import Queue
 
@@ -291,6 +294,40 @@ def job_preview(job_id: str):
     if not (data := engines.PREVIEWS.get(job_id)):
         raise HTTPException(404, "no preview yet")
     return Response(data, media_type="image/jpeg", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/api/jobs/{job_id}/poster")
+def job_poster(job_id: str, index: int = 0):
+    job = queue.jobs.get(job_id)
+    if not job or not 0 <= index < len(job.outputs) or not job.outputs[index].lower().endswith(posters.VIDEO):
+        raise HTTPException(404)
+    try:
+        poster, seconds = posters.make(config.OUTPUTS / job.outputs[index])
+    except Exception:
+        raise HTTPException(404, "no poster: the video cannot be read") from None
+    if index == 0 and seconds and job.params.get("duration") is None:  # a video made before posters: its length too
+        job.params["duration"] = seconds
+        queue.update(job)
+    return FileResponse(poster, media_type="image/jpeg")
+
+
+@app.post("/api/jobs/{job_id}/favourite")
+async def favourite_job(job_id: str, request: Request):
+    job = queue.jobs.get(job_id)
+    if not job:
+        raise HTTPException(404)
+    try:
+        body = await request.json()
+    except ValueError:
+        body = None
+    if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
+        raise HTTPException(400, "body: {on: true|false}")
+    if body["on"]:
+        job.params["favourite"] = True
+    else:
+        job.params.pop("favourite", None)
+    await asyncio.to_thread(queue.update, job)
+    return asdict(job)
 
 
 @app.post("/api/jobs/{job_id}/use")

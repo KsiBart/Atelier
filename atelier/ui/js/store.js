@@ -41,6 +41,7 @@ export const api = {
     emit("jobs");
   },
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
+  favourite: async (id, on) => { const job = await call("POST", `/api/jobs/${id}/favourite`, { on }); state.jobs.set(id, job); emit("jobs"); },
   useResult: (id, index = 0) => call("POST", `/api/jobs/${id}/use?index=${index}`),
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
   prompts: () => (promptsCache ??= call("GET", "/api/prompts").catch((e) => { promptsCache = null; throw e; })),

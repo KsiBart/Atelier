@@ -35,6 +35,7 @@ DeNoir Studio is one Python process with three layers. The UI never talks to a m
 | `atelier/jobs.py` | `Job` record and `Queue`: submit, cancel, delete, history in `jobs.jsonl`, events to the UI. |
 | `atelier/models.py` | `CATALOG` of models, install state, the downloader (keeps only the weight shards a repo's index uses; plain HTTP, not Xet, which hung with no error; a stalled file resumes and retries; progress moves inside big files). |
 | `atelier/monitor.py` | Snapshot of machine stats, read once a second by the websocket. |
+| `atelier/posters.py` | Poster frames: a video result's first frame as `<name>.poster.jpg` next to it and its length (`params.duration`), made when the job finishes or on the first `GET /api/jobs/{id}/poster` for older videos. The Gallery shows it with a play badge instead of a black tile. |
 | `atelier/avatars.py` | Avatars: the store (`<data>/avatars/<id>/`), face embeddings and likeness scores, and the multi-step avatar jobs (references → Qwen-Image edit → FaceFusion lock → score). See [AVATARS.md](AVATARS.md). |
 | `atelier/engines/face_embed.py` | ArcFace face embeddings, run with FaceFusion's own Python (its venv has onnxruntime and the models). |
 | `atelier/mcp_server.py` | MCP server for agents (`atelier-mcp`): image and video tools over the REST API. See [API.md](API.md). |
@@ -74,7 +75,7 @@ Three places, all shown and changeable in **Settings**:
 
 | Path | Contents |
 |---|---|
-| `outputs/YYYY-MM-DD/` | Results, named `<job id>[-n].png|mp4`. |
+| `outputs/YYYY-MM-DD/` | Results, named `<job id>[-n].png|mp4`; a video's first frame as `<job id>.poster.jpg` (deleted with it). |
 | `uploads/` | Files dropped into the app (renamed to random ids). |
 | `avatars/<id>/` | One avatar: `avatar.json` (name, description, state, reference file names, mean face embedding) and its reference pictures. |
 | `jobs.jsonl` | Job history, one JSON object per line, written when a job is queued and again when it ends (the last line of a job wins). A job still queued or running when the app quits or restarts ends as an error "Stopped: … quit/restarted", never lost. |
