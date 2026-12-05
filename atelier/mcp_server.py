@@ -174,9 +174,9 @@ async def create_avatar(name: str, ctx: Context, description: str = "", photo_pa
     and a full body (about a minute or two); it is ready at once.
     photo_paths: 1-4 local photos of a fictional or consenting person (others may be in them too). The app finds the
     people; with more than one it returns {"people": [{index, face_file, photos}]} and draws nothing: show the faces to
-    the user, then call again with person=<index>. The chosen person is cut out and drawn as a portrait, side view and
-    full body; that returns a draft with its pictures and their likeness to the photos. Show them to the user and call
-    accept_avatar(id) only when they agree; otherwise create it again (a new try) or pick another person.
+    the user, then call again with person=<index>. The chosen person's head is cut out of each photo they are in
+    (background removed); that returns a draft with those pictures and their likeness to the photos. Show them to the user and call
+    accept_avatar(id) only when they agree; otherwise pick another person, or use clearer photos.
     """
     if not photo_paths:
         made = await asyncio.to_thread(_call, "POST", "/api/avatars", {"name": name, "description": description})
