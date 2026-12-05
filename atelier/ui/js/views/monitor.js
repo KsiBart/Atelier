@@ -1,9 +1,9 @@
 // Monitor (ux2 board 7): status first. The running job on top (Open · Queue · Stop), four graphs of the last 3 minutes
 // with the number and a plain reading in one tile, the memory split with Unload beside what it frees, then the jobs
-// list.
+// list (readable names, a status word, one or two things to do per row, empty and first-minutes states).
 
 import { api, brandName, jobsOf, screenOf, state, subscribe } from "../store.js";
-import { button, icon, kindLabel, modelName, pill, statusText } from "../kit.js";
+import { button, emptyState, friendlyError, icon, kindLabel, modelName, pill, statusText } from "../kit.js";
 import { h, mediaUrl, toast } from "../ui.js";
 import { openQueue } from "./queue.js";
 import { openInStudio, plainPrompt } from "./studio.js";
@@ -67,6 +67,7 @@ export function monitorView() {
   const now = nowCard();
   const tiles = graphTiles();
   const memory = memoryCard();
+  const jobs = jobsCard();
   const drive = h("span", { class: "mon-drive" });
   const head = h("div", { class: "page-head" },
     h("div", {}, h("h1", {}, "Monitor"), h("p", { class: "mon-sub" }, "What your Mac is doing now, and the last 3 minutes")),
@@ -75,13 +76,14 @@ export function monitorView() {
   const render = (w) => {
     if (w === "system" || w === "jobs") now.render();
     if (w === "system") { tiles.render(); memory.render(); }
+    if (w === "jobs" || w === "models" || w === "system") jobs.render(); // system: once a second, for the running time
     if (w === "jobs" || w === "models") memory.render();
     const s = state.system;
     drive.textContent = s?.models_free != null ? `Models folder · ${gb(s.models_free)} free` : "";
   };
   const off = subscribe(render);
   ["system", "jobs"].forEach(render);
-  const root = h("div", { class: "page mon" }, head, now.el, tiles.el, tiles.collecting, memory.el);
+  const root = h("div", { class: "page mon" }, head, now.el, tiles.el, tiles.collecting, memory.el, jobs.el);
   root.cleanup = off;
   return root;
 }
@@ -272,6 +274,80 @@ function memoryCard() {
         onClick: () => api.unloadEngine(e.name).then(() => toast(`${name} unloaded`)).catch((err) => toast(err.message, true)) });
       return b;
     }) : [h("span", { class: "mon-muted" }, "No model loaded · the next job loads one")]));
+  };
+  return { el, render };
+}
+
+// ---- m4–m6: the jobs list --------------------------------------------------------------------------------------
+const FILTERS = [["all", "All", () => true], ["running", "Running", (j) => j.state === "running"], ["waiting", "Waiting", (j) => j.state === "queued"], ["failed", "Failed", failed]];
+const LIMIT = 50;
+
+async function runAgain(j, keepSeed) {
+  const drop = keepSeed ? RETRY_DROP : [...RETRY_DROP, "seed"]; // run again: a new seed, a new picture
+  const params = Object.fromEntries(Object.entries(j.params || {}).filter(([k]) => !drop.includes(k)));
+  try {
+    await api.submit(j.kind, j.model, params);
+    toast(`${jobTitle(j)} started`);
+  } catch (e) { toast(friendlyError(e, { kind: j.kind }).reason || e.message, true); }
+}
+
+function jobsCard() {
+  let filter = "all", shown = "";
+  const chips = h("div", { class: "chips", role: "group", "aria-label": "Show" });
+  const side = h("span", { class: "mon-muted" });
+  const body = h("tbody");
+  const table = h("table", { class: "mon-jobs" },
+    h("thead", {}, h("tr", {}, h("th", { class: "c-pic" }, h("span", { class: "sr-only" }, "Picture")), h("th", {}, "Job"), h("th", {}, "Model"), h("th", {}, "Status"),
+      h("th", { class: "num" }, "Took"), h("th", { class: "num" }, "When"), h("th", {}, h("span", { class: "sr-only" }, "Actions")))), body);
+  const empty = h("div", { class: "mon-empty" });
+  const el = h("section", { class: "card mon-jobs-card", "aria-labelledby": "mon-jobs-h" },
+    h("div", { class: "mon-card-head" }, h("div", { class: "mon-jobs-title" }, h("h2", { id: "mon-jobs-h" }, "Jobs"), chips), side), table, empty);
+
+  const row = (j, pos) => {
+    const isRun = j.state === "running", isWait = j.state === "queued", bad = failed(j);
+    const head = statusText(j).split(" · ")[0];
+    const status = isRun ? pill("running", { label: `${/ of /.test(head) ? `${head} · ` : ""}${Math.round((j.progress || 0) * 100)}%` })
+      : isWait ? pill("queued", { n: pos })
+      : bad ? pill("error", { label: (({ title }) => (/didn't finish$/.test(title) ? "Failed" : title))(friendlyError(j)) })
+      : pill(j);
+    const where = SCREEN[screenOf(j.kind)] || "Image";
+    const acts = isWait ? [button("quiet", "", { icon: "close", title: "Stop", compact: true, attrs: { "data-act": "stop" }, onClick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) })]
+      : bad ? [button("secondary", "Try again", { compact: true, attrs: { "data-act": "retry" }, onClick: () => runAgain(j, true) })]
+      : !isRun && j.outputs?.length ? [button("secondary", `Open in ${where}`, { compact: true, attrs: { "data-act": "open" }, onClick: () => openInStudio(j) }),
+        button("quiet", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) })]
+      : [];
+    const reason = bad && friendlyError(j).reason;
+    const took = j.started ? clock((j.finished || Date.now() / 1000) - j.started) : "—";
+    return h("tr", { "data-id": j.id, class: bad ? "bad" : "" },
+      h("td", { class: "c-pic" }, thumb(j)),
+      h("td", { class: "c-job" }, h("div", { class: "mon-job-name" }, jobTitle(j)), h("div", { class: "mon-job-detail" }, jobDetail(j)),
+        reason && h("div", { class: "mon-job-why" }, reason)),
+      h("td", { class: "mon-muted" }, modelName(j.model)),
+      h("td", {}, status),
+      h("td", { class: "num mon-muted" }, isWait ? "—" : took),
+      h("td", { class: "num mon-muted" }, isRun ? "now" : isWait ? "queued" : ago(j.finished || j.created)),
+      h("td", { class: `c-acts${isWait || bad ? " always" : ""}` }, h("div", {}, acts)));
+  };
+
+  const render = () => {
+    const wait = waiting();
+    const all = [...running(), ...wait, ...jobsOf().filter((j) => j.state !== "running" && j.state !== "queued").sort((a, b) => (b.finished || b.created) - (a.finished || a.created))];
+    const counts = Object.fromEntries(FILTERS.map(([k, , f]) => [k, all.filter(f).length]));
+    if (!counts[filter]) filter = "all";
+    const list = all.filter(FILTERS.find(([k]) => k === filter)[2]).slice(0, LIMIT);
+    const key = [filter, ...FILTERS.map(([k]) => counts[k]), ...list.map((j) => `${j.id}:${j.state}:${j.stage}:${Math.round((j.progress || 0) * 100)}:${j.outputs?.length}:${j.finished ? ago(j.finished) : j.started && Math.round(Date.now() / 1000 - j.started)}`), state.models.length].join("|");
+    if (key === shown) return;
+    shown = key;
+    const focus = document.activeElement, back = el.contains(focus) && (focus.closest("tr")?.dataset.id ? [focus.closest("tr").dataset.id, focus.dataset.act] : ["chip", focus.dataset.f]);
+    chips.replaceChildren(...FILTERS.filter(([k]) => all.length && (k === "all" || counts[k])).map(([k, label]) =>
+      h("button", { type: "button", class: `chip sm${k === filter ? " on" : ""}`, "aria-pressed": String(k === filter), "data-f": k, onclick: () => { filter = k; shown = ""; render(); } }, `${label} · ${counts[k]}`)));
+    const link = h("a", { href: "#gallery" }, "Gallery");
+    side.replaceChildren(...(all.length > LIMIT ? [`Last ${LIMIT} · older ones are in `, link] : all.length ? [h("a", { href: "#gallery", class: "mon-link" }, "Show all in Gallery ›")] : []));
+    body.replaceChildren(...list.map((j) => row(j, wait.indexOf(j) + 1)));
+    table.hidden = !all.length;
+    empty.replaceChildren(...(all.length ? [] : [emptyState({ icon: CLOCK, title: "No jobs yet", text: "Jobs you start in Image, Video or Face Swap show here with their time and result.", actions: [{ label: "Make an image", href: "#image" }] })]));
+    empty.hidden = !!all.length;
+    if (back) (back[0] === "chip" ? chips.querySelector(`[data-f="${back[1]}"]`) : body.querySelector(`tr[data-id="${back[0]}"] [data-act="${back[1]}"]`))?.focus();
   };
   return { el, render };
 }
