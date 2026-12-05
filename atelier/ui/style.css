@@ -207,7 +207,7 @@ button.tag { cursor: pointer; font: inherit; font-size: 11.5px; }
 .mdl-lbl { display: flex; align-items: center; gap: 8px; margin: 0 0 8px 2px; font-size: 11.5px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
 .mdl-lbl svg { width: 14px; height: 14px; }
 .mdl-list { background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
-.mdl-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 124px 84px 140px 290px; gap: 16px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border); }
+.mdl-row { display: grid; grid-template-columns: 44px minmax(0, 1fr) 140px 76px 150px var(--mdl-acts, 196px); gap: 16px; align-items: center; padding: 12px 16px; border-top: 1px solid var(--border); }
 .mdl-row:first-child { border-top: 0; }
 .mdl-row.sel { box-shadow: inset 0 0 0 2px var(--focus); background: color-mix(in srgb, var(--focus) 7%, var(--panel)); border-radius: var(--radius); }
 .mdl-thumb { width: 44px; height: 44px; border-radius: 9px; object-fit: cover; border: 1px solid var(--border); background: var(--panel-2); }
@@ -220,19 +220,27 @@ button.tag { cursor: pointer; font: inherit; font-size: 11.5px; }
 .mdl-err { color: var(--err); }
 .mdl-link { color: var(--accent); font-weight: 560; text-decoration: none; }
 .mdl-link:hover { text-decoration: underline; }
-.mdl-uses { color: var(--muted); font-size: 12.5px; }
+.mdl-uses { display: flex; flex-direction: column; color: var(--muted); font-size: 12.5px; line-height: 17px; }
+.mdl-uses b { color: var(--text); font-weight: 500; white-space: nowrap; }
 .mdl-size { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 .mdl-state .pill { height: auto; padding: 0; border: 0; background: none; font-size: 12.5px; font-weight: 600; }
 .mdl-state .pill i { width: 8px; height: 8px; }
 .mdl-state .pill-neutral { color: var(--muted); }
 .mdl-state .pill-off { color: var(--muted); }
 .mdl-state .pill-off i { background: none; border: 1.5px solid currentColor; }
-.mdl-acts { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+.mdl-acts { display: flex; align-items: center; justify-content: flex-end; gap: 6px; width: max-content; justify-self: end; }
+.mdl-state .pill-run i { animation: none; }
+.mdl-sheet-jobs-head { color: var(--text) !important; margin-bottom: 8px !important; }
+.mdl-sheet-jobs { list-style: none; margin: 0 0 16px; padding: 8px 12px; background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; }
+.mdl-sheet-jobs li { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; }
+.mdl-sheet-jobs li > span:first-child { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mdl-sheet-jobs li > span:last-child { flex: none; }
+dialog.sheet:has(.mdl-sheet-jobs) { width: min(520px, 90vw); }
 .mdl-acts > .bt-icon { flex: none; }
 .mdl-news { padding: 4px 16px 6px; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); }
 .mdl-news p { margin: 10px 0; }
 .engine-row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--border); font-size: 13px; } /* New from publishers (was Monitor's) */
-@media (max-width: 1340px) { .mdl-row { grid-template-columns: 44px minmax(0, 1fr) 100px 70px 136px 290px; gap: 12px; } }
+@media (max-width: 1340px) { .mdl-row { grid-template-columns: 44px minmax(0, 1fr) 136px 64px 136px var(--mdl-acts, 196px); gap: 12px; } }
 /* first run */
 .mdl-start { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, min(480px, 42%)); gap: 28px; padding: 26px; margin-bottom: 30px; background: var(--panel); border: 1px solid var(--border); border-radius: 16px; }
 .mdl-start h2 { margin: 0; font-size: 21px; line-height: 28px; }

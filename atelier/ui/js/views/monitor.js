@@ -53,7 +53,7 @@ const RATIOS = { "16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1, "4:3": 4 / 3, "3:4": 
 const ratio = (w, hgt) => (w && hgt ? Object.keys(RATIOS).find((r) => Math.abs(RATIOS[r] - w / hgt) < 0.06) || `${w}×${hgt}` : "");
 
 // "Image · 3 images", "Video · 5 s · 16:9", "Upscale ×2", "Remove background"
-function jobTitle(j) {
+export function jobTitle(j) {
   const p = j.params || {};
   if (j.kind === "upscale") return `Upscale ×${p.scale || 2}`;
   const more = j.kind === "image" ? `${p.count || 1} ${p.count > 1 ? "images" : "image"}`
@@ -61,7 +61,7 @@ function jobTitle(j) {
     : j.kind === "faceswap" ? (/\.(mp4|mov|webm|m4v)$/i.test(p.target || "") ? "video" : "picture") : "";
   return [kindLabel(j.kind), more].filter(Boolean).join(" · ");
 }
-const jobDetail = (j) => plainPrompt(j.params || {}) || (j.params?.image || j.params?.target || "").split("/").pop();
+export const jobDetail = (j) => plainPrompt(j.params || {}) || (j.params?.image || j.params?.target || "").split("/").pop();
 
 function thumb(j, size = "") {
   const fallback = () => h("span", { class: `mon-thumb${size}`, "aria-hidden": "true" }, icon({ video: "video", faceswap: "face" }[screenOf(j.kind)] || "image"));
@@ -92,8 +92,10 @@ export function monitorView() {
     if (w === "jobs" || w === "models" || w === "system") jobs.render(); // system: once a second, for the running time
     if (w === "jobs" || w === "models") memory.render();
     const s = state.system;
-    drive.textContent = s?.models_free != null ? `Models folder · ${gbs(s.models_free)} GB free` : "";
+    drive.textContent = s?.models_free != null ? ["Models folder", volume, `${gbs(s.models_free)} GB free`].filter(Boolean).join(" · ") : "";
   };
+  let volume = ""; // the drive's name, as the Models screen says it
+  api.modelsDisk().then((d) => { volume = d.volume; render("system"); }).catch(() => {});
   const off = subscribe(render);
   ["system", "jobs"].forEach(render);
   const root = h("div", { class: "page mon" }, head, now.el, tiles.el, tiles.collecting, memory.el, jobs.el);
@@ -279,7 +281,7 @@ function spark(canvas, samples, frac, spans = [], smooth = 1) {
 // ---- m3: the memory split, one row per loaded engine with Unload beside what it frees --------------------------
 const ENGINE_COLORS = ["#a78bfa", "#8b5cf6", "#7c3aed", "#c084fc", "#6d28d9"];
 // What an engine holds: the model of its latest job (an engine keeps the last model it ran)
-const heldModel = (name) => jobsOf().filter((j) => j.started && engineOf(j) === name).sort((a, b) => b.started - a.started)[0];
+export const heldModel = (name) => jobsOf().filter((j) => j.started && engineOf(j) === name).sort((a, b) => b.started - a.started)[0];
 // "busy with the Image job" / "loading for the waiting job" / "idle 6 min": why Unload is (not) there, in words
 function engineUse(name) {
   const run = running().find((j) => engineOf(j) === name);

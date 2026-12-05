@@ -16,7 +16,7 @@
 //       are not files, asked in a sheet first. btn.openAt(x, y) opens the same menu at a point.
 //   contextMenu(el, moreBtn)                right-click on `el` opens moreBtn's menu at the pointer
 //   openMenu(anchor, items, at?)            the menu itself: ↑ ↓ Home End move, ↩ / Space pick, Esc closes (focus back to anchor)
-//   confirmSheet({title, text, ok, danger}) -> Promise<boolean>   a modal sheet; Cancel only closes it
+//   confirmSheet({title, text, ok, danger, extra}) -> Promise<boolean>   a modal sheet; Cancel only closes it; extra: nodes under the text
 //   resultToolbar(job, actions) -> <div>    caption (prompt · model · size · time), secondary buttons, ⋯, Download far right.
 //       actions {index, buttons: [element | {label, run, title, icon}], more: items, trash: run, after: [elements], caption,
 //       inline}: inline puts the caption (strings or elements) in the row, right before Download (Face Swap)
@@ -203,11 +203,11 @@ export function contextMenu(el, moreBtn) {
   return el;
 }
 
-export function confirmSheet({ title, text = "", ok = "Delete", danger = true }) {
+export function confirmSheet({ title, text = "", ok = "Delete", danger = true, extra = null }) { // extra: more content under the text
   return new Promise((done) => {
     const dlg = h("dialog", { class: "sheet", "aria-labelledby": "sheet-title" });
     const end = (yes) => { dlg.close(); dlg.remove(); done(yes); };
-    dlg.append(h("h2", { id: "sheet-title" }, title), text && h("p", {}, text),
+    dlg.append(h("h2", { id: "sheet-title" }, title), text && h("p", {}, text), ...[extra].flat().filter(Boolean),
       h("div", { class: "sheet-acts" },
         button("secondary", "Cancel", { onClick: () => end(false) }),
         button(danger ? "danger" : "primary", ok, { onClick: () => end(true), cls: danger ? "bt-secondary" : "" })));
