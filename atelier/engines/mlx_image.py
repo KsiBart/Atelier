@@ -9,6 +9,11 @@ _refs (set by avatars.py only, never by a client: absolute paths of an avatar's 
 the same edit pipeline with those pictures as images 1..n at width x height; _index offsets the output file numbers.
 extend ({"shape": "16:9" | ... | "margin"}, with image an upload) outpaints that picture to the shape with the same
 edit pipeline and a mask (engines/outpaint.py); the prompt, optional, says what the new area shows.
+
+Memory (2026-12-05, M5 Ultra, Turbo 1024²): the footprint sits at ~30 GB (the weights) through the steps and jumps
+at the VAE decode to 70 GB, of which MLX itself counted 42 GB in use: the rest is buffers MLX keeps cached for reuse,
+as with the upscaler. So a job holds that cache to the model's need minus WORKING_GB, and the footprint stays within
+the need memory.need waited for (Model.peak_gb).
 """
 
 import io
@@ -30,12 +35,13 @@ from mflux.utils.exif_orientation import open_oriented
 from .. import config, crashlog
 from . import GRID, PREVIEWS, outpaint, output_path, read_ahead
 from ..models import BY_ID
-from .memory import cap_mlx, release_mlx
+from .memory import GB, cap_mlx, need, release_mlx
 
 CONFIGS = {
     "qwen-image-2.1": ModelConfig.qwen_image_21,
     "qwen-image-2.1-turbo": ModelConfig.qwen_image_21_turbo,
 }
+WORKING_GB = 50  # footprint besides the cache: 42 GB in use measured (Turbo 1024²), plus a margin for edit and extend
 NO_CFG = {"qwen-image-2.1-turbo"}  # mflux's Turbo scheduler refuses any guidance but 1: an extend retry there only changes the seed
 
 
@@ -102,11 +108,13 @@ class Engine:
         return self._models[key]
 
     def run(self, job, model, progress):
+        previous = mx.set_cache_limit(max(0, need(model) - WORKING_GB * GB))
         try:
             if job.params.get("edit_image") or job.params.get("extend") or "_refs" in job.params:
                 return self._edit(job, model, progress)
             return self._generate(job, model, progress)
         finally:  # a job's freed working buffers stay in MLX's cache otherwise (~60 GB after an edit), under the next job
+            mx.set_cache_limit(previous)
             release_mlx()
 
     def _generate(self, job, model, progress):
