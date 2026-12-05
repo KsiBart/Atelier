@@ -73,6 +73,8 @@ export const api = {
   patchAvatar: (id, body) => call("PATCH", `/api/avatars/${id}`, body).then(async (r) => { await api.avatars(); return r; }),
   drawAvatar: (id, body = {}) => call("POST", `/api/avatars/${id}/draw`, body).then(async (r) => { setJob(r.job); await api.avatars(); return r; }),
   deleteAvatar: (id) => call("DELETE", `/api/avatars/${id}`).then(() => api.avatars()),
+  detectPeople: (photos) => call("POST", "/api/avatars/detect", { photos }),
+  acceptAvatar: (id) => call("POST", `/api/avatars/${id}/accept`).then(() => api.avatars()),
 };
 
 function setJob(job) { if (!state.jobs.has(job.id)) { state.jobs.set(job.id, job); emit("jobs"); } }
