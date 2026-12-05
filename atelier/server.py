@@ -93,7 +93,7 @@ from urllib.parse import parse_qs
 from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
-from . import avatars, config, crashlog, engines, models, monitor, network, posters, updates
+from . import avatars, config, crashlog, engines, models, monitor, network, posters, safety, updates
 from .engines import outpaint
 from .jobs import Queue
 
@@ -548,7 +548,10 @@ def _draw(a: dict, body: dict) -> dict:
     model = _model(body.get("model") or next((m for m in ("qwen-image-2.1", "qwen-image-2.1-turbo") if models.is_installed(models.BY_ID[m])), "qwen-image-2.1"))
     if model.kind != "image" or not models.is_installed(model):
         raise HTTPException(409, f"{model.name} is not installed yet")
-    job = queue.submit("avatar", model.id, {"avatar": a["id"], "description": a["description"], "seed": body.get("seed"), "prompt": a["name"]})
+    try:
+        job = queue.submit("avatar", model.id, {"avatar": a["id"], "description": a["description"], "seed": body.get("seed"), "prompt": a["name"]})
+    except ValueError as e:
+        raise HTTPException(400, str(e))
     return {"avatar": avatars.public(avatars.update(a["id"], state="creating", job=job.id, error=None)), "job": asdict(job)}
 
 
@@ -574,6 +577,8 @@ async def create_avatar(request: Request):
 
 def _create_avatar(body: dict) -> dict:
     name, description = _name(body), str(body.get("description") or "").strip()[:2000]
+    if safety.blocked(name, description):
+        raise HTTPException(400, safety.REFUSAL)
     if body.get("detection"):  # one person picked from photos (POST /api/avatars/detect): a draft drawn from them
         try:
             a = avatars.from_person(name, str(body["detection"]), str(body.get("person") or ""))
@@ -638,6 +643,8 @@ def _patch_avatar(avatar_id: str, body: dict) -> dict:
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     desc = body.get("description")
+    if safety.blocked(body.get("name"), desc):
+        raise HTTPException(400, safety.REFUSAL)
     a = avatars.update(avatar_id, name=_name(body, required=False), description=None if desc is None else str(desc).strip()[:2000])
     if photos:
         a = avatars.set_refs(a, photos, found)
@@ -651,6 +658,8 @@ async def draw_avatar(avatar_id: str, request: Request):
     if a["state"] == "creating":
         raise HTTPException(409, "already being drawn")
     if body.get("description"):
+        if safety.blocked(body["description"]):
+            raise HTTPException(400, safety.REFUSAL)
         a = avatars.update(avatar_id, description=str(body["description"]).strip()[:2000])
     if not a["description"] and a.get("source") != "photos":  # one from photos is drawn from them again
         raise HTTPException(400, "describe the person first")

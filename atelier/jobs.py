@@ -13,7 +13,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
-from . import config, crashlog, engines, posters
+from . import config, crashlog, engines, posters, safety
 from .engines import memory
 from .models import BY_ID
 
@@ -80,6 +80,10 @@ class Queue:
     def submit(self, kind: str, model: str, params: dict) -> Job:
         if model not in BY_ID or BY_ID[model].kind != ("image" if kind == "avatar" else kind):  # an avatar is drawn by an image model
             raise ValueError(f"unknown {kind} model: {model}")
+        p = params or {}
+        if safety.blocked(p.get("prompt"), p.get("description"), *(p.get("scene_prompts") or [])):
+            crashlog.log.warning("job refused by the minors safety block")
+            raise ValueError(safety.REFUSAL)
         job = Job(kind=kind, model=model, params=params)
         with self._cv:
             self.jobs[job.id] = job
