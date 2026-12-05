@@ -39,7 +39,7 @@ curl -s "$URL/api/jobs/$JOB?wait=600" | jq .files      # waits until done, then 
 | `POST /api/jobs` `{kind, model, params}` | queue a job; `kind` is `image`, `video`, `faceswap`, `upscale` or `remove_background` |
 | `GET /api/jobs/{id}?wait=S` | the job, waiting up to S seconds (max 600) for it to finish; `files` = absolute output paths |
 | `POST /api/jobs/{id}/cancel` | cancel (an image run keeps the images it finished: `state` is `cancelled`, `outputs` not empty) |
-| `GET /api/jobs/{id}/preview` | live step preview of a running image job (JPEG, a quarter of the final size, refreshed a few times a second; 404 before the first step and after the end) |
+| `GET /api/jobs/{id}/preview` | live step preview of a running image job (JPEG, a quarter of the final size, refreshed a few times a second), or a running video's draft frame (JPEG at half size, once the draft is done; Best mode only); 404 before there is one and after the end |
 | `GET /api/prompts` | example prompts: `{image: [...], video: [...]}`, each `{label, prompt, negative_prompt, params}`; yours first, then the built-in ones |
 | | also `styles: [{label, suffix}]` (the Image style chips: append `suffix` to the prompt, send `params.style` = label) and `presets: {image: [...], video: [...]}` (yours, same entry shape) |
 | `POST /api/prompts/presets` | `{kind: "image"\|"video", label, prompt, negative_prompt?, params}` saves a preset in your prompts file (a preset with the same label is replaced); 400 on a bad field, 409 when your file has a JSON error (never overwritten). This Mac only |

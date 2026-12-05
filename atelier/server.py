@@ -15,7 +15,7 @@ REST
                                      optional (what the new area shows). The original keeps its pixels and size; up to 3 checked
                                      tries, params.extend_note when none passed (the best one is kept)
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
-  GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
+  GET    /api/jobs/{id}/preview      newest step preview of a running image job, or a video's draft frame (JPEG, 404 until there is one)
   GET    /api/jobs/{id}/poster?index=I  first frame of video output I (JPEG, made on first request for older videos);
                                      a video job's params.duration is its length in seconds
   POST   /api/jobs/{id}/favourite    {on: bool}: marks the run a favourite (params.favourite) or not

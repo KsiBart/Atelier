@@ -255,6 +255,9 @@ export function videoView() {
       build();
     },
     look: {
+      busy: busyStage,
+      progress: progressCard,
+      preview: previewOf,
     },
   });
   root.classList.add("studio-video");

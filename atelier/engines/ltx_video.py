@@ -14,6 +14,7 @@ Do not add the repo's distilled LoRA: it is for the full (SFT) transformer; on t
 blocky frames that ignored the prompt (2026-12-03).
 """
 
+import io
 import random
 from pathlib import Path
 
@@ -23,9 +24,10 @@ from diffusers.pipelines.ltx2.latent_upsampler import LTX2LatentUpsamplerModel
 from diffusers.pipelines.ltx2.utils import DEFAULT_NEGATIVE_PROMPT, DISTILLED_SIGMA_VALUES, STAGE_2_DISTILLED_SIGMA_VALUES
 from diffusers.utils import encode_video, load_image
 from huggingface_hub import try_to_load_from_cache
+from PIL import Image
 
-from .. import config
-from . import GRID, MEMORY, output_path, read_ahead
+from .. import config, crashlog
+from . import GRID, MEMORY, PREVIEWS, output_path, read_ahead
 from .memory import cap_torch, empty_torch_cache, free_torch_modules
 
 # The snapshot folders the pipeline and the upsampler load (others in the repo, like diffusion_decoder, are unused).
@@ -113,6 +115,7 @@ class Engine:
                 # One generator across both stages, so stage 2 continues the noise stream (model card recipe).
                 latents, audio_latents = pipe(width=width // 2, height=height // 2, sigmas=DISTILLED_SIGMA_VALUES,
                                               output_type="latent", callback_on_step_end=on_step("Draft", len(DISTILLED_SIGMA_VALUES)), **shared)
+                draft_preview(job, pipe, latents)  # before "Upscaling": the Video screen asks for it once the draft is done
                 progress(done[0] / total * 0.95, "Upscaling")
                 latents = upsample(latents=latents, output_type="latent", return_dict=False)[0]
                 video, audio = pipe(latents=latents, audio_latents=audio_latents, sigmas=STAGE_2_DISTILLED_SIGMA_VALUES,
@@ -141,6 +144,23 @@ class Engine:
 
         gc.collect()
         empty_torch_cache()
+
+
+def draft_preview(job, pipe, latents) -> None:
+    """The draft's first frame (half size) as a JPEG in PREVIEWS, shown on the Video screen while the clip is upscaled
+    and refined. One latent frame through the VAE: a second or so. A preview must never fail the job."""
+    try:
+        vae = pipe.vae
+        first = latents[:, :, :1].to(vae.dtype)  # [B, C, F, H, W], denormalized (output_type="latent")
+        t = torch.zeros(first.shape[0], device=first.device, dtype=first.dtype) if vae.config.timestep_conditioning else None
+        with torch.inference_mode():
+            frame = vae.decode(first, t, return_dict=False)[0]  # [B, 3, F, H, W] in -1..1
+        px = ((frame[0, :, 0].float().clamp(-1, 1) + 1) * 127.5).round().to(torch.uint8).permute(1, 2, 0).cpu().numpy()
+        buf = io.BytesIO()
+        Image.fromarray(px).save(buf, "JPEG", quality=82)
+        PREVIEWS[job.id] = buf.getvalue()
+    except Exception:  # noqa: BLE001
+        crashlog.log.warning("video draft preview failed", exc_info=True)
 
 
 def _snap(px) -> int:

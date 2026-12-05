@@ -702,3 +702,26 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 :root[data-theme="light"] .vseg button.on { background: var(--panel); box-shadow: 0 1px 2px #0002, inset 0 0 0 1px color-mix(in srgb, var(--focus) 60%, transparent); }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .vseg button.on { background: var(--panel); box-shadow: 0 1px 2px #0002, inset 0 0 0 1px color-mix(in srgb, var(--focus) 60%, transparent); } }
 
+/* the run: its draft frame (or start image) at the clip's shape above the card, never the welcome text */
+.busy-frame { position: relative; margin: 0 0 160px; width: min(100cqw, calc((100cqh - 170px) * var(--ar))); aspect-ratio: var(--ar); border-radius: 12px; overflow: hidden; background: var(--panel-2); box-shadow: 0 30px 80px -30px #000; }
+.busy-frame img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.busy-frame::after { content: ""; position: absolute; inset: 0; background: linear-gradient(110deg, transparent 30%, #ffffff10 50%, transparent 70%); animation: shine 1.8s infinite; }
+.busy-frame figcaption { position: absolute; left: 12px; top: 12px; z-index: 1; padding: 3px 8px; border-radius: 6px; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); color: #fff; font-size: 12px; font-weight: 600; }
+@media (prefers-reduced-motion: reduce) { .busy-frame::after { animation: none; } }
+.vcard { gap: 14px; padding: 16px 18px 18px; }
+.vcard-head { display: flex; align-items: flex-start; gap: 10px; }
+.vcard-head > div { flex: 1; min-width: 0; }
+.vcard h3 { margin: 0; font-size: 15px; line-height: 20px; }
+.vcard p { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.vcard .link-btn { min-height: 28px; font-size: 13px; justify-self: start; }
+.vsteps { list-style: none; margin: 0; padding: 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 12px; }
+.vstep { display: flex; align-items: flex-start; gap: 10px; }
+.vstep b { display: block; font-size: 13px; font-weight: 600; }
+.vstep small { display: block; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.vstep.next b { color: var(--muted); font-weight: 560; }
+.vstep .dot { position: relative; flex: none; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; border: 2px solid var(--border); }
+.vstep.done .dot { background: var(--ok); border-color: var(--ok); }
+.vstep.done .dot::after { content: ""; position: absolute; left: 5px; top: 1.5px; width: 4px; height: 8px; border: solid var(--bg); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.vstep.now .dot { border-color: color-mix(in srgb, var(--accent) 30%, transparent); border-top-color: var(--accent); animation: spin .9s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .vstep.now .dot { animation: none; border-color: var(--accent); } }
+
