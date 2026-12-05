@@ -86,7 +86,7 @@ export const ICONS = {
   refine: svg('<path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="3"/>'),
   swap: svg('<circle cx="9" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c1-3 3.5-4.5 6-4.5s5 1.5 6 4.5M14 14.6c2.4 0 4.5 1.4 5.5 4.4"/>'),
   copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),
-  finder: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16M8 9v1M16 9v1M8 15c2 1.5 6 1.5 8 0"/>'),
+  finder: svg('<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>'), // a folder, as Gallery Info and the mockups
   reuse: svg('<path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
   open: svg('<path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'), // Open in <screen>
@@ -349,7 +349,8 @@ const RULES = [ // [test, title, reason when the text is technical, way out]
   [/not installed|install it from the models/i, "A model is missing", "Install it from the Models screen.", { label: "Open Models", href: "#models" }],
   [/no space left|disk is full|ENOSPC/i, "The disk is full", "Free some space, or choose another folder in Settings.", { label: "Open Settings", href: "#settings" }],
   [/^Stopped\b/i, "Stopped", "", null],
-  [/stopped unexpectedly/i, "The app quit during this job", (j) => `${brandName()} quit while making this ${WHAT[j?.kind] || "job"}${made(j)}. Your other results and the queue are safe.`, null, true],
+  [/stopped unexpectedly/i, "The app quit during this job", (j) => `${brandName()} quit while making this ${WHAT[j?.kind] || "job"}${made(j)}. Your other results and the queue are safe.`, null, true,
+    "Your other results and the queue are safe."], // [5]: the short line, for lists and toasts
   [/could not be read|cannot identify image/i, "This file could not be read", "Try a JPEG or PNG.", null],
   [/content check stopped/i, "FaceFusion's content check stopped this swap", "FaceFusion checks every target before it swaps and refused this one. Nothing was saved. Another target usually works.", null, true],
   [/no face found|no source face/i, "No face found", "Use a photo where the face is clear.", null, true],
@@ -378,7 +379,7 @@ export function friendlyError(err, { kind } = {}) {
   const rule = RULES.find(([re]) => re.test(raw));
   if (technical || rule?.[4]) reason = (typeof rule?.[2] === "function" ? rule[2](err) : rule?.[2]) || "Something went wrong. The details are in Settings → About → Logs."; // [4]: our words always
   const model = rule === RULES[0] && err?.model && modelName(err.model); // "Not enough memory for Qwen-Image 2.1"
-  let short = reason;
+  let short = rule?.[5] || reason;
   if (rule === RULES[0]) ({ reason, short } = memoryReason(reason, err?.model)), (reason ||= rule[2]); // the title says it already
   return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, short: short || reason, action: rule?.[3] || null };
 }
@@ -523,7 +524,7 @@ export function didntFinish(job) {
   const generic = /didn't finish$/.test(title);
   const what = kindLabel(job.kind), cause = title.replace(/^(Not enough memory) for .*$/, "$1"); // the model is on the card, not in a line
   return { word: "Didn't finish", title, reason, short, action: way,
-    line: generic ? title : /^(?:Not enough|A model|The disk)/.test(title) ? `${what} didn't finish · ${cause[0].toLowerCase()}${cause.slice(1)}` : title };
+    line: generic ? title : /^(?:Not enough|A model|The disk|The app quit)/.test(title) ? `${what} didn't finish · ${cause[0].toLowerCase()}${cause.slice(1)}` : title };
 }
 
 export function failedToast(job) {
