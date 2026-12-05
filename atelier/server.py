@@ -52,9 +52,11 @@ REST
                                      helper's rewrite, shown beside the owner's prompt (never written over it). Errors
                                      {detail, state}: 409 off / no_model, 502 unreachable / empty / error, 504 timeout,
                                      400 or 422 blocked. warnings: remote address, low memory. This Mac only
-  GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
+  GET|PUT /api/settings              {values, choices, paths, restart_needed, restart_pending, can_pick_folder}
+  GET    /api/storage                {models, data}: each folder's drive, folders, free / total, custom, missing drive;
+                                     data.used = bytes of results (the data folder without the models folder)
   POST   /api/pick-folder            native folder dialog (app window only) -> {"path"}
-  POST   /api/open/{models|data|logs|outputs|prompts} reveal a folder (or your prompts file, created empty) in Finder
+  POST   /api/open/{models|data|logs|outputs|prompts|settings} reveal a folder (or your prompts or settings file) in Finder
   POST   /api/restart                re-exec the app (applies folder / port changes)
   POST   /api/engines/unload         free all loaded model weights
   POST   /api/engines/{name}/unload  free one engine's weights (409 while it runs a job, 404 if not loaded)
@@ -785,12 +787,14 @@ def _settings_payload():
         "choices": config.CHOICES,
         "paths": config.paths(),
         "restart_needed": any(values[k] != _STARTED_WITH[k] for k in config.RESTART_KEYS),
+        "restart_pending": sorted(k for k in config.RESTART_KEYS if values[k] != _STARTED_WITH[k]),  # notice under each row
         "tier": config.TIER,
         "parallel": config.parallel_estimate(),
         "overridden": config.overridden(),
         "can_pick_folder": pick_folder is not None,
         "can_save": save_dialog is not None,
-        "network": {"sharing": _STARTED_WITH["share_on_network"], "url": network.local_url(listen_port) if listen_port else None},
+        "network": {"sharing": _STARTED_WITH["share_on_network"], "url": network.local_url(listen_port) if listen_port else None,
+                    "port": listen_port},  # the port in use (also with port 0 = automatic)
     }
 
 
@@ -806,6 +810,60 @@ async def put_settings(request: Request):
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
     return _settings_payload()
+
+
+_BOOT_DRIVE: list[str] = []
+
+
+def _drive(path: Path) -> tuple[str, Path]:
+    """The drive a folder is on as Finder names it ("Macintosh HD", "Studio SSD") and where it is mounted."""
+    parts = Path(os.path.abspath(path)).parts
+    if len(parts) > 2 and parts[1] == "Volumes" and not Path(*parts[:3]).is_symlink():
+        return parts[2], Path(*parts[:3])
+    if not _BOOT_DRIVE:  # /Volumes/<name> -> / is the startup disk
+        _BOOT_DRIVE.append(next((v.name for v in Path("/Volumes").glob("*") if v.is_symlink() and v.resolve() == Path("/")), "Macintosh HD"))
+    return _BOOT_DRIVE[0], Path("/")
+
+
+_used: dict[str, tuple[float, int]] = {}  # folder -> (when, bytes): walking a big folder takes a while, so once a minute
+
+
+def _folder_bytes(root: Path, skip: Path) -> int:
+    key = str(root)
+    if time.time() - _used.get(key, (0, 0))[0] > 60:
+        total, stack = 0, [root]
+        while stack:
+            try:
+                with os.scandir(stack.pop()) as it:
+                    for e in it:
+                        if e.is_dir(follow_symlinks=False):
+                            if Path(e.path) != skip:
+                                stack.append(e.path)
+                        elif e.is_file(follow_symlinks=False):
+                            total += e.stat(follow_symlinks=False).st_size
+            except OSError:
+                continue
+        _used[key] = (time.time(), total)
+    return _used[key][1]
+
+
+@app.get("/api/storage")
+def storage():
+    """Each folder as a Finder location (drive + folders) with the space on its drive. `used` is only for the data
+    folder (results): the models' size is the sum the Models screen shows. `missing`: a chosen folder's drive is gone."""
+    values, out = config.settings(), {}
+    for key, setting, path in (("models", "models_dir", config.MODELS), ("data", "data_dir", config.HOME)):
+        name, mount = _drive(path)
+        disk = shutil.disk_usage(path)
+        chosen = values[setting]
+        gone = _drive(Path(chosen)) if chosen else None
+        out[key] = {
+            "path": str(path), "drive": name, "folders": list(Path(os.path.abspath(path)).relative_to(mount).parts),
+            "external": mount != Path("/"), "free": disk.free, "total": disk.total, "custom": bool(chosen),
+            "missing": gone[0] if gone and not gone[1].exists() else None,
+        }
+    out["data"]["used"] = _folder_bytes(config.HOME, config.MODELS)
+    return out
 
 
 @app.post("/api/pick-folder")
@@ -826,6 +884,9 @@ def open_folder(what: str):
     if what == "outputs":  # the Gallery's empty state: where results are saved
         config.OUTPUTS.mkdir(parents=True, exist_ok=True)
         subprocess.run(["open", str(config.OUTPUTS)])
+        return {"ok": True}
+    if what == "settings":  # the file once a setting was changed, else the folder it will be in
+        subprocess.run(["open", "-R", str(config.SETTINGS_FILE)] if config.SETTINGS_FILE.exists() else ["open", str(config.APP_DIR)])
         return {"ok": True}
     if what not in ("models", "data", "logs"):
         raise HTTPException(404)

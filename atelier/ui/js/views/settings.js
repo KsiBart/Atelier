@@ -2,12 +2,18 @@
 
 import { api, brandName, state, subscribe } from "../store.js";
 import { h, toast } from "../ui.js";
+import { button } from "../kit.js";
 
 const LABELS = {
-  bf16: "Full (bf16)", 8: "8-bit", 4: "4-bit", coreml: "Neural Engine + GPU", cpu: "CPU",
-  system: "System", dark: "Dark", light: "Light", graphs: "Graphs", dashboard: "Dashboard",
+  bf16: "Full", 8: "8-bit", 4: "4-bit", coreml: "Neural Engine", cpu: "CPU",
+  system: "System", dark: "Dark", light: "Light",
   image: "Image", video: "Video", faceswap: "Face Swap", gallery: "Gallery", monitor: "Monitor",
+  hyperswap_1a_256: "HyperSwap 1a · 256 px", hyperswap_1b_256: "HyperSwap 1b · 256 px", hyperswap_1c_256: "HyperSwap 1c · 256 px",
+  inswapper_128: "inswapper · 128 px", inswapper_128_fp16: "inswapper · 128 px, half precision",
+  simswap_unofficial_512: "SimSwap · 512 px", simswap_256: "SimSwap · 256 px", ghost_3_256: "Ghost 3 · 256 px",
+  uniface_256: "UniFace · 256 px", blendswap_256: "BlendSwap · 256 px",
 };
+const label = (v) => LABELS[v] ?? String(v).replaceAll("_", " ");
 
 async function save(values) {
   try {
@@ -19,179 +25,297 @@ async function save(values) {
   }
 }
 
+// One list per topic (as in macOS System Settings): an optional heading, then rows with the text left and the
+// controls in one 290 px column next to it. Controls carry data-fk so focus comes back to them after a re-render.
+const group = (title, ...rows) => [title && h("h3", { class: "set-gh" }, title), h("div", { class: "set-group" }, rows)];
 const row = (name, hint, ...ctl) =>
-  h("div", { class: "setting" }, h("div", {}, h("div", { class: "name" }, name), hint && h("div", { class: "hint" }, hint)), h("div", { class: "ctl" }, ctl));
+  h("div", { class: "set-row" }, h("div", {}, h("div", { class: "name" }, name), hint && h("div", { class: "hint" }, hint)), h("div", { class: "ctl" }, ctl));
+const fullRow = (...children) => h("div", { class: "set-row full set-sub" }, children);
 
-// "Auto" while a key follows the hardware tier; "Custom" with a way back once the user changed it.
-function autoTag(key) {
-  if (!(key in state.settings.tier.recommended)) return null;
-  return state.settings.overridden.includes(key)
-    ? h("button", { class: "tag warn", title: "Go back to the value picked for this Mac", onclick: () => save({ [key]: null }) }, "Custom · reset")
-    : h("span", { class: "tag ok", title: `Picked for ${state.settings.tier.name} tier` }, "Auto");
-}
+// Keys that follow this Mac unless the user changed them: a quiet "Auto" tag, or "Custom" with a full-size way back
+const autoKeys = () => [...Object.keys(state.settings.tier.recommended), "parallel_jobs"];
+const custom = (key) => state.settings.overridden.includes(key);
+const autoTag = (key) => custom(key) ? h("span", { class: "set-tag custom" }, "Custom") : h("span", { class: "set-tag", title: "Picked for this Mac" }, "Auto");
+const resetLink = (key) => custom(key) && h("button", { class: "set-link", "data-fk": `reset-${key}`, onclick: () => save({ [key]: null }) }, "Reset to Auto");
+const tuned = (name, hint, key, ctl) => row(h("span", {}, name, " ", autoTag(key)), hint, resetLink(key), ctl);
 
-const tuned = (name, hint, key, ctl) => row(h("span", {}, name, " ", autoTag(key)), hint, ctl);
-
-function toggle(key) {
-  const input = h("input", { type: "checkbox", checked: state.settings.values[key] });
+function toggle(key, name) {
+  const input = h("input", { type: "checkbox", role: "switch", checked: state.settings.values[key], "aria-label": name, "data-fk": key });
   input.onchange = () => save({ [key]: input.checked });
   return h("label", { class: "switch" }, input, h("i"));
 }
 
-function segmented(key) {
-  return h("div", { class: "seg" }, state.settings.choices[key].map((v) =>
-    h("button", { class: state.settings.values[key] === v ? "on" : "", onclick: () => save({ [key]: v }) }, LABELS[v] ?? v)));
+// A radio group: one tab stop, arrows pick the next value (as macOS segmented controls do)
+function segmented(key, name, values = state.settings.choices[key], { disabled = () => false, title = () => null, text = label } = {}) {
+  const cur = state.settings.values[key];
+  const pick = (v) => v !== state.settings.values[key] && save({ [key]: v });
+  const btns = values.map((v) => h("button", {
+    type: "button", role: "radio", class: cur === v ? "on" : "", "aria-checked": String(cur === v), tabindex: cur === v ? 0 : -1,
+    disabled: disabled(v), title: title(v), "data-fk": cur === v ? key : null, onclick: () => pick(v) }, text(v)));
+  const seg = h("div", { class: "seg", role: "radiogroup", "aria-label": name }, btns);
+  seg.onkeydown = (e) => {
+    const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+    if (!step) return;
+    e.preventDefault();
+    const ok = values.filter((v) => !disabled(v));
+    pick(ok[(ok.indexOf(cur) + step + ok.length) % ok.length]);
+  };
+  return seg;
 }
 
-function select(key) {
-  const el = h("select", {}, state.settings.choices[key].map((v) =>
-    h("option", { value: v, selected: state.settings.values[key] === v }, LABELS[v] ?? v.replaceAll("_", " "))));
+function select(key, name) {
+  const el = h("select", { "aria-label": name, "data-fk": key }, state.settings.choices[key].map((v) =>
+    h("option", { value: v, selected: state.settings.values[key] === v }, label(v))));
   el.onchange = () => save({ [key]: el.value });
   return el;
 }
 
-function folder(key, title, hint, current) {
-  const input = h("input", { type: "text", value: state.settings.values[key], placeholder: `Automatic: ${current}` });
-  const commit = () => input.value !== state.settings.values[key] && save({ [key]: input.value.trim() });
-  input.onchange = commit;
-  return h("div", { class: "setting path" },
-    h("div", {}, h("div", { class: "name" }, title), h("div", { class: "hint" }, hint)),
-    h("div", { class: "ctl" }, input,
-      state.settings.can_pick_folder && h("button", { class: "btn", onclick: async () => {
-        const path = await api.pickFolder().catch((e) => toast(e.message, true));
-        if (path) { input.value = path; commit(); }
-      } }, "Choose…"),
-      h("button", { class: "btn", title: "Use the automatic location", onclick: () => { input.value = ""; commit(); } }, "Reset"),
-      h("button", { class: "btn", onclick: () => api.open(key === "models_dir" ? "models" : "data") }, "Show")));
-}
+// Restart-only settings: a notice under the row that needs it, not a hint nobody reads
+const restartNow = () => api.restart().then(() => setTimeout(() => location.reload(), 2500)).catch((e) => toast(e.message, true));
+const pending = (...keys) => keys.some((k) => state.settings.restart_pending?.includes(k));
+const restartNotice = (text) => h("div", { class: "banner" }, h("span", {}, text), button("secondary", "Restart now", { onClick: restartNow, attrs: { "data-fk": "restart" } }));
 
-function hfCard() {
-  const body = h("div", {}, row("Account", "Checking…"));
-  const render = (user) => {
-    if (user) {
-      body.replaceChildren(row("Signed in", `As ${user}. Gated models such as LTX-2.5 download with this account.`,
-        h("button", { class: "btn", onclick: async () => render((await api.hfLogout()).user) }, "Sign out")));
-      return;
-    }
-    const token = h("input", { type: "password", placeholder: "hf_…", autocomplete: "off" });
-    const go = h("button", { class: "btn", onclick: async () => {
-      try { render((await api.hfLogin(token.value)).user); toast("Signed in to Hugging Face"); }
-      catch (e) { toast(e.message, true); }
-    } }, "Sign in");
-    body.replaceChildren(row("Access token",
-      h("span", {}, "Needed only for gated models. Create a read token at ", h("a", { href: "https://huggingface.co/settings/tokens", target: "_blank" }, "huggingface.co/settings/tokens"), "."),
-      token, go));
+// Sizes as the rest of the app shows them (Monitor: binary GB), "812 GB", "2.4 GB", "1.6 TB"
+const size = (bytes) => {
+  const g = bytes / 2 ** 30;
+  if (g >= 1000) return `${+(g / 1024).toFixed(1)} TB`;
+  return `${g >= 10 ? Math.round(g) : +g.toFixed(1)} GB`;
+};
+const ICON_FOLDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const ICON_DRIVE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h.01"/></svg>';
+let storageInfo = null; // GET /api/storage, fetched when Settings opens and after a folder changes
+
+// A folder as Finder shows it: the drive, the folders on it, then what it holds and the space left on that drive
+function folder(key, title, hint, what) {
+  const s = state.settings, f = storageInfo?.[what === "models" ? "models" : "data"];
+  const isCustom = !!s.values[key];
+  const where = h("div", { class: "set-path", title: f?.path ?? s.paths[what] });
+  if (f) {
+    const mid = f.folders.slice(0, -1);
+    where.append(h("span", { class: `set-path-ic${f.external ? " ext" : ""}`, html: f.external ? ICON_DRIVE : ICON_FOLDER }),
+      h("span", { class: "set-path-drive" }, f.drive), h("span", { class: "set-path-mid" }, ["", ...mid].join(" › ") + " ›"),
+      h("span", { class: "set-path-end" }, f.folders.at(-1) ?? ""));
+  } else where.append(h("span", { class: "set-path-mid" }, s.paths[what]));
+  // No folder dialog outside the app window: type the path instead
+  const typePath = () => {
+    const shown = [...where.childNodes]; // put back when the path is left as it was
+    const input = h("input", { type: "text", value: s.values[key] || f?.path || "", "aria-label": `${title} path`, spellcheck: false });
+    input.onkeydown = (e) => { if (e.key === "Enter") input.blur(); if (e.key === "Escape") { input.value = s.values[key] || f?.path || ""; input.blur(); document.querySelector(`[data-fk="change-${key}"]`)?.focus(); } };
+    input.onblur = () => { const v = input.value.trim(); if (v && v !== (s.values[key] || f?.path)) save({ [key]: v }); else where.replaceChildren(...shown); };
+    where.replaceChildren(input);
+    input.focus();
+    input.select();
   };
-  api.hf().then((r) => render(r.user)).catch(() => render(null)); // network call: never block the page on it
-  return h("div", { class: "card" }, h("h3", {}, "Hugging Face"), body);
+  const change = async () => {
+    if (!s.can_pick_folder) return typePath();
+    const path = await api.pickFolder().catch((e) => toast(e.message, true));
+    if (path) save({ [key]: path });
+  };
+  const used = what === "models" ? state.models.filter((m) => m.status?.state === "installed").reduce((n, m) => n + m.size_gb * 2 ** 30, 0) : f?.used;
+  const tone = what === "models" ? "var(--accent)" : "var(--accent-2)";
+  return h("div", { class: "set-row full" },
+    h("div", { class: "set-folder-head" },
+      h("div", {}, h("div", { class: "name" }, title, " ", isCustom ? h("span", { class: "set-tag custom" }, "Custom") : h("span", { class: "set-tag" }, "Default")),
+        h("div", { class: "hint" }, hint)),
+      h("div", { class: "ctl" },
+        isCustom && h("button", { class: "set-link", "data-fk": `default-${key}`, onclick: () => save({ [key]: null }) }, "Use default"),
+        button("secondary", "Change…", { onClick: change, attrs: { "data-fk": `change-${key}` } }),
+        button("secondary", "Show in Finder", { onClick: () => api.open(what), attrs: { "data-fk": `show-${key}` } }))),
+    where,
+    f && h("div", { class: "set-usage" },
+      h("span", {}, used != null && h("b", {}, size(used)), used != null && ` used by ${what === "models" ? "models" : "results"}`),
+      h("span", {}, `${size(f.free)} free of ${size(f.total)} on ${f.drive}`)),
+    f && h("div", { class: "set-bar", role: "img", "aria-label": `${size(f.total - f.free)} of ${size(f.total)} used on ${f.drive}` },
+      h("i", { style: `width:${Math.min(100, (used || 0) / f.total * 100)}%;background:${tone}` }),
+      h("i", { class: "other", style: `width:${Math.max(0, (f.total - f.free - (used || 0)) / f.total * 100)}%` })),
+    pending(key) && restartNotice("Takes effect after a restart. Files already in the old folder stay there; move them in Finder to keep them together."));
 }
 
-function updatesCard() {
-  const a = state.updates?.app;
-  const when = a?.checked ? new Date(a.checked * 1000).toLocaleString() : "never";
-  const check = h("button", { class: "btn", onclick: async (e) => {
-    e.target.disabled = true; e.target.textContent = "Checking…";
-    await api.checkUpdates().catch((err) => toast(err.message, true));
-  } }, "Check now");
-  let status;
-  if (!a) status = row("App updates", "Not checked yet.", check);
-  else if (a.updating) status = row("Updating…", `Downloading the new version and its packages. ${brandName()} restarts when done.`);
-  else if (a.available) {
-    const go = h("button", { class: "btn primary", disabled: !!a.blocked, onclick: async () => {
-      go.disabled = true; go.textContent = "Updating…";
+function storageBody() {
+  const s = state.settings;
+  const missing = ["models", "data"].map((k) => [k, storageInfo?.[k]?.missing]).filter(([, d]) => d);
+  return [
+    s.paths.warning && !missing.length && h("div", { class: "banner" }, s.paths.warning),
+    h("div", { class: "set-group" },
+      folder("models_dir", "Models folder", "Model weights and engines. Tens to hundreds of GB, so use a fast drive.", "models"),
+      folder("data_dir", "Data folder", "Your outputs, uploads, history and logs.", "data")),
+    ...(missing.length ? group("If a drive is missing", missing.map(([k, drive]) =>
+      row(h("span", { class: "set-err" }, `${drive} is not connected`),
+        k === "models" ? "Models load from the default folder until you connect it again." : "Results save to the default folder until you connect it again.",
+        button("secondary", "Use default", { onClick: () => save({ [`${k}_dir`]: null }), attrs: { "data-fk": `missing-${k}` } })))) : []),
+  ];
+}
+
+// Hugging Face: say whether you are signed in first; the token field only when you are not
+let hfUser; // undefined while checking, null when signed out
+function hfGroup(rerender) {
+  if (hfUser === undefined) return group("Hugging Face", row("Account", "Checking…"));
+  if (hfUser) return group("Hugging Face", row(`Signed in as ${hfUser}`, "Gated models such as LTX-2.5 download with this account.",
+    button("secondary", "Sign out", { attrs: { "data-fk": "hf-out" }, onClick: async () => {
+      try { hfUser = (await api.hfLogout()).user; rerender(); } catch (e) { toast(e.message, true); }
+    } })));
+  const token = h("input", { type: "password", class: "set-field", placeholder: "hf_…", autocomplete: "off", "aria-label": "Hugging Face read token", "data-fk": "hf-token" });
+  const signIn = async () => {
+    try { hfUser = (await api.hfLogin(token.value)).user; toast("Signed in to Hugging Face"); rerender(); }
+    catch (e) { toast(e.message, true); }
+  };
+  token.onkeydown = (e) => e.key === "Enter" && signIn();
+  return group("Hugging Face",
+    row("Not signed in", "Needed only for gated models such as LTX-2.5. Paste a read token.", token, button("secondary", "Sign in", { onClick: signIn, attrs: { "data-fk": "hf-in" } })),
+    fullRow(h("a", { class: "set-link", href: "https://huggingface.co/settings/tokens", target: "_blank", rel: "noopener" }, "Get a read token on huggingface.co ↗")));
+}
+
+const copy = (text, what) => navigator.clipboard.writeText(text).then(() => toast(`${what} copied`), () => toast(`Could not copy the ${what.toLowerCase()}`, true));
+
+// Off by default: the server then answers this Mac only. On, the iPhone app (and anything on the Wi-Fi) can generate,
+// watch and manage results, never change settings; with an access key set, only devices that know it.
+// Sharing is the master switch: the connection rows show only while it is on.
+function networkBody(rerender) {
+  const s = state.settings, v = s.values, net = s.network || {};
+  const sharing = group(null,
+    row("Share with iPhone on this Wi-Fi", "The iPhone app can generate, watch and manage results. Settings can only be changed on this Mac.",
+      toggle("share_on_network", "Share with iPhone on this Wi-Fi")),
+    pending("share_on_network") && fullRow(restartNotice(v.share_on_network ? "Sharing starts after a restart." : "Sharing stops after a restart.")));
+  if (!v.share_on_network) return [...sharing, ...hfGroup(rerender)];
+
+  // The key is masked; focus shows it for editing (empty = no key)
+  const mask = (k) => (k ? `•••• •••• ${k.slice(-4)}` : "");
+  const key = h("input", { type: "text", class: "set-field set-key", value: mask(v.access_key), placeholder: "No key", spellcheck: false, autocomplete: "off",
+    "aria-label": "Access key", "data-fk": "access_key" });
+  key.onfocus = () => { key.value = v.access_key; key.select(); };
+  key.onblur = () => { const k = key.value.trim(); if (k !== v.access_key) save({ access_key: k }); else key.value = mask(k); };
+  key.onkeydown = (e) => { if (e.key === "Enter") key.blur(); if (e.key === "Escape") { key.value = v.access_key; key.blur(); } };
+  const newKey = () => {
+    const bytes = crypto.getRandomValues(new Uint8Array(18));
+    save({ access_key: btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "") });
+  };
+
+  const auto = v.port === 0;
+  const port = h("input", { type: "number", class: "set-field set-port", min: 1024, max: 65535, value: v.port || net.port || "", disabled: auto, "aria-label": "Port", "data-fk": "port" });
+  port.onchange = () => save({ port: Number(port.value) });
+  const autoBox = h("input", { type: "checkbox", checked: auto, "data-fk": "port-auto" });
+  autoBox.onchange = () => save({ port: autoBox.checked ? 0 : net.port || 7860 });
+  const address = net.sharing && net.url && net.url.replace(/^https?:\/\//, "");
+
+  return [...sharing,
+    ...group("Connection",
+      address && row("Address", "The iPhone app finds this Mac by itself; type this only if it does not.",
+        h("code", { class: "set-code" }, address), button("secondary", "Copy", { icon: "copy", onClick: () => copy(address, "Address"), attrs: { "data-fk": "copy-address" } })),
+      row("Access key", v.access_key ? "Other devices must enter it once. This Mac never needs it." : "Optional. Without a key, anything on this Wi-Fi can connect.",
+        key, v.access_key && button("secondary", "Copy", { onClick: () => copy(v.access_key, "Access key"), attrs: { "data-fk": "copy-key" } }),
+        button("secondary", "New key", { onClick: newKey, attrs: { "data-fk": "new-key" } })),
+      row("Port", "Automatic picks a free port, so two copies of the app never clash.",
+        h("label", { class: "set-check" }, autoBox, "Automatic"), port),
+      pending("port") && fullRow(restartNotice("The new port applies after a restart."))),
+    ...hfGroup(rerender)];
+}
+
+// "today at 11:14", "yesterday at 09:02", "3 Dec at 18:40"
+function whenText(sec) {
+  const d = new Date(sec * 1000), now = new Date();
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }); // 11:14, as the design has it
+  const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((day(now) - day(d)) / 864e5);
+  if (days === 0) return `today at ${time}`;
+  if (days === 1) return `yesterday at ${time}`;
+  return `${d.toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(d.getFullYear() !== now.getFullYear() && { year: "numeric" }) })} at ${time}`;
+}
+
+// Release notes as a short list: their bullet lines (markdown), at most five
+const noteLines = (notes) => notes.split("\n").map((l) => l.trim()).filter((l) => /^[-*•] /.test(l)).map((l) => l.slice(2).replace(/\*\*|`/g, "")).slice(0, 5);
+
+// One "About" section: the version and its update, the automatic checks, and help (logs, settings file, source)
+function aboutBody() {
+  const a = state.updates?.app, name = brandName();
+  const logo = h("img", { class: "set-logo", src: "brand/logo.svg", alt: "" });
+  let top;
+  if (a?.updating) top = [row(h("span", { class: "set-big" }, "Updating…"), `Downloading the new version and its packages. ${name} restarts when done.`)];
+  else if (a?.available) {
+    const go = button("primary", "Update and Restart", { disabled: !!a.blocked, attrs: { "data-fk": "update" }, onClick: async () => {
+      go.disabled = true; go.lastChild.textContent = "Updating…";
       try {
         await api.applyUpdate();
         toast("Updated. Restarting…");
         setTimeout(() => location.reload(), 6000);
-      } catch (err) { toast(err.message, true); go.disabled = false; go.textContent = `Update to ${a.latest.version}`; }
-    } }, `Update to ${a.latest.version}`);
-    status = h("div", {},
-      row(h("span", {}, `${brandName()} ${a.latest.version} is available `, h("span", { class: "tag ok" }, "New")),
-        a.blocked || `You have ${a.current}. Update downloads it from GitHub and restarts ${brandName()}.`, go),
-      a.latest.notes && h("pre", { class: "notes" }, a.latest.notes),
-      h("a", { href: a.latest.url, target: "_blank" }, "Release page"));
-  } else {
-    status = row(`${brandName()} is up to date`, a.error || `Version ${a.current}. Last checked ${when}.`, check);
-  }
-  return h("div", { class: "card" },
-    status,
-    row("Check for app updates", "On launch and every 6 hours. Nothing downloads until you press Update.", toggle("check_updates")),
-    row("Check for model news", "New weights for your models and new releases from their publishers, every 12 hours.", toggle("check_model_updates")));
-}
+      } catch (err) { toast(err.message, true); go.disabled = false; go.lastChild.textContent = "Update and Restart"; }
+    } });
+    const lines = noteLines(a.latest.notes || "");
+    top = [row(h("span", { class: "set-big" }, `${name} ${a.latest.version} is available`),
+      a.blocked || `You have ${a.current}. The update downloads from GitHub, then the app restarts. Your queue is kept.`, go),
+    fullRow(h("div", { class: "set-notes" }, h("b", {}, "What's new"),
+      lines.length ? h("ul", {}, lines.map((l) => h("li", {}, l))) : null,
+      a.latest.url && h("a", { class: "set-link", href: a.latest.url, target: "_blank", rel: "noopener" }, "Full release notes ↗")))];
+  } else top = [row(h("span", { class: "set-big" }, `${name} ${a?.current ?? ""}`), a?.error ? `${a.error.replace(/ \(\w+\)$/, "")}, so updates could not be checked. Try Check now when you are online.` : "Up to date.")];
+  top[0].classList.add("set-hero");
+  top[0].prepend(logo);
 
-// Off by default: the server then answers this Mac only. On, the iPhone app (and anything on the Wi-Fi) can generate,
-// watch and manage results, never change settings; with an access key set, only devices that know it.
-function networkCard() {
-  const s = state.settings;
-  const key = h("input", { type: "text", value: s.values.access_key, placeholder: "No key: anyone on this Wi-Fi", spellcheck: false });
-  key.onchange = () => save({ access_key: key.value.trim() });
-  const generate = () => {
-    const bytes = crypto.getRandomValues(new Uint8Array(18));
-    save({ access_key: btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "") });
-  };
-  return h("div", { class: "card" },
-    row("Share on local network", `Lets the ${brandName()} iPhone app on your Wi-Fi generate, watch and manage results. Settings stay on this Mac. Applies after a restart.`, toggle("share_on_network")),
-    s.network?.sharing && s.network.url && row("Address", "The iPhone app finds this Mac on its own; type this only if it does not.", h("code", {}, s.network.url)),
-    h("div", { class: "setting path" },
-      h("div", {}, h("div", { class: "name" }, "Access key"), h("div", { class: "hint" }, "Optional. When set, other devices must enter it. This Mac and agents on it never need it.")),
-      h("div", { class: "ctl" }, key,
-        h("button", { class: "btn", onclick: generate }, "Generate"),
-        s.values.access_key && h("button", { class: "btn", onclick: () => save({ access_key: "" }) }, "Clear"))));
+  const check = h("button", { class: "set-link", "data-fk": "check-now", onclick: async (e) => {
+    const b = e.currentTarget;
+    b.disabled = true; b.textContent = "Checking…";
+    // a success re-renders the page; a failure puts the link back
+    await api.checkUpdates().catch((err) => { toast(err.message, true); b.disabled = false; b.textContent = "Check now"; b.focus(); });
+  } }, "Check now");
+  return [
+    h("div", { class: "set-group" }, top),
+    ...group("Automatic checks",
+      row("App updates", `On launch and every 6 hours. Nothing downloads until you choose Update.${a?.checked ? ` Last checked ${whenText(a.checked)}.` : ""}`,
+        check, toggle("check_updates", "Check for app updates")),
+      row("Model news", "New weights for your models and new releases from their publishers, twice a day.", toggle("check_model_updates", "Check for model news"))),
+    ...group("Help",
+      row("Logs", "Runs, jobs and errors from the last 14 days. No prompts or pictures; nothing is sent anywhere.",
+        button("secondary", "Show in Finder", { onClick: () => api.open("logs"), attrs: { "data-fk": "show-logs" } })),
+      row("Settings file", "settings.json, kept on this Mac's internal disk.",
+        button("secondary", "Show in Finder", { onClick: () => api.open("settings"), attrs: { "data-fk": "show-settings" } })),
+      row("Source code", "Report a bug or read the code.",
+        h("a", { class: "bt bt-secondary", href: `https://github.com/${state.brand.repo}`, target: "_blank", rel: "noopener" }, "GitHub ↗"))),
+  ];
 }
 
 const SECTIONS = [
   ["storage", "Storage", () => "Where models and your results live."],
-  ["performance", "Performance", (s) => `${s.tier.chip} · ${s.tier.ram_gb} GB unified memory · ${s.tier.name} tier. Settings marked Auto are tuned for the best quality this Mac can run.`],
-  ["network", "Network", () => "The iPhone app on your Wi-Fi, and the account gated model downloads use."],
+  ["performance", "Performance", (s) => `${s.tier.chip} · ${s.tier.ram_gb} GB unified memory. Settings marked Auto are picked for this Mac.`],
+  ["network", "Network", () => `Use ${brandName()} from your iPhone on the same Wi-Fi.`],
   ["appearance", "Appearance", () => "How the app looks and where it opens."],
-  ["updates", "Updates", () => "New versions of the app and news about its models."],
-  ["logs", "Logs", () => "What the app did and why it stopped, kept 14 days on this Mac. No prompts or pictures; nothing is sent anywhere."],
+  ["about", "About", () => "Version, updates and help."],
 ];
 let section = "storage"; // the section shown, kept while the app runs
+let whyOpen = false; // "Why up to 3 on this Mac" stays open across re-renders
 const SEARCH_ICON = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>';
 
 // Each section's rows (the same controls as before, grouped by the index on the left)
-function sectionBody(id) {
+function sectionBody(id, rerender) {
   const s = state.settings;
   const p = s.paths;
   switch (id) {
-    case "storage": return [h("div", { class: "card" },
-      folder("models_dir", "Models folder", "Model weights and engines (FaceFusion). Tens to hundreds of GB: use a fast drive.", p.models),
-      folder("data_dir", "Data folder", "Your outputs, uploads, history and logs.", p.data))];
-    case "performance": return [h("div", { class: "card" },
-      s.overridden.some((k) => k in s.tier.recommended) && row("Recommended for this Mac", "Some settings below differ from the values picked for this Mac.",
-        h("button", { class: "btn", onclick: () => save(Object.fromEntries(Object.keys(s.tier.recommended).map((k) => [k, null]))) }, "Use recommended")),
-      tuned("Keep models loaded", "Start the next job instantly. Off: switching between image, video and face swap frees the previous model.", "keep_models_loaded", toggle("keep_models_loaded")),
-      (() => {
-        const e = s.parallel;
-        return row("Jobs at once",
-          `This Mac fits up to ${e.max} at once (${e.usable_gb} GB after macOS's share; at peak video uses ~${e.peaks_gb.video} GB, image ~${e.peaks_gb.image} GB, face swap ~${e.peaks_gb["face swap"]} GB; ${e.cpu_cores} CPU cores). ` +
-            "1 is a strict queue. More lets image, video and face swap overlap (never two of the same kind); they share one GPU, so each runs slower.",
-          h("div", { class: "seg" }, [1, 2, 3].map((n) => h("button", {
-            class: s.values.parallel_jobs === n ? "on" : "", disabled: n > e.max, title: n > e.max ? "More than this Mac's memory holds" : n === 1 ? "Default" : "",
-            onclick: () => save({ parallel_jobs: n }) }, n === 1 ? "1 (queue)" : String(n)))));
-      })(),
-      tuned("Image model precision", "Full is best quality. 8-bit and 4-bit use less memory.", "image_precision", segmented("image_precision")),
-      tuned("Video memory saver", "Moves idle parts of the video model off the GPU. Slower, needs far less memory.", "video_cpu_offload", toggle("video_cpu_offload")),
-      row("Face swap runs on", "Core ML is about 3× faster for videos without “Enhance face detail”. With it on, face swap runs on the CPU, which is faster then.", segmented("face_swap_execution")),
-      row("Face swap model", "HyperSwap gives the most natural results; inswapper is the classic. Downloads on first use.", select("face_swap_model")))];
-    case "network": return [networkCard(), h("div", { class: "card" }, h("h3", {}, "App address"),
-      row("Port", "0 picks the first free port from 7860, so each copy of the app keeps its own.", (() => {
-        const el = h("input", { type: "number", min: 0, max: 65535, value: s.values.port, "aria-label": "Port" });
-        el.onchange = () => save({ port: Number(el.value) });
-        return el;
-      })())), hfCard()];
-    case "appearance": return [h("div", { class: "card" },
-      row("Appearance", "Theme: dark, light, or follow macOS.", segmented("theme")),
-      row("Open on", "The screen the app shows when it starts.", select("start_view")),
-      row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as the built-in prompts.json.",
-        h("button", { class: "btn", onclick: () => api.open("prompts") }, "Show file")))];
-    case "updates": return [updatesCard(), h("div", { class: "card" }, h("h3", {}, "About"),
-      row(`${brandName()} ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings),
-        h("a", { class: "btn", href: `https://github.com/${state.brand.repo}`, target: "_blank" }, "GitHub")))];
-    case "logs": return [h("div", { class: "card" },
-      row("Logs folder", "Runs, jobs and errors, one file a day, plus a crash log. Open it to send a log with a bug report.",
-        h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs folder")))];
+    case "storage": return storageBody();
+    case "performance": {
+      const e = s.parallel;
+      const differs = autoKeys().filter(custom).length;
+      return [
+        differs > 0 && h("div", { class: "banner" }, h("span", {}, `${differs} setting${differs > 1 ? "s differ" : " differs"} from what is picked for this Mac.`),
+          button("secondary", "Use recommended", { attrs: { "data-fk": "use-recommended" }, onClick: () => save(Object.fromEntries(autoKeys().map((k) => [k, null]))) })),
+        ...group("Memory",
+          tuned("Keep models loaded", "The next job starts instantly. Off frees memory when you switch between image, video and face swap.", "keep_models_loaded", toggle("keep_models_loaded", "Keep models loaded")),
+          tuned("Image model precision", "Full is best quality; 8-bit and 4-bit use less memory.", "image_precision", segmented("image_precision", "Image model precision")),
+          tuned("Video memory saver", "Moves idle parts of the video model off the GPU. Slower, needs far less memory.", "video_cpu_offload", toggle("video_cpu_offload", "Video memory saver"))),
+        ...group("Jobs",
+          tuned("Jobs at once", h("span", {}, "1 runs jobs one after another. 2 or 3 let image, video and face swap overlap; each runs slower.",
+            h("details", { class: "set-why", open: whyOpen, ontoggle: (ev) => (whyOpen = ev.target.open) }, h("summary", {}, e.max > 1 ? `Why up to ${e.max} on this Mac` : "Why only 1 on this Mac"),
+              h("span", {}, `${e.usable_gb} GB of memory is free for jobs after macOS's share. At its peak video uses about ${e.peaks_gb.video} GB, ` +
+                `image ${e.peaks_gb.image} GB and face swap ${e.peaks_gb["face swap"]} GB; two of the same kind never run together. ${e.cpu_cores} CPU cores.`))),
+          "parallel_jobs", segmented("parallel_jobs", "Jobs at once", [1, 2, 3], { disabled: (n) => n > e.max, title: (n) => n > e.max ? "More than this Mac's memory holds" : null, text: String }))),
+        ...group("Face swap",
+          row("Runs on", "Neural Engine is about 3× faster. With “Enhance face detail” on, the CPU is used instead.", segmented("face_swap_execution", "Face swap runs on")),
+          row("Model", "HyperSwap looks most natural; inswapper is the classic. Downloads on first use.", select("face_swap_model", "Face swap model"))),
+      ];
+    }
+    case "network": return networkBody(rerender);
+    case "appearance": return group(null,
+      row("Theme", "Dark, light, or follow macOS.", segmented("theme", "Theme")),
+      row("Open on", "The screen the app shows when it starts.", select("start_view", "Open on")),
+      row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones.",
+        button("secondary", "Show in Finder", { onClick: () => api.open("prompts") })));
+    case "about": return aboutBody();
   }
 }
 
@@ -209,16 +333,11 @@ export function settingsView() {
   const panes = new Map();
   const render = () => {
     const s = state.settings;
-    const p = s.paths;
     panes.clear();
     for (const [id, label, sub] of SECTIONS)
       panes.set(id, h("section", { class: "settings-pane", "aria-label": label, hidden: id !== section },
-        h("h2", {}, label), h("p", { class: "sub" }, sub(s)), sectionBody(id)));
-    body.replaceChildren(...[
-      p.warning && h("div", { class: "banner" }, p.warning),
-      s.restart_needed && h("div", { class: "banner" }, h("span", {}, `Restart ${brandName()} to apply the new folders, port or network sharing. Move existing files between folders in Finder first if you want to keep them.`),
-        h("button", { class: "btn", onclick: () => api.restart().then(() => setTimeout(() => location.reload(), 2500)).catch((e) => toast(e.message, true)) }, "Restart now")),
-      ...panes.values()].filter(Boolean)); // replaceChildren would print false as text
+        h("h2", {}, label), h("p", { class: "sub" }, sub(s)), sectionBody(id, rerender)));
+    body.replaceChildren(...panes.values());
     badges();
   };
   const show = (id) => {
@@ -229,8 +348,8 @@ export function settingsView() {
   };
   const badges = () => {
     const n = state.updates?.app?.available ? 1 : 0;
-    const a = links.get("updates");
-    a.replaceChildren("Updates", n ? h("span", { class: "tag new" }, `${n} new`) : "");
+    const a = links.get("about");
+    a.replaceChildren("About", n ? h("span", { class: "tag new" }, `${n} new`) : "");
   };
   // Search: the first row whose name or hint matches opens its section, scrolls into view and lights up; Enter goes to the next
   let hits = [], at = 0;
@@ -238,28 +357,37 @@ export function settingsView() {
     const row = hits[at];
     if (!row) return;
     show([...panes].find(([, el]) => el.contains(row))[0]);
-    document.querySelectorAll(".setting.hit").forEach((el) => el.classList.remove("hit"));
+    document.querySelectorAll(".set-row.hit").forEach((el) => el.classList.remove("hit"));
     row.classList.add("hit");
     row.scrollIntoView({ block: "center", behavior: "smooth" });
   };
   search.oninput = () => {
     const q = search.value.trim().toLowerCase();
-    document.querySelectorAll(".setting.hit").forEach((el) => el.classList.remove("hit"));
-    hits = q ? [...body.querySelectorAll(".setting")].filter((el) => el.textContent.toLowerCase().includes(q) || [...panes.values()].some((p) => p.contains(el) && p.getAttribute("aria-label").toLowerCase().includes(q))) : [];
+    document.querySelectorAll(".set-row.hit").forEach((el) => el.classList.remove("hit"));
+    hits = q ? [...body.querySelectorAll(".set-row:not(.set-sub)")].filter((el) => el.textContent.toLowerCase().includes(q) || [...panes.values()].some((p) => p.contains(el) && p.getAttribute("aria-label").toLowerCase().includes(q))) : [];
     at = 0;
     none.textContent = q && !hits.length ? "No setting matches." : q && hits.length > 1 ? `${hits.length} matches · Enter for the next` : "";
     jump();
   };
   search.onkeydown = (e) => { if (e.key === "Enter" && hits.length) { at = (at + 1) % hits.length; jump(); } };
+  const rerender = () => {
+    const keep = body.scrollTop, fk = document.activeElement?.dataset?.fk;
+    render();
+    body.scrollTop = keep;
+    // the control the user was on, re-built; a link that went away (Reset to Auto, Use default) hands focus to its row
+    const pane = () => body.querySelector(".settings-pane:not([hidden])");
+    if (fk) (body.querySelector(`[data-fk="${fk}"]`) ?? body.querySelector(`[data-fk="${fk.replace(/^reset-/, "").replace(/^(?:default|missing)-(models|data)(?:_dir)?$/, "change-$1_dir")}"]`)
+      ?? pane()?.querySelector("[data-fk]"))?.focus();
+  };
   const off = subscribe((w) => {
-    if (w === "settings" || w === "updates") {
-      const keep = body.scrollTop;
-      render();
-      body.scrollTop = keep;
-    }
+    if (w === "settings") loadStorage();
+    if (w === "settings" || w === "updates") rerender();
   });
+  api.hf().then((r) => { hfUser = r.user; rerender(); }).catch(() => { hfUser = null; rerender(); }); // network call: never block the page on it
+  const loadStorage = () => api.storage().then((r) => { storageInfo = r; rerender(); }).catch(() => {});
   render();
   show(section);
+  loadStorage();
   root.cleanup = off;
   return root;
 }

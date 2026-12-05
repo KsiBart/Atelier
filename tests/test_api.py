@@ -162,11 +162,71 @@ def test_settings_validate_and_flag_restart(tmp_path):
     assert client.put("/api/settings", json={"theme": "purple"}).status_code == 400
     assert client.put("/api/settings", json={"port": 80}).status_code == 400
     assert client.put("/api/settings", json={"models_dir": "relative/path"}).status_code == 400
+    (tmp_path / "file").write_text("")  # a folder can't be made inside a file: plain words, no "[Errno 20]"
+    bad = client.put("/api/settings", json={"data_dir": str(tmp_path / "file" / "d")}).json()["detail"]
+    assert bad.startswith("Can't create a folder at") and "Errno" not in bad
     r = client.put("/api/settings", json={"theme": "dark", "models_dir": str(tmp_path / "m"), "unknown": 1}).json()
     assert r["values"]["theme"] == "dark" and r["restart_needed"] and "unknown" not in r["values"]
     assert (tmp_path / "m").is_dir()
     client.put("/api/settings", json={"models_dir": ""})
     assert not client.get("/api/settings").json()["restart_needed"]
+
+
+def test_settings_restart_pending_names_each_key(tmp_path):
+    r = client.put("/api/settings", json={"port": 7999, "models_dir": str(tmp_path / "m")}).json()
+    assert r["restart_pending"] == ["models_dir", "port"]
+    r = client.put("/api/settings", json={"port": None, "models_dir": None}).json()
+    assert r["restart_pending"] == [] and not r["restart_needed"]
+
+
+def test_settings_report_the_port_in_use(monkeypatch):
+    from atelier import server
+
+    monkeypatch.setattr(server, "listen_port", 7881)
+    monkeypatch.setattr(server.network, "local_url", lambda port: f"http://studio-mac.local:{port}")
+    net = client.get("/api/settings").json()["network"]
+    assert net["port"] == 7881 and net["url"] == "http://studio-mac.local:7881"
+
+
+def test_storage_shows_drive_space_and_results_size(monkeypatch):
+    from atelier import server
+
+    (config.OUTPUTS / "storage-probe.bin").write_bytes(b"x" * 5000)
+    (config.MODELS / "hf" / "not-results.bin").write_bytes(b"x" * 9000)  # models live inside the data folder here
+    server._used.clear()
+    body = client.get("/api/storage").json()
+    for k in ("models", "data"):
+        f = body[k]
+        assert f["drive"] and f["free"] > 0 and f["total"] >= f["free"] and not f["custom"] and f["missing"] is None
+        assert Path(f["path"]).parts[-len(f["folders"]):] == tuple(f["folders"])
+    assert body["data"]["used"] >= 5000 and body["data"]["used"] < 9000 + 5000 + 10_000_000
+    server._used.clear()
+    used = client.get("/api/storage").json()["data"]["used"]
+    (config.MODELS / "hf" / "bigger.bin").write_bytes(b"x" * 100_000)
+    server._used.clear()
+    assert client.get("/api/storage").json()["data"]["used"] == used  # the models folder is not counted as results
+    # a chosen folder on an unplugged drive is reported by the drive's name
+    monkeypatch.setattr(config, "settings", lambda: config.DEFAULT_SETTINGS | {"data_dir": "/Volumes/No Such SSD/DeNoir/data"})
+    assert client.get("/api/storage").json()["data"]["missing"] == "No Such SSD"
+
+
+def test_drive_names_follow_finder():
+    from atelier import server
+
+    assert server._drive(Path("/Volumes/Studio SSD/a/b")) == ("Studio SSD", Path("/Volumes/Studio SSD"))
+    name, mount = server._drive(Path("/Users/x/Library"))
+    assert mount == Path("/") and name
+
+
+def test_open_settings_file_reveals_it(monkeypatch):
+    from atelier import server
+
+    calls = []
+    monkeypatch.setattr(server.subprocess, "run", lambda args, **k: calls.append(args))
+    client.put("/api/settings", json={"theme": "dark"})
+    assert client.post("/api/open/settings").status_code == 200 and calls[-1] == ["open", "-R", str(config.SETTINGS_FILE)]
+    client.put("/api/settings", json={"theme": None})
+    assert client.post("/api/open/nope").status_code == 404
 
 
 def test_unload_refused_while_running():
