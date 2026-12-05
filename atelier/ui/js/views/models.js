@@ -89,7 +89,7 @@ subscribe((w) => {
     ready.set(m.id, Date.now() / 1000);
     const [what, screen] = MAKE[m.kind] || ["use it", "models"], others = going().length;
     toast(h("span", { class: "toast-model" }, h("span", { class: "toast-ok", html: CHECK }),
-      h("span", {}, h("b", {}, `${m.name} is ready.`), " ", h("span", { class: "muted" }, `You can ${what} now${others ? "; the others keep downloading" : ""}.`))),
+      h("span", {}, h("b", {}, `${m.name} is ready.`), " ", h("span", { class: "muted" }, `You can ${what} now${others > 1 ? "; the others keep downloading" : others ? "; the other one keeps downloading" : ""}.`))),
       false, SCREEN_NAME[screen] ? { label: `Open ${SCREEN_NAME[screen]}`, run: () => (location.hash = screen) } : null);
   }
   if (!state.models.some((m) => ["downloading", "paused"].includes(m.status.state))) batch.clear();
@@ -165,13 +165,13 @@ export function modelsView() {
   function diskBar() {
     diskShown = diskKey$();
     const inst = installed(), used = inst.reduce((a, m) => a + m.size_gb * 1e9, 0), dl = downloads();
-    const going = state.models.filter((m) => ["downloading", "paused"].includes(m.status.state)).reduce((a, m) => a + (m.status.done || 0), 0);
-    const all = disk ? used + going + disk.free : 0; // empty until the drive is known: never a "full" bar on first paint
+    const fetched = state.models.filter((m) => ["downloading", "paused"].includes(m.status.state)).reduce((a, m) => a + (m.status.done || 0), 0);
+    const all = disk ? used + fetched + disk.free : 0; // empty until the drive is known: never a "full" bar on first paint
     return h("section", { class: "mdl-disk", "aria-label": "On this Mac" },
       h("b", {}, "On this Mac"),
       h("span", { class: "mdl-muted" }, dl ? (dl.n ? `Installing ${dl.setN} · ${gbs(dl.setDone)} of ${gbs(dl.setTotal)} GB${dl.left ? ` · ${dl.left}` : ""}` : `${dl.paused} paused · ${inst.length} installed`) : `${inst.length} installed · ${gbs(used)} GB`),
       h("div", { class: "bar mdl-diskbar", role: "img", "aria-label": disk ? `Models use ${gbs(used)} GB, ${gbs(disk.free)} GB free` : "Models drive" },
-        h("i", { style: `width:${all ? (used / all) * 100 : 0}%` }), going > 0 && all > 0 && h("i", { class: "going", style: `width:${(going / all) * 100}%` })),
+        h("i", { style: `width:${all ? (used / all) * 100 : 0}%` }), fetched > 0 && all > 0 && h("i", { class: "going", style: `width:${(fetched / all) * 100}%` })),
       h("span", { class: "mdl-muted" }, disk ? `Models folder · ${disk.volume} · ${gbs(disk.free)} GB free` : ""),
       dl?.n ? button("secondary", "Pause all", { compact: true, title: "Pause every download; Resume goes on where it stopped",
         onClick: () => Promise.all(going().filter((x) => x.repo).map((x) => api.pauseModel(x.id))).then(() => api.models()).catch((e) => toast(e.message, true)) })
