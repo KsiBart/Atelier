@@ -211,12 +211,20 @@ def _create_job(body: dict) -> dict:
         raise HTTPException(400, "params: unknown key")
     if body.get("kind") == "avatar":
         raise HTTPException(400, "avatars are made with POST /api/avatars")
-    if params.get("avatar") is not None:
-        a = _avatar(params["avatar"])
-        if body.get("kind") not in ("image", "video") or params.get("edit_image") or params.get("extend"):
-            raise HTTPException(400, "avatar: for image and video jobs, without edit_image or extend")
-        if a["state"] != "ready" or not a["refs"]:
-            raise HTTPException(409, f"{a['name']} is not ready yet")
+    if params.get("avatar") is not None or params.get("avatars") is not None:
+        if params.get("avatar") is not None and params.get("avatars") is not None:
+            raise HTTPException(400, "avatar or avatars, not both")
+        ids = params["avatars"] if params.get("avatars") is not None else [params["avatar"]]
+        if not isinstance(ids, list) or not 1 <= len(ids) <= avatars.MAX_TEAM or len(set(map(str, ids))) != len(ids):
+            raise HTTPException(400, f"avatars: 1 to {avatars.MAX_TEAM} different avatar ids")
+        if body.get("kind") not in ("image", "video") or params.get("extend"):
+            raise HTTPException(400, "avatars: for image and video jobs, without extend")
+        if params.get("image") and body.get("kind") == "image":
+            raise HTTPException(400, "avatars: not with image to image (a photo to edit goes in edit_image)")
+        for i in ids:
+            a = _avatar(i)
+            if a["state"] != "ready" or not a["refs"]:
+                raise HTTPException(409, f"{a['name']} is not ready yet")
         if body.get("kind") == "video" and not params.get("image"):
             try:
                 avatars.start_model(params)
@@ -543,7 +551,7 @@ async def draw_avatar(avatar_id: str, request: Request):
 @app.delete("/api/avatars/{avatar_id}")
 def delete_avatar(avatar_id: str):
     a = _avatar(avatar_id)
-    if any(j.state in ("queued", "running") and (j.params.get("avatar") == a["id"]) for j in queue.jobs.values()):
+    if any(j.state in ("queued", "running") and a["id"] in avatars.team(j.params) for j in queue.jobs.values()):
         raise HTTPException(409, "a job is using this avatar; cancel it or wait")
     avatars.delete(a["id"])
     return {"ok": True}

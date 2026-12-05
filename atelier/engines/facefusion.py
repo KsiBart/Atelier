@@ -64,7 +64,8 @@ class Engine:
         if "_target" in p:  # an avatar's face lock (avatars.py; never from a client): absolute paths, written in place
             out = Path(p["_out"])
             swap([Path(x) for x in p["_sources"]], Path(p["_target"]), out, progress, enhance=p.get("enhance", True),
-                 log=config.LOGS / f"facefusion-{out.stem}.log", stage="Locking the face", every_frame=True)
+                 log=config.LOGS / f"facefusion-{out.stem}.log", stage=p.get("_stage") or "Locking the face", every_frame=True,
+                 position=p.get("_position"))
             return [out]
         source, target = config.UPLOADS / p["source"], config.UPLOADS / p["target"]
         out = output_path(job, "mp4" if target.suffix.lower() in VIDEO_SUFFIXES else target.suffix.lstrip(".").lower())  # FaceFusion 3.9 keeps the target's format
@@ -76,13 +77,15 @@ class Engine:
 
 
 def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool = True, log: Path | None = None, stage: str = "",
-         execution: str | None = None, every_frame: bool = False) -> None:
+         execution: str | None = None, every_frame: bool = False, position: int | None = None) -> None:
     """Put the face of `sources` (several pictures of one person are averaged) onto `target`, written to `out`.
     progress(fraction, stage); raises when FaceFusion fails or finds nothing to do (no face, content filter).
     If a model fails to load on Core ML, runs once more on the CPU: FaceFusion 3.9 could not load hyperswap on Core ML
     for videos on 2026-12-04 (images were fine), while the CPU swapped 97 frames in 12 s.
     every_frame: swap the largest face in every frame. FaceFusion's default only swaps faces like the first frame's, and a
-    generated face that drifted (an avatar video after she turned away and back) no longer matched and was left as is."""
+    generated face that drifted (an avatar video after she turned away and back) no longer matched and was left as is.
+    position: swap only the face at this place in the first frame, largest first, and in a video the faces like it
+    (several avatars in one picture: one pass per avatar)."""
     execution = execution or config.settings()["face_swap_execution"]
     is_video = target.suffix.lower() in VIDEO_SUFFIXES
     processors = ["face_swapper"] + (["face_enhancer"] if enhance else [])
@@ -94,7 +97,9 @@ def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool =
         "--processors", *processors,
         "--face-swapper-model", config.settings()["face_swap_model"],
         "--execution-providers", *dict.fromkeys([execution, "cpu"]),
-        *(["--face-selector-mode", "one"] if every_frame else []),
+        *(["--face-selector-mode", "one"] if every_frame and position is None else []),
+        *(["--face-selector-mode", "reference", "--face-selector-order", "large-small", "--reference-face-position", str(position),
+           "--reference-frame-number", "0"] if position is not None else []),
         "--output-video-quality", "90",
         "--log-level", "info",
     ]  # fmt: skip
@@ -113,7 +118,7 @@ def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool =
             proc.kill()
             raise
     if proc.returncode != 0 and model_failed and execution != "cpu":
-        return swap(sources, target, out, progress, enhance, log, stage, execution="cpu", every_frame=every_frame)
+        return swap(sources, target, out, progress, enhance, log, stage, execution="cpu", every_frame=every_frame, position=position)
     if proc.returncode != 0 or not out.exists():
         raise RuntimeError(f"FaceFusion failed (exit {proc.returncode}). See {log}")
 

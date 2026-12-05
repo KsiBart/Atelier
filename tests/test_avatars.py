@@ -274,3 +274,55 @@ def test_cutout_removes_the_background(monkeypatch, tmp_path):
     assert asked[0][0] == "birefnet" and not (config.UPLOADS / asked[0][1]["image"]).exists()  # the crop upload is removed
     with Image.open(out) as im:
         assert im.mode == "RGB" and im.getpixel((5, 5)) == (214, 214, 214)
+
+
+def test_several_avatars_in_one_picture(monkeypatch, seen):
+    vec = {"A": [1.0, 0.0, 0.0], "B": [0.0, 1.0, 0.0]}
+    made = {}
+    for n in "AB":
+        p = png()
+        _group_embed(monkeypatch, {p: n.lower()})
+        made[n] = client.post("/api/avatars", json={"name": n, "photos": [p]}).json()["avatar"]
+    # the result shows B on the left (larger) and A on the right; each swap is checked to land on its own face
+    calls = []
+
+    def embed(files, every_face=False):
+        return [{"path": str(f), "faces": 2, "embedding": vec["B"], "box": [0, 0, 60, 60],
+                 "all": [{"box": [0, 0, 60, 60], "embedding": vec["B"]}, {"box": [100, 0, 140, 40], "embedding": vec["A"]}]} for f in files]
+
+    def swap(sources, target, out, progress, **kw):
+        calls.append((sources[0].parent.name, kw.get("position")))
+        out.write_bytes(target.read_bytes())
+
+    monkeypatch.setattr(avatars, "embed", embed)
+    monkeypatch.setattr(facefusion, "swap", swap)
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {
+        "prompt": "A and B play chess", "avatars": [made["A"]["id"], made["B"]["id"]]}}).json()
+    done = wait(job["id"])
+    assert done["state"] == "done", done["error"]
+    _, p = seen[-1]
+    assert "Image 1 is A, image 2 is B" in p["prompt"] and "Exactly 2 people" in p["prompt"] and len(p["_refs"]) == 2
+    assert calls == [(made["A"]["id"], 1), (made["B"]["id"], 0)]  # A on the second-largest face, B on the largest
+    assert done["params"]["identity"] == [{made["A"]["id"]: 1.0, made["B"]["id"]: 1.0}]
+
+
+def test_photo_edit_with_avatars(monkeypatch, seen):
+    a = client.post("/api/avatars", json={"name": "Ana", "photos": [png()]}).json()["avatar"]
+    photo = png(size=(400, 300))
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {
+        "prompt": "Ana sits on the bench", "edit_image": photo, "avatars": [a["id"]]}}).json()
+    assert wait(job["id"])["state"] == "done"
+    _, p = seen[-1]
+    assert p["_refs"][0].endswith(photo) and "Image 2 is Ana" in p["prompt"] and "In image 1" in p["prompt"]
+    assert p["width"] / p["height"] == pytest.approx(4 / 3, rel=0.05)  # the photo's own shape
+
+
+@pytest.mark.parametrize("extra, status", [
+    ({"avatars": []}, 400),
+    ({"avatars": ["a", "b", "c", "d"]}, 400),
+    ({"avatars": ["000000000000", "000000000000"]}, 400),
+    ({"avatars": ["000000000001"], "avatar": "000000000001"}, 400),
+    ({"avatars": ["000000000001"]}, 404),
+])
+def test_rejects_bad_teams(extra, status):
+    assert client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x"} | extra}).status_code == status

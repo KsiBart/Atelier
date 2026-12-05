@@ -7,7 +7,7 @@ Prints one JSON line per input: {"path", "faces", "embedding", "box"} with the 5
 every face, "box" is the largest one's [x1, y1, x2, y2] (pictures only). A video
 gives the mean of up to 8 evenly spaced frames, plus "frames": the per-frame embeddings. CPU only, ~0.1 s a face.
 --all adds "all": every face, largest first, as {"box", "embedding"} (a video: "frames_all", one such list per sampled
-frame). For group photos (which person is the avatar?) and pictures with several avatars.
+frame, and "first_all" for its first frame). For group photos (which person is the avatar?) and pictures with several avatars.
 Kept free of app imports: it runs outside the app's environment.
 """
 
@@ -71,6 +71,10 @@ for path in [a for a in sys.argv[1:] if a != "--all"]:
             out |= {"faces": len(found), "embedding": (mean / numpy.linalg.norm(mean)).tolist(), "frames": [e.tolist() for e in found]}
         if ALL:
             out["frames_all"] = [every(faces) for *_, faces in sampled]
+            cap = cv2.VideoCapture(path)
+            ok, first = cap.read()
+            cap.release()
+            out["first_all"] = every(get_many_faces([first])) if ok else []  # frame 0: where FaceFusion's reference faces are
     else:
         frame = cv2.imread(path)  # applies the EXIF rotation, like the app's pictures
         if frame is not None:

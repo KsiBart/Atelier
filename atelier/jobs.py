@@ -179,7 +179,7 @@ class Queue:
     def _run(self, job: Job) -> list:
         progress = lambda frac, stage="": self._progress(job, frac, stage)  # noqa: E731
         try:
-            if job.kind == "avatar" or job.params.get("avatar"):  # several engines in turn (avatars.py)
+            if job.kind == "avatar" or job.params.get("avatar") or job.params.get("avatars"):  # several engines in turn (avatars.py)
                 from . import avatars
 
                 def step(name, model_id, params, prog, outputs):

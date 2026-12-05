@@ -238,67 +238,161 @@ def scores(a: dict, files: list[Path]) -> list[float | None]:
 # engine thread, Cancel); it returns the engine's files. `progress(frac, stage)` raises Cancelled.
 
 
-def _lock_faces(a: dict, files: list[Path], step, progress, start: float, span: float, enhance: bool, notes: list) -> list[Path]:
-    """The identity lock: FaceFusion puts the avatar's face (all its references) onto each file, in place. A queue step
-    like any engine, so memory is checked before it runs."""
-    for i, f in enumerate(files):
-        raw = f.with_name(f"{f.stem}.raw{f.suffix}")
-        f.replace(raw)
-        try:
-            step("facefusion", "facefusion", {"_sources": [str(r) for r in refs(a)], "_target": str(raw), "_out": str(f), "enhance": enhance},
-                 lambda frac, stage, i=i: progress(start + span * (i + frac) / len(files), stage), outputs=[])
-        except Exception as e:  # not Cancelled: a lock that fails keeps the result as generated, and says so
-            f.unlink(missing_ok=True)
-            notes.append(f"Face lock skipped: {e}")
-        finally:
-            if not f.exists():  # no face found, the content filter, or cancelled: keep the picture as generated
-                raw.replace(f)
-            raw.unlink(missing_ok=True)
-    return files
+MAX_TEAM = 3  # avatars in one picture or video (docs/AVATARS.md: measured with 2 and 3)
 
 
-def _image_params(a: dict, p: dict, width: int, height: int, count: int) -> dict:
-    params = {"prompt": scene_prompt(p["prompt"]), "_refs": [str(refs(a)[0])], "width": width,
-              "height": height, "count": count, "seed": p.get("seed"), "steps": p.get("steps"), "negative_prompt": p.get("negative_prompt")}
+def team(p: dict) -> list[str]:
+    """The avatar ids of a job: params.avatars (several), or params.avatar (one, as before)."""
+    return list(p.get("avatars") or ([p["avatar"]] if p.get("avatar") else []))
+
+
+def group_prompt(names: list[str], scene: str, photo: bool = False) -> str:
+    """Several avatars: each front portrait is one image, named in the prompt. With a photo to edit (photo=True) the
+    photo is image 1 and the avatars come after it; the prompt is the instruction."""
+    first = 2 if photo else 1
+    which = ", ".join(f"image {first + i} is {n}" for i, n in enumerate(names))
+    who = names[0] if len(names) == 1 else ", ".join(names[:-1]) + f" and {names[-1]}"
+    keep = (f"Keep each person's face, identity and hair exactly as in their own image. Exactly {len(names) + 0} "
+            f"{'person' if len(names) == 1 else 'people'} from the images.")
+    if photo:
+        return (f"{which[0].upper()}{which[1:]}. In image 1: {scene.strip().rstrip('.')}. Put {who} into image 1 as described; "
+                f"keep image 1's place, people, light and camera. {keep} Realistic photograph.")
+    return (f"{which[0].upper()}{which[1:]}. A photo of {who}, {scene.strip().rstrip('.')}. {keep} Their clothing, pose and "
+            "background follow this description, not the images. Realistic photograph.")
+
+
+def _image_params(team_: list[dict], p: dict, width: int, height: int, count: int, photo: Path | None = None) -> dict:
+    if len(team_) == 1 and photo is None:  # one avatar: the prompt measured in docs/AVATARS.md
+        prompt, refs_ = scene_prompt(p["prompt"]), [refs(team_[0])[0]]
+    else:
+        prompt = group_prompt([a["name"] for a in team_], p["prompt"], photo=photo is not None)
+        refs_ = ([photo] if photo else []) + [refs(a)[0] for a in team_]
+    params = {"prompt": prompt, "_refs": [str(r) for r in refs_], "width": width, "height": height, "count": count,
+              "seed": p.get("seed"), "steps": p.get("steps"), "negative_prompt": p.get("negative_prompt")}
     return {k: v for k, v in params.items() if v not in (None, "")}
 
 
+def pair(faces: list[list[float]], team_: list[dict]) -> dict[str, int]:
+    """Which face is which avatar: the pairing with the best total likeness (at most 3 avatars: every order is tried).
+    Avatar id -> index into faces; an avatar whose best face is plainly someone else (< 0.25) is left out."""
+    from itertools import permutations
+
+    ids = [a["id"] for a in team_ if a.get("embedding")]
+    emb = {a["id"]: np.array(a["embedding"]) for a in team_ if a.get("embedding")}
+    best, pick = -1.0, ()
+    for perm in permutations(range(len(faces)), min(len(ids), len(faces))):
+        total = sum(float(np.dot(emb[i], faces[j])) for i, j in zip(ids, perm))
+        if total > best:
+            best, pick = total, perm
+    return {i: j for i, j in zip(ids, pick) if float(np.dot(emb[i], faces[j])) >= 0.25}
+
+
+def _lock_one(team_: list[dict], f: Path, step, progress, enhance: bool, notes: list, video: bool, per_face: bool) -> None:
+    """Lock the face(s) in one file, in place. One avatar in a picture of its own: FaceFusion on the largest face (every
+    frame of a video). Several, or a photo with other people in it: one pass per avatar on the face paired with it."""
+    raw = f.with_name(f"{f.stem}.raw{f.suffix}")
+    f.replace(raw)
+    try:
+        if not per_face:
+            step("facefusion", "facefusion", {"_sources": [str(r) for r in refs(team_[0])], "_target": str(raw), "_out": str(f), "enhance": enhance},
+                 progress, outputs=[])
+            return
+        work = raw
+        for k, a in enumerate(team_):
+            found = embed([work], every_face=True)
+            faces = (found[0].get("first_all") if video else found[0].get("all")) if found else []
+            at = pair([x["embedding"] for x in faces], team_).get(a["id"])
+            if at is None:
+                notes.append(f"Face lock: {a['name']} was not found in the picture")
+                continue
+            out = f.with_name(f"{f.stem}.lock{k}{f.suffix}")
+            step("facefusion", "facefusion", {"_sources": [str(r) for r in refs(a)], "_target": str(work), "_out": str(out),
+                                              "enhance": enhance, "_position": at, "_stage": f"Locking {a['name']}'s face"},
+                 lambda frac, stage, k=k: progress((k + frac) / len(team_), stage), outputs=[])
+            if work != raw:
+                work.unlink(missing_ok=True)
+            work = out
+        if work != raw:
+            work.replace(f)
+    except Exception as e:  # not Cancelled: a lock that fails keeps the result as generated, and says so
+        f.unlink(missing_ok=True)
+        notes.append(f"Face lock skipped: {e}")
+    finally:
+        for left in f.parent.glob(f"{f.stem}.lock*{f.suffix}"):
+            left.unlink(missing_ok=True)
+        if not f.exists():  # no face found, the content filter, or cancelled: keep the picture as generated
+            raw.replace(f)
+        raw.unlink(missing_ok=True)
+
+
+def _lock_faces(team_: list[dict], files: list[Path], step, progress, start: float, span: float, enhance: bool, notes: list,
+                video: bool = False, per_face: bool = False) -> list[Path]:
+    """The identity lock on each file (queue steps like any engine, so memory is checked before each). per_face: lock
+    each avatar on its own face only (several avatars, or a photo that may show other people)."""
+    per_face = per_face or len(team_) > 1
+    for i, f in enumerate(files):
+        _lock_one(team_, f, step, lambda frac, stage, i=i: progress(start + span * (i + frac) / len(files), stage), enhance, notes, video, per_face)
+    return files
+
+
 def run(job, step, progress) -> list[Path]:
-    """Runs an avatar job: kind "avatar" (make the references) or an image/video job with params.avatar."""
+    """Runs an avatar job: kind "avatar" (make the references) or an image/video job with params.avatar(s)."""
     if job.kind == "avatar":
         return _create(job, step, progress)
-    a = get(job.params["avatar"])
-    lock = job.params.get("face_lock", True) and facefusion.is_installed()
+    p = job.params
+    team_ = [get(i) for i in team(p)]
+    lock = p.get("face_lock", True) and facefusion.is_installed()
     notes: list[str] = []
     if job.kind == "image":
-        p = job.params
-        params = _image_params(a, p, _grid32(p.get("width", 1024)), _grid32(p.get("height", 1024)), max(1, min(8, int(p.get("count", 1)))))
-        files = step("mlx_image", job.model, params,
-                     lambda f, s: progress(f * (0.85 if lock else 0.97), s), outputs=[])
-        if lock:
-            _lock_faces(a, files, step, progress, 0.85, 0.12, enhance=True, notes=notes)
+        photo = config.UPLOADS / p["edit_image"] if p.get("edit_image") else None
+        if photo is not None:  # photo edit with avatars: the photo's own shape at about 1 MP
+            from PIL import Image, ImageOps
+
+            from .engines import fit
+
+            with Image.open(photo) as im:
+                w, h = ImageOps.exif_transpose(im).size
+            p["width"], p["height"] = (_grid32(x) for x in fit(w / h, 1024 * 1024, "mlx_image"))
+        params = _image_params(team_, p, _grid32(p.get("width", 1024)), _grid32(p.get("height", 1024)),
+                               max(1, min(8, int(p.get("count", 1)))), photo)
+        files = step("mlx_image", job.model, params, lambda f, s: progress(f * (0.85 if lock else 0.97), s), outputs=[])
+        if lock:  # a photo may show other people: then only the avatars' own faces are locked
+            _lock_faces(team_, files, step, progress, 0.85, 0.12, enhance=True, notes=notes, per_face=photo is not None)
         job.outputs[:] = [str(f.relative_to(config.OUTPUTS)) for f in files]
     else:  # video
-        p = job.params
         given = bool(p.get("image"))
-        if not given:  # a start frame of the avatar in the scene, at the video's shape
-            frame = step("mlx_image", start_model(p), _image_params(a, p, _grid32(p["width"]), _grid32(p["height"]), 1),
+        if not given:  # a start frame of the avatar(s) in the scene, at the video's shape
+            frame = step("mlx_image", start_model(p), _image_params(team_, p, _grid32(p["width"]), _grid32(p["height"]), 1),
                          lambda f, s: progress(f * 0.3, f"Start frame · {s}"), outputs=[])[0]
             if lock:
-                _lock_faces(a, [frame], step, progress, 0.3, 0.03, enhance=True, notes=notes)
+                _lock_faces(team_, [frame], step, progress, 0.3, 0.03, enhance=True, notes=notes)
             name = f"{uuid.uuid4().hex[:12]}.png"
             frame.replace(config.UPLOADS / name)
             p["image"] = name  # Reuse and the gallery show the start frame; it is an ordinary upload now
         before = 0 if given else 0.33
-        files = step("ltx_video", job.model, {k: v for k, v in p.items() if k != "avatar"},
+        files = step("ltx_video", job.model, {k: v for k, v in p.items() if k not in ("avatar", "avatars")},
                      lambda f, s: progress(before + f * (0.87 - before if lock else 0.97 - before), s), outputs=[])
         if lock:
-            _lock_faces(a, files, step, progress, 0.87, 0.1, enhance=False, notes=notes)
+            _lock_faces(team_, files, step, progress, 0.87, 0.1, enhance=False, notes=notes, video=True)
     progress(0.98, "Measuring the likeness")
-    job.params["identity"] = scores(a, files)
+    p["identity"] = scores(team_[0], files) if len(team_) == 1 and not p.get("edit_image") else team_scores(team_, files)
     if notes:
-        job.params["face_lock_note"] = notes[0]
+        p["face_lock_note"] = notes[0]
     return files
+
+
+def team_scores(team_: list[dict], files: list[Path]) -> list[dict]:
+    """Several avatars: per file, each avatar's likeness on the face paired with it ({avatar id: score or None}).
+    A video: the mean over its sampled frames that show the face."""
+    out = []
+    for e in embed(files, every_face=True) if files else []:
+        frames = e.get("frames_all") if "frames_all" in e else [e.get("all") or []]
+        got: dict[str, list[float]] = {a["id"]: [] for a in team_}
+        for faces in frames:
+            for i, j in pair([x["embedding"] for x in faces], team_).items():
+                got[i].append(float(np.dot(next(a for a in team_ if a["id"] == i)["embedding"], faces[j]["embedding"])))
+        out.append({i: (round(float(np.mean(v)), 3) if v else None) for i, v in got.items()})
+    return out or [{a["id"]: None for a in team_} for _ in files]
 
 
 def _create(job, step, progress) -> list[Path]:
