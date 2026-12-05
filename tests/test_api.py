@@ -865,6 +865,31 @@ def test_edit_runs_the_edit_pipeline_on_the_photo(monkeypatch):
     assert len(engine._models) == 1 and Image.open(out[0]).mode == "RGB"
 
 
+
+def test_image_jobs_hold_mlx_cache_to_the_models_need(monkeypatch):
+    pytest.importorskip("mflux")
+    from PIL import Image
+
+    from atelier.engines import mlx_image
+
+    limits = []
+    monkeypatch.setattr(mlx_image.mx, "set_cache_limit", lambda b: limits.append(b) or 7)
+    monkeypatch.setattr(mlx_image, "need", lambda model: 94 * GB)
+
+    class Fake:
+        def __init__(self, **kw):
+            self.callbacks = types.SimpleNamespace(register=lambda cb: None, in_loop=types.SimpleNamespace(remove=lambda cb: None))
+
+        def generate_image(self, **kw):
+            assert limits == [(94 - mlx_image.WORKING_GB) * GB]  # held while the model works
+            return types.SimpleNamespace(image=Image.new("RGB", (64, 64)))
+
+    monkeypatch.setattr(mlx_image, "QwenImage21", Fake)
+    monkeypatch.setattr(mlx_image, "_snapshot", lambda repo: None)
+    job = types.SimpleNamespace(id="cachetest", params={"prompt": "a lighthouse", "steps": 2}, outputs=[])
+    mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1-turbo"], lambda *a: None)
+    assert limits == [(94 - mlx_image.WORKING_GB) * GB, 7]  # the previous limit comes back after the job
+
 def test_deleting_a_queued_job_never_stalls_the_queue():
     slow = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "slow": True}}).json()
     queued = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "b"}}).json()
