@@ -809,7 +809,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-empty small { font-size: 11px; }
 .fs-foot { display: flex; justify-content: space-between; align-items: center; gap: 4px; min-height: 28px; font-size: 12px; }
 .fs-name { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; line-height: 16px; }
-.fs-name small { display: block; color: var(--muted); font-size: 11px; line-height: 13px; overflow: hidden; text-overflow: ellipsis; }
+.fs-name small { display: block; color: var(--muted); font-size: 11px; line-height: 13px; white-space: normal; } /* "Photo · 1360×768" wraps rather than losing the size */
 .fs-name.none { color: var(--muted); }
 .fs-link { flex: none; min-height: 28px; padding: 6px 4px; margin: -6px -8px -6px 0; border: 0; border-radius: 6px; background: none; color: var(--accent); font: 600 12px/16px var(--font); cursor: pointer; }
 .fs-link:hover { background: color-mix(in srgb, var(--accent) 12%, transparent); }
@@ -822,14 +822,40 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-ex-k { flex: none; width: 52px; padding-top: 12px; font-size: 11.5px; color: var(--muted); }
 .fs-ex { display: grid; gap: 3px; justify-items: center; width: 58px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); font: 10.5px/12px var(--font); text-align: center; cursor: pointer; }
 .fs-ex img { width: 44px; height: 44px; border-radius: 9px; object-fit: cover; border: 1px solid var(--border); display: block; }
-.fs-ex:hover img { border-color: var(--accent); }
+.fs-ex:hover :is(img, video) { border-color: var(--accent); }
 .fs-ex.on { color: var(--text); }
-.fs-ex.on img { outline: 2px solid var(--accent); outline-offset: 1px; }
+.fs-ex.on :is(img, video) { outline: 2px solid var(--accent); outline-offset: 1px; }
+/* Recent faces and targets; the examples fold to one line (R2 F3) */
+.fs-ex video { width: 44px; height: 44px; border-radius: 9px; object-fit: cover; border: 1px solid var(--border); display: block; }
+.fs-ex.round img, .fs-ex.round video { border-radius: 50%; }
+.fs-sec-row { display: flex; justify-content: space-between; }
+.fs-sec-note { font-weight: 500; }
+.fs-fold { display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 600 12px/16px var(--font); cursor: pointer; justify-self: start; }
+.fs-fold:hover { color: var(--text); }
+.fs-fold svg { width: 12px; height: 12px; transition: transform .15s; }
+.fs-fold[aria-expanded="false"] svg { transform: rotate(-90deg); }
 .fs-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
 .fs-toggle input { accent-color: var(--accent); width: 16px; height: 16px; margin: 2px 0 0; flex: none; }
 .fs-toggle small { display: block; color: var(--muted); font-size: 12px; }
 .fs-go { padding-top: 16px; border-top: 1px solid var(--border); }
-.fs-controls :is(.fs-thumb, .fs-link, .fs-swap, .fs-ex, .fs-toggle input):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fs-go { position: sticky; bottom: -26px; z-index: 1; padding-bottom: 26px; margin-bottom: -26px; background: var(--bg); } /* Swap face stays in view when Recent and the examples are both open */
+/* the face check under a card (R2 F1): dot + words, never colour alone */
+.fs-chk { display: flex; align-items: center; gap: 6px; font-size: 11.5px; line-height: 15px; color: var(--muted); }
+.fs-chk i { flex: none; width: 8px; height: 8px; border-radius: 50%; }
+.fs-chk.ok i { background: var(--ok); }
+.fs-chk.warn i { background: var(--warn); }
+.fs-chk.err i { background: var(--err); }
+.fs-chk.err { color: var(--err); }
+.fs-chk.busy i { width: 10px; height: 10px; border: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); border-top-color: var(--accent); animation: spin 1s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .fs-chk.busy i { animation: none; } }
+.fs-card.bad { border-color: color-mix(in srgb, var(--err) 55%, var(--border)); }
+.fs-thumb { position: relative; }
+.fs-facebox, .fs-facebox svg { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.fs-facebox rect { fill: none; stroke: var(--ok); stroke-width: 2px; vector-effect: non-scaling-stroke; }
+.fs-go .make-why.err { color: var(--err); }
+.fs-studio .stage-notes { top: 20px; bottom: auto; left: 28px; right: 28px; width: auto; transform: none; }
+.fs-studio .stage:has(> .stage-notes .err-card) { padding-top: 156px; } /* a stopped swap's card sits above the previous result, not over it */
+.fs-controls :is(.fs-thumb, .fs-link, .fs-swap, .fs-ex, .fs-fold, .fs-toggle input):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* strip: the picture, the face used on it, "Man, 20s → Hiker / Just now" under it */
 .fs-studio .strip { align-items: flex-start; gap: 12px; border-top: 1px solid var(--border); }
 .fs-studio .strip:empty { display: none; }
@@ -847,6 +873,15 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-cap b { color: var(--text); font-weight: 560; }
 .fs-studio .strip .thumb.pending .fs-cap { padding: 0; border-radius: 0; background: none; color: var(--muted); }
 /* a swap running or waiting: the target dimmed, face → target, progress and Stop inside the picture; the next one in a line under it */
+/* the result says what was swapped (R2 F2): face, "Woman, 30s → Rainy street", then model · size · time */
+.fs-studio .result-caption { display: flex; align-items: center; gap: 16px; min-height: 24px; font-size: 13px; }
+.fs-studio .result-caption > b { flex: 1; min-width: 0; }
+.fs-studio .result-caption .cap-meta { flex: none; font-variant-numeric: tabular-nums; }
+.fs-studio .result-caption .cap-meta::before { content: none; }
+.fs-who { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 650; color: var(--text); }
+.fs-who-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-arrow { color: var(--muted); font-weight: 400; }
+.fs-av { flex: none; width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--panel); box-shadow: 0 0 0 1px var(--border); }
 .fs-busy { position: relative; display: grid; }
 .fs-busy > .fs-busy-bg { grid-area: 1 / 1; filter: brightness(.45) saturate(.6) blur(1px); min-width: min(560px, 100cqw); min-height: 340px; object-fit: cover; }
 .fs-busy-over { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; width: min(420px, 86%); margin: auto; color: #fff; text-align: center; }
@@ -887,7 +922,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-teach p { margin: -10px 0 0; color: var(--muted); }
 .before-after { position: relative; display: grid; --pos: 50%; }
 .before-after > .result { grid-area: 1 / 1; }
-.before-after .before { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; clip-path: inset(0 calc(100% - var(--pos)) 0 0); pointer-events: none; }
+.before-after .before { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; clip-path: inset(0 calc(100% - var(--pos)) 0 0); pointer-events: none; }
 .ba-line { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
 .ba-line i { position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px; border-radius: 50%; background: #fff; color: #111; display: grid; place-items: center; box-shadow: 0 4px 16px #0006; }
 .ba-line i svg { width: 16px; height: 16px; stroke-width: 2.2; }

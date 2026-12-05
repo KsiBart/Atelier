@@ -1,6 +1,6 @@
 import { api, jobsOf, state, subscribe } from "../store.js";
 import { button, fmt, icon, kindLabel, makeRow, missingModel, modelName, stopButton, timeLeft, waitingIndex } from "../kit.js";
-import { duration, h, isVideo, mediaUrl, pct, toast } from "../ui.js";
+import { duration, h, isVideo, lightbox, mediaUrl, pct, toast } from "../ui.js";
 import { openQueue } from "./queue.js";
 import { ago, generate, modelPicker, restore, studio } from "./studio.js";
 
@@ -16,8 +16,41 @@ const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 
 const SWAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
 
 const size = (b) => fmt.bytes(b);
+
+// The face check (GET /api/uploads/{name}/faces, FaceFusion's own detector): upload name -> null while it runs, then
+// {checked, video, faces, box, sampled}. Uploads never change, so each is checked once.
+const checks = new Map();
+function check(name) {
+  if (!name || checks.has(name) || !installed()) return;
+  checks.set(name, null);
+  api.faces(name).catch(() => ({ checked: false })).then((r) => { checks.set(name, r); if (controls.isConnected) build(); });
+}
+const noFace = (name) => checks.get(name)?.checked && !checks.get(name).video && checks.get(name).faces === 0;
+// The line under a card: [tone, words]; dot = word + colour, never colour alone
+function verdict(key, name) {
+  if (!checks.has(name)) return null;
+  const c = checks.get(name);
+  if (!c) return ["busy", key === "source" ? "Looking for a face…" : "Looking for faces…"];
+  if (!c.checked) return null;
+  if (c.video) return c.faces ? ["ok", `Face in ${c.faces} of ${c.sampled} frames checked`] : ["warn", `No face in the ${c.sampled} frames checked`];
+  if (key === "source") return c.faces === 0 ? ["err", "No face found · pick a photo of one person facing you"]
+    : c.faces === 1 ? ["ok", "1 face found"] : ["warn", `${c.faces} faces · the largest one is used`];
+  return c.faces === 0 ? ["warn", "No face found · nothing to replace"]
+    : c.faces === 1 ? ["ok", "1 face · gets the new face"] : ["warn", `${c.faces} faces · the largest gets the new face`];
+}
+// The face that will be replaced, over a picture shown with object-fit: cover (the SVG's "slice" crops the same way)
+function faceBox(img, box) {
+  const el = h("span", { class: "fs-facebox", "aria-hidden": "true" });
+  const place = () => {
+    const [x1, y1, x2, y2] = box;
+    el.innerHTML = `<svg viewBox="0 0 ${img.naturalWidth} ${img.naturalHeight}" preserveAspectRatio="xMidYMid slice"><rect x="${x1}" y="${y1}" width="${x2 - x1}" height="${y2 - y1}" rx="${Math.max(4, (x2 - x1) / 12)}"/></svg>`;
+  };
+  if (img.complete && img.naturalWidth) place(); else img.addEventListener("load", place, { once: true });
+  return el;
+}
 const kindOf = (name) => (isVideo(name) ? "Video" : "Photo");
-export const nameOf = (name) => names[name]?.label || "";
+const stem = (s) => (s || "").replace(/\.[a-z0-9]{1,5}$/i, ""); // "IMG_4821.jpg" -> "IMG_4821": names, never extensions
+export const nameOf = (name) => stem(names[name]?.label);
 
 // Face or Target: the picture, its name and kind, "Change" to pick another; drop a file on it too.
 function pickCard({ label, key, accept, empty }) {
@@ -29,7 +62,7 @@ function pickCard({ label, key, accept, empty }) {
     show(URL.createObjectURL(file), file.type.startsWith("video/"), "Uploading…");
     try {
       const { name } = await api.upload(file);
-      names[name] = { label: file.name, size: file.size };
+      names[name] = { label: stem(file.name), size: file.size };
       form[key] = name;
     } catch (e) {
       toast(`Upload failed: ${e.message}`, true);
@@ -51,9 +84,15 @@ function pickCard({ label, key, accept, empty }) {
     name.append("Nothing chosen");
     name.classList.add("none");
   }
-  const card = h("div", { class: "fs-card" },
+  const im = n && key === "target" && !names[n]?.size && thumb.querySelector("img"); // "Photo · 1360×768": the size it keeps
+  if (im) im.addEventListener("load", () => { const m = name.querySelector("small"); if (m) m.textContent = `Photo · ${im.naturalWidth}×${im.naturalHeight}`; }, { once: true });
+  const c = n && checks.get(n), said = n && verdict(key, n);
+  if (key === "target" && c?.box && c.faces > 0 && thumb.firstChild?.tagName === "IMG") thumb.append(faceBox(thumb.firstChild, c.box));
+  const card = h("div", { class: "fs-card", "data-card": key },
     h("div", { class: "fs-label" }, label), input, thumb,
-    h("div", { class: "fs-foot" }, name, n && h("button", { type: "button", class: "fs-link", "data-k": `${key}-change`, "aria-label": `Change the ${label.toLowerCase()}`, onclick: choose }, "Change")));
+    h("div", { class: "fs-foot" }, name, n && h("button", { type: "button", class: "fs-link", "data-k": `${key}-change`, "aria-label": `Change the ${label.toLowerCase()}`, onclick: choose }, "Change")),
+    said && h("div", { class: `fs-chk ${said[0]}`, role: "status" }, h("i", { "aria-hidden": "true" }), said[1]));
+  if (said?.[0] === "err") card.classList.add("bad");
   card.ondragover = (e) => (e.preventDefault(), card.classList.add("over"));
   card.ondragleave = () => card.classList.remove("over");
   card.ondrop = (e) => { e.preventDefault(); card.classList.remove("over"); take(e.dataTransfer.files[0]); };
@@ -71,8 +110,7 @@ async function useSample(x, key) {
 }
 
 // Examples in two labelled rows, each picture with its caption
-function examples() {
-  if (!samples.length) return null;
+function exampleRows() {
   const row = (title, use, key) => {
     const list = samples.filter((x) => x.use.includes(use));
     return list.length > 0 && h("div", { class: "fs-ex-row", role: "group", "aria-label": `Example ${title.toLowerCase()}` },
@@ -84,7 +122,51 @@ function examples() {
           h("img", { src: `assets/samples/${x.file}`, alt: "", loading: "lazy" }), h("span", {}, x.label));
       }));
   };
-  return h("div", { class: "fs-examples" }, h("div", { class: "fs-sec" }, "Examples · fictional people"), row("Faces", "face", "source"), row("Scenes", "target", "target"));
+  return [row("Faces", "face", "source"), row("Scenes", "target", "target")];
+}
+
+// Recent (R2 F3): the last distinct faces and targets of your swaps whose uploads are still there, newest first, 4 each.
+// No new storage: they come from the jobs. Shown once you have swapped a picture of your own; the examples then fold.
+const isExample = (label) => samples.some((x) => x.label === label);
+const own = () => jobsOf("faceswap").some((j) => j.state === "done" && [j.params.source_name, j.params.target_name].some((n) => !isExample(n)));
+function used(key) {
+  const seen = new Set(), out = [];
+  for (const j of jobsOf("faceswap")) {
+    const up = j.params[key], label = stem(j.params[`${key}_name`]) || (key === "source" ? "Your face" : `Your ${kindOf(up || "").toLowerCase()}`);
+    const id = j.params[`${key}_name`] ? label : up; // one tile per picture: an example used twice is still one
+    if (!up || seen.has(id) || out.length >= 4) continue;
+    seen.add(id);
+    out.push({ up, label });
+  }
+  return out;
+}
+function recentRows() {
+  const row = (title, key) => {
+    const list = used(key);
+    return list.length > 0 && h("div", { class: "fs-ex-row", role: "group", "aria-label": `Recent ${title.toLowerCase()}` },
+      h("span", { class: "fs-ex-k", "aria-hidden": "true" }, title),
+      list.map(({ up, label }) => {
+        const on = form[key] === up || (nameOf(form[key]) === label && isExample(label));
+        const pic = isVideo(up) ? h("video", { src: `${upload(up)}#t=0.1`, muted: true, playsinline: true, preload: "metadata" }) : h("img", { src: upload(up), alt: "", loading: "lazy" });
+        const b = h("button", { type: "button", class: `fs-ex${key === "source" ? " round" : ""}${on ? " on" : ""}`, "aria-pressed": String(on), "data-k": `re-${key}-${up}`,
+          title: `Use ${label} as the ${key === "source" ? "face" : "target"} again`,
+          onclick: () => { names[up] = { label, sample: samples.find((x) => x.label === label)?.file }; form[key] = up; build(); } }, pic, h("span", {}, label));
+        pic.onerror = () => b.remove(); // its upload is gone
+        return b;
+      }));
+  };
+  return [row("Faces", "source"), row("Targets", "target")];
+}
+
+let foldOpen = false; // the folded examples, opened for this window
+function examples() {
+  if (!samples.length) return null;
+  if (!own()) return h("div", { class: "fs-examples" }, h("div", { class: "fs-sec" }, "Examples · fictional people"), exampleRows());
+  const fold = h("button", { type: "button", class: "fs-fold", "aria-expanded": String(foldOpen), "data-k": "fold",
+    onclick: () => { foldOpen = !foldOpen; build(); } }, icon("chevron"), "Examples · fictional people");
+  return h("div", { class: "fs-examples" },
+    h("div", { class: "fs-sec fs-sec-row" }, h("span", {}, "Recent"), h("span", { class: "fs-sec-note" }, "from your swaps")),
+    recentRows(), fold, foldOpen && exampleRows());
 }
 
 const installed = () => state.models.find((m) => m.id === form.model)?.status.state === "installed";
@@ -103,6 +185,7 @@ function why() {
   const both = form.source && form.target;
   if (!installed()) return [ff?.status.state === "downloading" ? `FaceFusion is downloading.${both ? "" : " Add a face and a picture meanwhile."}` : `Install FaceFusion first${both ? "." : ", then add a face and a picture."}`, true];
   if (!form.source && !form.target) return ["Add a face and a photo or video", true];
+  if (noFace(form.source)) return ["The face photo has no face FaceFusion can find", true, true];
   if (!form.source) return ["Add a face", true];
   if (!form.target) return ["Add a photo or video to put the face in", true];
   const busy = [...state.jobs.values()].filter((j) => j.state === "running" || j.state === "queued");
@@ -116,10 +199,18 @@ const go = button("make", "Swap face", { kbd: "⌘↩" });
 const goRow = makeRow(go);
 goRow.classList.add("fs-go");
 const controls = h("div", { class: "controls fs-controls" });
+// the line under Swap face; red when the inputs themselves are the problem
+function reason() {
+  const [text, off, bad] = why();
+  goRow.setReason(text, off);
+  goRow.querySelector(".make-why").classList.toggle("err", !!bad);
+}
 function build() {
+  check(form.source);
+  check(form.target);
   const back = document.activeElement?.dataset?.k; // a rebuild keeps keyboard focus on the same control
   const enhance = h("input", { type: "checkbox", checked: form.enhance, "data-k": "enhance" });
-  enhance.onchange = () => { form.enhance = enhance.checked; goRow.setReason(...why()); };
+  enhance.onchange = () => { form.enhance = enhance.checked; reason(); };
   const flip = !form.source && !form.target ? "Add a face or a target first" : isVideo(form.target || "") ? "A video can't be the face" : "";
   controls.replaceChildren(...[
     h("h1", {}, "Face Swap"),
@@ -135,7 +226,7 @@ function build() {
     h("label", { class: "fs-toggle" }, enhance, h("span", {}, "Enhance face detail", h("small", {}, "Sharper skin and eyes, about 5 s more"))),
     goRow,
   ].filter(Boolean));
-  goRow.setReason(...why());
+  reason();
   if (back && !controls.contains(document.activeElement)) controls.querySelector(`[data-k="${back}"]`)?.focus();
 }
 go.onclick = () => {
@@ -156,11 +247,11 @@ const upload = (name) => `/uploads/${encodeURIComponent(name)}`;
 // ---- the result ------------------------------------------------------------------------------------------------
 let current = null; // the result on the canvas and its toolbar: {job, index}
 
-// "768×571 · ": a result's size, read from the file (a swap keeps its target's size)
+// "768×571": a result's size, read from the file (a swap keeps its target's size)
 const sizes = new Map();
 function dims(path) {
   const el = h("span", {}, sizes.get(path) || "");
-  const done = (w, hh) => { if (w) { sizes.set(path, `${w}×${hh} · `); el.textContent = sizes.get(path); } };
+  const done = (w, hh) => { if (w) { sizes.set(path, `${w}×${hh}`); el.textContent = sizes.get(path); } };
   if (!sizes.has(path)) {
     if (isVideo(path)) { const v = h("video", { preload: "metadata", muted: true }); v.onloadedmetadata = () => done(v.videoWidth, v.videoHeight); v.src = mediaUrl(path); }
     else { const im = new Image(); im.onload = () => done(im.naturalWidth, im.naturalHeight); im.src = mediaUrl(path); }
@@ -183,27 +274,47 @@ async function copyImage(job, index) {
   } catch (e) { toast(`Couldn't copy: ${e.message}`, true); }
 }
 
-// The result toolbar (ux2 board 3, "Result toolbar"): two hand-offs, the rest in ⋯ with Move to Trash last, size · model ·
-// time, Download. `a`: the shared actions (studio.js resultActions).
+// The result toolbar (R2 F2): two hand-offs, the rest in ⋯ (Open large first, Move to Trash last), Download far right.
+// No "Refine in Image": it redraws from the prompt, and a swap has none. `a`: the shared actions (studio.js resultActions).
 function actions(job, index, a) {
   current = { job, index };
-  const caption = [h("span", {}, dims(job.outputs[index]), [modelName(job.model), duration(job)].filter(Boolean).join(" · "))];
-  const finder = { ...a.finder, kbd: "⌥⌘R" };
-  if (isVideo(job.outputs[index] || "")) return { buttons: [a.swap], more: [finder, "-", a.reuse], caption, inline: true };
+  const large = { label: "Open large", icon: "fullscreen", kbd: "Space", title: "The result large, with its details",
+    run: () => lightbox(job, { index, onReuse: a.reuse && (() => a.reuse.run()) }) };
+  const finder = { ...a.finder, kbd: "⌥⌘R" }, reuse = a.reuse && { ...a.reuse, kbd: "⌘↑" };
+  if (isVideo(job.outputs[index] || "")) return { buttons: [a.swap], more: [large, "-", finder, "-", reuse] };
   const [extend, pop] = a.extend();
-  return { buttons: [a.animate, a.edit], after: [pop], caption, inline: true,
-    more: [a.up2, a.up4, a.bg, { label: "Extend…", icon: "extend", run: () => extend.openFrom(document.querySelector(".canvas .result-bar [aria-haspopup=menu]")) }, "-",
-      a.refine, { label: "Copy", kbd: "⌘C", run: () => copyImage(job, index) }, finder, "-", a.swap, a.reuse] };
+  return { buttons: [a.animate, a.edit], after: [pop],
+    more: [large, "-", a.up2, a.up4, a.bg, { label: "Extend…", icon: "extend", run: () => extend.openFrom(document.querySelector(".canvas .result-bar [aria-haspopup=menu]")) }, "-",
+      { label: "Copy", icon: "copy", kbd: "⌘C", run: () => copyImage(job, index) }, finder, "-", a.swap, reuse] };
+}
+
+// The caption over the toolbar (R2 F2): the face used, "Woman, 30s → Rainy street", then model · size · time
+const fromOf = (p) => stem(p.source_name) || "Your face";
+const intoOf = (p) => stem(p.target_name) || `Your ${kindOf(p.target || "").toLowerCase()}`;
+function caption(job, index) {
+  const p = job.params;
+  const who = h("span", { class: "fs-who" },
+    p.source && h("img", { class: "fs-av", src: upload(p.source), alt: "", onerror: (e) => e.target.remove() }),
+    h("span", { class: "fs-who-names" }, fromOf(p), h("span", { class: "fs-arrow", "aria-label": "into" }, " → "), intoOf(p)));
+  return [who, modelName(job.model), dims(job.outputs[index]), duration(job)].filter(Boolean);
 }
 
 // A strip tile: the face used, "Man, 20s → Hiker" and when, under the picture
 function tile(j) {
   const p = j.params, busy = j.state === "running" || j.state === "queued";
-  const from = p.source_name || "Face", into = p.target_name || kindOf(p.target || "");
+  const from = fromOf(p), into = intoOf(p);
   const age = ago(j.finished || j.created), when = busy ? (j.state === "queued" ? "Waiting…" : "Swapping…") : age === "now" ? "Just now" : `${age} ago`;
   return { label: `${from} into ${into} · ${when}`, info: [
     !busy && p.source && h("img", { class: "fs-face", src: upload(p.source), alt: "", onerror: (e) => e.target.remove() }),
     h("span", { class: "fs-cap" }, busy ? h("b", {}, when) : [h("b", {}, from), ` → ${into}`, h("br"), when])] };
+}
+
+// A stopped swap's way out on its error card (UX rule R2 "Failures"): pick another target, or another face
+const choose = (key) => () => controls.querySelector(`[data-k="${key}-pick"]`)?.click();
+function failure(job) {
+  if (/content check/i.test(job.error || "")) return [button("primary", "Choose another target", { compact: true, onClick: choose("target"), attrs: { "data-act": "fs-other-target" } })];
+  if (/no face found/i.test(job.error || "")) return [button("primary", "Choose another face", { compact: true, onClick: choose("source"), attrs: { "data-act": "fs-other-face" } })];
+  return null;
 }
 
 // ---- before the first result: a worked example in plain words ------------------------------------------------------
@@ -225,7 +336,7 @@ function emptyStage() {
 }
 
 // ---- running and waiting ---------------------------------------------------------------------------------------
-const swapName = (p) => `${p.source_name || "the face"} into ${p.target_name || `the ${kindOf(p.target || "").toLowerCase()}`}`;
+const swapName = (p) => `${stem(p.source_name) || "the face"} into ${stem(p.target_name) || `the ${kindOf(p.target || "").toLowerCase()}`}`;
 const stop = (job, act) => stopButton(job, { title: job.state === "queued" ? "Take this swap out of the queue" : "Stop this swap", attrs: { "data-act": act } });
 
 // A waiting job's place in line (every screen's jobs) and the job just ahead of it
@@ -321,17 +432,20 @@ export function faceswapView() {
   const root = studio("faceswap", controls, {
     onReuse: (job) => { restore(form, job.params); remember(job.params); build(); },
     onInput: (p) => { form.target = p.target; build(); },
-    actions, tile, busy, line, empty: emptyStage,
+    actions, tile, busy, line, empty: emptyStage, failure, look: { caption },
   });
   root.classList.add("fs-studio");
   const stage = root.querySelector(".stage");
   const watch = new MutationObserver(() => beforeAfter(stage));
   watch.observe(stage, { childList: true });
   beforeAfter(stage);
-  let was = setup();
+  // Recent as shown: rebuilt when a swap adds a face or target to it (or the first own swap folds the examples)
+  const recent = () => (own() ? [used("source"), used("target")].flat().map((x) => x.up).join() : "");
+  let was = setup(), mine = recent();
   const off = subscribe((what) => {
     if (what === "models" && setup() !== was) { was = setup(); build(); }
-    else if (what === "jobs" || what === "models") goRow.setReason(...why());
+    else if (what === "jobs" && recent() !== mine) { mine = recent(); build(); }
+    else if (what === "jobs" || what === "models") reason();
   });
   const keys = (e) => { // ⌘↩ swaps from anywhere on this screen; ⌘C and ⌥⌘R act on the result shown
     if (document.querySelector("dialog[open], .menu, .lightbox") || !e.metaKey) return;

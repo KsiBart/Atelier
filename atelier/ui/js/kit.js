@@ -19,7 +19,7 @@
 //   confirmSheet({title, text, ok, danger}) -> Promise<boolean>   a modal sheet; Cancel only closes it
 //   resultToolbar(job, actions) -> <div>    caption (prompt · model · size · time), secondary buttons, ⋯, Download far right.
 //       actions {index, buttons: [element | {label, run, title, icon}], more: items, trash: run, after: [elements], caption,
-//       inline}: inline puts the caption (strings or elements) in the row, right before Download (Face Swap)
+//       inline}: caption [first, ...rest], strings or elements; inline puts it in the row, right before Download
 //   statusText(job) / statusLine(job)       "Image 1 of 3 · step 14 of 30 · ~50 s left" (string / <span class="status-line">)
 //   timeLeft(job)                            "~50 s left" from the progress so far, or ""
 //   pill(state | job, opts) -> <span>       running / queued (opts.n, or the job's own place: "Waiting #2") / done / cancelled
@@ -237,7 +237,7 @@ export function resultToolbar(job, { index = 0, buttons = [], more = [], trash, 
   const more$ = moreMenu(more, { trash });
   const dl = downloadButton(job, { index, cls: "bt bt-secondary bt-icon" });
   return h("div", { class: "result-bar", role: "group", "aria-label": "Result" },
-    !inline && h("p", { class: "result-caption", title: job.params?.prompt || null }, first && h("b", {}, first), rest.length ? h("span", { class: "cap-meta" }, rest.join(" · ")) : ""),
+    !inline && h("p", { class: "result-caption", title: job.params?.prompt || null }, first && h("b", {}, first), rest.length ? h("span", { class: "cap-meta" }, rest.flatMap((c, i) => (i ? [" · ", c] : [c]))) : ""),
     h("div", { class: "result-acts" },
       buttons.filter(Boolean).map((b) => b instanceof Node ? b : button("secondary", b.label, { icon: b.icon, title: b.title, onClick: b.run })),
       more$, h("span", { class: "grow" }), meta, dl, after));
