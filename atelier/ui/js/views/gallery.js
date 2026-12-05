@@ -355,15 +355,16 @@ export function galleryView() {
     for (const [k, v] of [["kind", ""], ["model", ""], ["fav", false], ["q", ""]]) {
       if (f[k] === v) continue;
       const g = { ...f, [k]: v }, hits = all.filter((j) => matches(j, g));
-      if (hits.length) { near = { g, hits }; break; }
+      if (hits.length) { near = { g, hits, k }; break; }
     }
     const made = model && screenOf(state.models.find((m) => m.id === model)?.kind || "");
     const why = made && kind && made !== kind ? `${modelName(model)} makes ${nounOf(made, 2)}, not ${nounOf(kind, 2)}. ` : "";
     const kinds = near && [...new Set(near.hits.map((j) => screenOf(j.kind)))];
+    const dropped = { kind: `the ${KINDS[kind]} filter`, model: `the ${modelName(model)} filter`, fav: "the Favourites filter", q: `the search “${query}”` };
     const hitNoun = near && nounOf(kinds.length === 1 && kinds[0] in KINDS ? kinds[0] : "", near.hits.length);
     return emptyState({ icon: I.search,
       title: query ? `No ${what} match “${query}”` : `No ${what}${model ? ` from ${modelName(model)}` : ""}`,
-      text: h("span", {}, why, near && [`There ${near.hits.length === 1 ? "is" : "are"} `, h("b", {}, `${near.hits.length} ${hitNoun}`), near.hits.length === 1 ? " that matches." : " that match."]),
+      text: h("span", {}, why, near && [`Without ${dropped[near.k]} there ${near.hits.length === 1 ? "is" : "are"} `, h("b", {}, `${near.hits.length} ${hitNoun}`), "."]),
       actions: [near && { label: `Show the ${near.hits.length} ${hitNoun}`, run: () => apply(near.g) }, { label: "Clear filters", run: clearAll, kind: near ? "secondary" : "primary" }].filter(Boolean) });
   };
   const firstRun = () => emptyState({ icon: I.grid, title: "Your pictures and videos land here",
