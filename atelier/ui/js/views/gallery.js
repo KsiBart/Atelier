@@ -33,6 +33,7 @@ const I = {
   check: svg('<path d="m5 12.5 4.5 4.5L19 7.5"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/>'),
   x: svg('<path d="M7 7l10 10M17 7 7 17"/>'),
+  select: svg('<circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/>'),
   none: svg(""), // keeps a menu's labels in line
 };
 
@@ -178,6 +179,7 @@ export function galleryView() {
   // drag over empty space to pick tiles (a lasso)
   groups.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || e.target.closest(".g-cell, button, a")) return;
+    e.preventDefault(); // no text selection while dragging
     const x0 = e.clientX, y0 = e.clientY, base = new Set(e.metaKey || e.shiftKey ? picked : []);
     let lasso = null;
     const move = (m) => {
@@ -223,6 +225,7 @@ export function galleryView() {
       video && h("span", { class: "g-br" }, pillEl("", I.play, length ? clock(length) : "Video")),
       h("span", { class: "g-cap", "aria-hidden": "true" }, h("b", {}, p.prompt || kindLabel(j.kind)), h("small", {}, [modelName(j.model), n > 1 && noun(j)].filter(Boolean).join(" · "))));
     contextMenu(el, more);
+    more.addEventListener("focus", () => el.focus({ preventScroll: true })); // a closed menu hands focus back to its tile
     return h("div", { class: "g-cell", role: "none" }, el, more);
   };
 
@@ -357,7 +360,7 @@ export function galleryView() {
     const hitNoun = near && nounOf(kinds.length === 1 && kinds[0] in KINDS ? kinds[0] : "", near.hits.length);
     return emptyState({ icon: I.search,
       title: query ? `No ${what} match “${query}”` : `No ${what}${model ? ` from ${modelName(model)}` : ""}`,
-      text: h("span", {}, why, near && [`There ${near.hits.length === 1 ? "is" : "are"} `, h("b", {}, `${near.hits.length} ${hitNoun}`), " that match."]),
+      text: h("span", {}, why, near && [`There ${near.hits.length === 1 ? "is" : "are"} `, h("b", {}, `${near.hits.length} ${hitNoun}`), near.hits.length === 1 ? " that matches." : " that match."]),
       actions: [near && { label: `Show the ${near.hits.length} ${hitNoun}`, run: () => apply(near.g) }, { label: "Clear filters", run: clearAll, kind: near ? "secondary" : "primary" }].filter(Boolean) });
   };
   const firstRun = () => emptyState({ icon: I.grid, title: "Your pictures and videos land here",
@@ -439,7 +442,7 @@ export function galleryView() {
     if (act && (k === "c") === e.shiftKey) { e.preventDefault(); act(); }
   };
   document.addEventListener("keydown", keys);
-  const selectBtn = h("button", { type: "button", class: "g-tbtn g-norm", title: "Pick several (or ⌘-click, ⇧-click, drag)", onclick: () => setSelecting(true) }, "Select");
+  const selectBtn = h("button", { type: "button", class: "g-tbtn g-icon g-norm", title: "Select several (or ⌘-click, ⇧-click, drag)", "aria-label": "Select several", html: I.select, onclick: () => setSelecting(true) });
   const doneTop = h("button", { type: "button", class: "g-tbtn act g-sel-only", onclick: () => setSelecting(false) }, "Done");
   [infoBtn, sizeBtn, searchBox].forEach((x) => x.classList.add("g-norm"));
   const toolbar = h("div", { class: "g-toolbar" }, seg, favBtn, modelBtn, h("span", { class: "grow" }), selectBtn, infoBtn, sizeBtn, searchBox, doneTop);
