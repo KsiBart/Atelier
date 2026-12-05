@@ -9,7 +9,11 @@ REST
                                      params.shape "original" (image or video job with params.image): width/height
                                      follow the start image's aspect ratio at the model's default pixel count.
                                      Upscale: kind "upscale", params image + scale (2 or 4). Remove background:
-                                     kind "remove_background", model "birefnet", params image -> a transparent PNG
+                                     kind "remove_background", model "birefnet", params image -> a transparent PNG.
+                                     Extend (outpaint): an image job (Qwen-Image) with params.image (an upload) and
+                                     params.extend {"shape": "16:9"|"9:16"|"4:3"|"3:4"|"1:1"|"21:9"|"margin"}; prompt
+                                     optional (what the new area shows). The original keeps its pixels and size; up to 3 checked
+                                     tries, params.extend_note when none passed (the best one is kept)
   GET    /api/jobs/{id}?wait=SECONDS one job plus "files" (absolute output paths); waits up to SECONDS for it to finish
   GET    /api/jobs/{id}/preview      newest step preview of a running image job (JPEG, 404 until the first step)
   POST   /api/jobs/{id}/use?index=I  copy output I into uploads, to start another job from it -> {"name"}
@@ -77,6 +81,7 @@ from fastapi.staticfiles import StaticFiles
 from huggingface_hub import login, logout, whoami
 
 from . import avatars, config, crashlog, engines, models, monitor, network, updates
+from .engines import outpaint
 from .jobs import Queue
 
 UI = Path(__file__).parent / "ui"
@@ -208,8 +213,8 @@ def _create_job(body: dict) -> dict:
         raise HTTPException(400, "avatars are made with POST /api/avatars")
     if params.get("avatar") is not None:
         a = _avatar(params["avatar"])
-        if body.get("kind") not in ("image", "video") or params.get("edit_image"):
-            raise HTTPException(400, "avatar: for image and video jobs, without edit_image")
+        if body.get("kind") not in ("image", "video") or params.get("edit_image") or params.get("extend"):
+            raise HTTPException(400, "avatar: for image and video jobs, without edit_image or extend")
         if a["state"] != "ready" or not a["refs"]:
             raise HTTPException(409, f"{a['name']} is not ready yet")
         if body.get("kind") == "video" and not params.get("image"):
@@ -224,7 +229,9 @@ def _create_job(body: dict) -> dict:
             raise HTTPException(400, f"{key}: upload not found")
     if params.get("edit_image") and (params.get("image") or body.get("kind") != "image"):
         raise HTTPException(400, "edit_image is for image jobs, without image")
-    if body.get("kind") in ("image", "video") and not str(params.get("prompt", "")).strip():
+    if params.get("extend") is not None:
+        _check_extend(body.get("kind"), params)
+    elif body.get("kind") in ("image", "video") and not str(params.get("prompt", "")).strip():
         raise HTTPException(400, "prompt is required")
     if body.get("kind") == "upscale" and (not params.get("image") or params.get("scale", 2) not in (2, 4)):
         raise HTTPException(400, "upscale needs an image and scale 2 or 4")
@@ -244,6 +251,18 @@ def _create_job(body: dict) -> dict:
         return asdict(queue.submit(body.get("kind"), model.id, params))
     except ValueError as e:
         raise HTTPException(400, str(e))
+
+
+def _check_extend(kind, params: dict) -> None:
+    ext = params["extend"]
+    if kind != "image" or not params.get("image") or params.get("edit_image"):
+        raise HTTPException(400, "extend is for image jobs with params.image, without edit_image")
+    if not isinstance(ext, dict) or set(ext) != {"shape"} or ext["shape"] not in outpaint.CHOICES:
+        raise HTTPException(400, f"extend: {{\"shape\": one of {', '.join(outpaint.CHOICES)}}}")
+    try:
+        outpaint.canvas(round(_aspect(_upload(params["image"])) * 4096), 4096, ext["shape"])
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
 
 
 @app.get("/api/jobs/{job_id}")

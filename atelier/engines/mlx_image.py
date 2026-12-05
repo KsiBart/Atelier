@@ -7,6 +7,8 @@ raincoat") and Qwen-Image 2.1's edit pipeline keeps the rest of the photo. Same 
 the output follows the photo's aspect ratio at about 1 megapixel, and width/height are ignored.
 _refs (set by avatars.py only, never by a client: absolute paths of an avatar's reference pictures, maybe none) runs
 the same edit pipeline with those pictures as images 1..n at width x height; _index offsets the output file numbers.
+extend ({"shape": "16:9" | ... | "margin"}, with image an upload) outpaints that picture to the shape with the same
+edit pipeline and a mask (engines/outpaint.py); the prompt, optional, says what the new area shows.
 """
 
 import io
@@ -25,8 +27,8 @@ from mflux.models.qwen21.variants.edit.qwen_image_21_edit import QwenImage21Edit
 from mflux.models.qwen21.variants.txt2img.qwen_image_21 import QwenImage21
 from mflux.utils.exif_orientation import open_oriented
 
-from .. import config
-from . import GRID, PREVIEWS, output_path, read_ahead
+from .. import config, crashlog
+from . import GRID, PREVIEWS, outpaint, output_path, read_ahead
 from ..models import BY_ID
 from .memory import cap_mlx, release_mlx
 
@@ -65,8 +67,9 @@ def _guess(latents, prev, scheduler, t):
 class _Progress:
     """mflux in-loop callback -> job progress and a live preview. Raising here (jobs.Cancelled) stops the loop."""
 
-    def __init__(self, report, index, count, job=None):
+    def __init__(self, report, index, count, job=None, label=None):
         self.report, self.index, self.count, self.job, self.last, self.prev = report, index, count, job, 0.0, None
+        self.label = label or f"Image {index + 1}/{count}"
 
     def call_in_loop(self, t, seed, prompt, latents, config, time_steps):
         if self.job and time.time() - self.last > 0.3:  # a few per second is plenty to watch
@@ -74,7 +77,7 @@ class _Progress:
             self.last = time.time()
         self.prev = latents
         done = (time_steps.n + 1) / max(1, time_steps.total)
-        self.report((self.index + done) / self.count, f"Image {self.index + 1}/{self.count} · step {time_steps.n + 1}/{time_steps.total}")
+        self.report((self.index + done) / self.count, f"{self.label} · step {time_steps.n + 1}/{time_steps.total}")
 
 
 class Engine:
@@ -98,7 +101,7 @@ class Engine:
         return self._models[key]
 
     def run(self, job, model, progress):
-        if job.params.get("edit_image") or "_refs" in job.params:
+        if job.params.get("edit_image") or job.params.get("extend") or "_refs" in job.params:
             return self._edit(job, model, progress)
         p = job.params
         d = model.defaults
@@ -136,9 +139,18 @@ class Engine:
     def _edit(self, job, model, progress):
         """Edit an uploaded photo by instruction; like run(), each result lands in job.outputs as soon as it is saved."""
         p, d = job.params, model.defaults
+        prompt, mask, src = p.get("prompt", ""), None, None
         if "_refs" in p:  # an avatar: its references at a small budget (bigger ones pull the picture towards them)
             photos, budget = [Path(r) for r in p["_refs"]], AVATAR_REF_RESOLUTION
             width, height = int(p["width"]), int(p["height"])
+        elif p.get("extend"):  # outpaint: the picture on a padded canvas, the model paints only the borders
+            with open_oriented(_readable(config.UPLOADS / p["image"])) as im:
+                src = im.convert("RGB")
+            box = outpaint.canvas(src.width, src.height, p["extend"]["shape"])
+            width, height = QwenImage21LatentCreator.dimensions(EDIT_RESOLUTION, box[0] / box[1])
+            pad, mask = outpaint.work_canvas(src, box, (width, height))
+            photos, budget, prompt = [pad], EDIT_RESOLUTION, outpaint.instruction(prompt)
+            job.params["width"], job.params["height"] = box[:2]  # the result's real size: the original stays at its own
         else:
             photos, budget = [_readable(config.UPLOADS / p["edit_image"])], EDIT_RESOLUTION
             with open_oriented(photos[0]) as im:
@@ -146,33 +158,57 @@ class Engine:
             job.params["width"], job.params["height"] = width, height  # the real output size, for the live preview and the gallery
         progress(0, "Loading model")
         qwen = self._model(model.id, progress, edit=True)
-        count = max(1, min(8, int(p.get("count", 1))))
+        count = 1 if src else max(1, min(8, int(p.get("count", 1))))
+        tries = outpaint.TRIES if src else 1  # extend: up to 3 seeds, the first that passes outpaint.check wins
+        faces = _faces(src) if src else None  # only an original with faces is checked for an extra one
         seed = int(p.get("seed") if p.get("seed") not in (None, "", -1) else random.randrange(2**31))
         guidance = float(p.get("guidance", d["guidance"]))
         outputs = []
         for i in range(count):
-            cb = _Progress(progress, i, count, job)
-            qwen.callbacks.register(cb)
-            try:
-                result = qwen.generate_image(
-                    seed=seed + i,
-                    prompt=p["prompt"],
-                    negative_prompt=(p.get("negative_prompt") or "") if guidance > 1 else None,  # the edit pipeline needs one for guidance
-                    num_inference_steps=int(p.get("steps", d["steps"])),
-                    guidance=guidance,
-                    width=width,
-                    height=height,
-                    image_paths=[str(f) for f in photos],
-                    output_resolution=budget,
-                )
-            finally:
-                qwen.callbacks.in_loop.remove(cb)
+            best = None
+            for k in range(tries):
+                cb = _Progress(progress, i * tries + k, count * tries, job, f"Try {k + 1} of {tries}" if src else None)
+                retry = k > 0 and guidance <= 1
+                qwen.callbacks.register(cb)
+                try:
+                    result = qwen.generate_image(
+                        seed=seed + i + k,
+                        prompt=prompt,
+                        negative_prompt=outpaint.RETRY_NEGATIVE if retry else (p.get("negative_prompt") or "") if guidance > 1 else None,  # the edit pipeline needs one for guidance
+                        num_inference_steps=int(p.get("steps", d["steps"])),
+                        guidance=outpaint.RETRY_GUIDANCE if retry else guidance,
+                        width=width,
+                        height=height,
+                        image_paths=[str(f) if isinstance(f, Path) else f for f in photos],  # the extend canvas is in memory
+                        output_resolution=budget,
+                        mask_image=mask,
+                    )
+                finally:
+                    qwen.callbacks.in_loop.remove(cb)
+                image = result.image.convert("RGB")  # the edit pipeline returns RGBA; a photo stays opaque
+                if not src:
+                    best = (image, None, seed)
+                    break
+                progress((i * tries + k + 1) / (count * tries), f"Checking try {k + 1}")  # also where Cancel lands between tries
+                image = outpaint.composite(src, image, box)
+                verdict = outpaint.check(image, box, faces and (faces, _faces(image) or 0))
+                crashlog.log.info("job %s: extend try %d %s, score %s %s", job.id, k + 1, "passed" if verdict[0] else "failed", verdict[1], verdict[2])
+                if best is None or verdict[1] < best[1][1]:
+                    best = (image, verdict, seed + i + k)
+                if verdict[0]:
+                    break
+            image, verdict, used = best
+            if src:
+                job.params["seed"], job.params["extend_tries"] = used, k + 1
+                if not verdict[0]:
+                    job.params["extend_note"] = f"No try passed the check ({verdict[2]}): kept the best of {tries}"
             out = output_path(job, "png", i + int(p.get("_index", 0)))
-            result.image.convert("RGB").save(out)  # the edit pipeline returns RGBA; a photo stays opaque
+            image.save(out)
             outputs.append(out)
             job.outputs.append(str(out.relative_to(config.OUTPUTS)))
             progress((i + 1) / count, f"Edit {i + 1} of {count} ready")
-        job.params["seed"] = seed
+        if not src:
+            job.params["seed"] = seed
         return outputs
 
     def unload(self):
@@ -182,6 +218,18 @@ class Engine:
 
 EDIT_RESOLUTION = 1024  # pixel budget of an edit (output ~1 MP); the size mflux validated the edit pipeline at
 AVATAR_REF_RESOLUTION = 512  # pixel budget of an avatar's references (docs/AVATARS.md): enough for the face, frees the scene
+
+
+def _faces(image) -> int | None:
+    """Faces in a picture (FaceFusion's detector, a few seconds on the CPU), None without FaceFusion."""
+    import tempfile
+
+    from .. import avatars
+
+    with tempfile.NamedTemporaryFile(suffix=".png") as f:
+        image.save(f.name)
+        found = avatars.embed([Path(f.name)])
+    return found[0]["faces"] if found else None
 
 
 def _readable(path: Path) -> Path:

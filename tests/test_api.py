@@ -950,3 +950,97 @@ def test_cancel_finishes_a_job_left_queued_by_a_copy_that_is_gone():
     server.queue.jobs[orphan.id] = orphan  # loaded from disk as queued, never pending in this copy
     client.post(f"/api/jobs/{orphan.id}/cancel")
     assert client.get(f"/api/jobs/{orphan.id}").json()["state"] == "cancelled"
+
+
+def test_extend_validation_and_routing():
+    from PIL import Image
+
+    Image.new("RGB", (400, 300), "red").save(config.UPLOADS / "landscape-ext.png")
+    job = lambda params, kind="image": client.post("/api/jobs", json={"kind": kind, "model": "qwen-image-2.1" if kind == "image" else "seedvr2-7b", "params": params})
+    base = {"image": "landscape-ext.png"}
+    for bad in ({"shape": "2:1"}, "16:9", {"shape": "16:9", "x": 1}, {}, {"shape": "4:3"}):  # 4:3: it already is
+        assert job({**base, "extend": bad}).status_code == 400, bad
+    assert job({"extend": {"shape": "16:9"}}).status_code == 400  # needs the picture
+    assert job({**base, "extend": {"shape": "16:9"}, "edit_image": "landscape-ext.png"}).status_code == 400
+    assert job({**base, "extend": {"shape": "16:9"}, "scale": 2}, kind="upscale").status_code == 400
+    ok = job({**base, "extend": {"shape": "9:16"}})  # no prompt needed: the instruction is built in
+    assert ok.status_code == 200
+    done = wait(ok.json()["id"])
+    assert done["state"] == "done" and done["params"]["extend"] == {"shape": "9:16"}
+
+
+def test_extend_runs_the_edit_pipeline_with_a_mask_and_keeps_the_original(monkeypatch):
+    """The real engine with mflux's edit pipeline replaced: a padded canvas and a mask go in, the result is the full
+    canvas size with the original's pixels unchanged in the middle."""
+    pytest.importorskip("mflux")
+    import numpy as np
+    from PIL import Image
+
+    from atelier.engines import mlx_image
+
+    calls = []
+
+    class Fake:
+        def __init__(self, **kw):
+            self.callbacks = types.SimpleNamespace(register=lambda cb: None, in_loop=types.SimpleNamespace(remove=lambda cb: None))
+
+        def generate_image(self, **kw):
+            calls.append(kw)
+            return types.SimpleNamespace(image=Image.new("RGBA", (kw["width"], kw["height"]), "blue"))
+
+    monkeypatch.setattr(mlx_image, "QwenImage21Edit", Fake)
+    monkeypatch.setattr(mlx_image, "_snapshot", lambda repo: None)
+    rng = np.random.default_rng(0)
+    Image.fromarray(rng.integers(0, 255, (300, 400, 3), dtype=np.uint8)).save(config.UPLOADS / "noise-ext.png")
+    job = types.SimpleNamespace(id="extendtest", params={"image": "noise-ext.png", "extend": {"shape": "9:16"}, "prompt": "a lake", "steps": 2}, outputs=[])
+    out = mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1"], lambda *a: None)
+    kw = calls[-1]
+    assert kw["mask_image"] is not None and kw["mask_image"].size == (kw["width"], kw["height"]) and kw["width"] < kw["height"]
+    assert kw["prompt"].endswith("In the new area: a lake") and kw["image_paths"][0].size == (kw["width"], kw["height"])
+    res = np.asarray(Image.open(out[0]))
+    assert res.shape == (711, 400, 3) and (job.params["width"], job.params["height"]) == (400, 711)
+    src, y = np.asarray(Image.open(config.UPLOADS / "noise-ext.png")), (711 - 300) // 2
+    assert (res[y + 10 : y + 290] == src[10:290]).all()  # away from the seam band: the original's own pixels
+    assert (res[:5] == (0, 0, 255)).all()  # the new area is what the model painted
+    assert len(calls) == 3 and job.params["extend_tries"] == 3 and "kept the best of 3" in job.params["extend_note"]  # flat blue fails
+
+
+def test_extend_stops_at_the_first_try_that_passes_and_cancel_works_between_tries(monkeypatch):
+    pytest.importorskip("mflux")
+    import numpy as np
+    from PIL import Image
+
+    from atelier.engines import mlx_image
+    from atelier.jobs import Cancelled
+
+    seeds = []
+
+    class Fake:
+        def __init__(self, **kw):
+            self.callbacks = types.SimpleNamespace(register=lambda cb: None, in_loop=types.SimpleNamespace(remove=lambda cb: None))
+
+        def generate_image(self, **kw):
+            seeds.append(kw["seed"])
+            if len(seeds) == 1:  # the first try leaves the borders white
+                return types.SimpleNamespace(image=Image.new("RGB", (kw["width"], kw["height"]), "white"))
+            rng = np.random.default_rng(len(seeds))
+            return types.SimpleNamespace(image=Image.fromarray(rng.integers(60, 200, (kw["height"] // 8, kw["width"] // 8, 3), dtype=np.uint8)).resize((kw["width"], kw["height"]), Image.BICUBIC))
+
+    monkeypatch.setattr(mlx_image, "QwenImage21Edit", Fake)
+    monkeypatch.setattr(mlx_image, "_snapshot", lambda repo: None)
+    Image.new("RGB", (300, 400), "gray").save(config.UPLOADS / "tries-ext.png")
+    stages = []
+    job = types.SimpleNamespace(id="extendtries", params={"image": "tries-ext.png", "extend": {"shape": "16:9"}, "seed": 7, "steps": 2}, outputs=[])
+    mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1"], lambda f, s="": stages.append(s))
+    assert seeds == [7, 8] and job.params["extend_tries"] == 2 and job.params["seed"] == 8 and "extend_note" not in job.params
+    assert "Checking try 1" in stages
+
+    def cancel_on_second(f, s=""):
+        if s.startswith("Checking try 1"):
+            raise Cancelled()
+
+    seeds.clear()
+    job = types.SimpleNamespace(id="extendcancel", params={"image": "tries-ext.png", "extend": {"shape": "16:9"}, "steps": 2}, outputs=[])
+    with pytest.raises(Cancelled):
+        mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1"], cancel_on_second)
+    assert len(seeds) == 1 and not job.outputs

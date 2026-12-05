@@ -3,6 +3,7 @@
 
 import { api, avatarOf, jobsOf, screenOf, state, subscribe } from "../store.js";
 import { deleteButton, downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
+import { extendButton } from "./extend.js";
 
 const EMPTY = {
   image: ["Describe an image", "Write a prompt on the left and press Generate. Everything runs on this Mac."],
@@ -57,6 +58,7 @@ export function useButtons(job, index = 0, onGo) {
     !isVideo && h("button", { class: "use", title: "Upscale to twice the size, adding detail", onclick: upscale(2) }, "Upscale ×2"),
     !isVideo && h("button", { class: "use", title: "Upscale to four times the size (long side at most 4096 px)", onclick: upscale(4) }, "×4"),
     !isVideo && h("button", { class: "use", title: "Keep the subject, make the background transparent (a new PNG)", onclick: removeBg }, "Remove background"),
+    !isVideo && extendButton(job, index),
     !isVideo && h("button", { class: "use", title: "Start a video from this image", onclick: go("video") }, "Animate in Video"),
     !isVideo && h("button", { class: "use", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", onclick: go("edit") }, "Edit in Image"),
     !isVideo && h("button", { class: "use", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", onclick: go("image") }, "Refine in Image"),
@@ -217,6 +219,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
 export function badge(j) {
   const p = j.params;
   if (p.edit_image) return h("span", { class: "badge" }, "Edited");
+  if (p.extend) return h("span", { class: "badge", title: p.prompt || "" }, "Extended");
   if (!p.avatar) return null;
   const score = (p.identity || []).filter((x) => x != null);
   return h("span", { class: "badge", title: score.length ? "Face match with the avatar (above 0.5: the same person)" : "" },

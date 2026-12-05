@@ -76,7 +76,7 @@ export function imageView() {
   };
   build();
   return studio("image", controls, {
-    onReuse: (job) => { restore(form, { edit_image: null, avatar: null, ...job.params, model: job.model }, SIZES); measure(build); build(); },
+    onReuse: (job) => { restore(form, { edit_image: null, avatar: null, ...job.params, ...(job.params.extend && { image: null }), model: job.model }, SIZES); measure(build); build(); },
     onInput: (p) => { // Refine in Image (image to image again) or Edit in Image (the result as the photo to edit)
       restore(form, { edit_image: null, avatar: null, ...p }, SIZES); measure(build); build();
       if (p.edit_image) setTimeout(() => controls.querySelector("textarea")?.focus()); // once on screen: type what to change
