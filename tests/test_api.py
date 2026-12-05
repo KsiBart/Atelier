@@ -1394,3 +1394,17 @@ def test_idle_models_are_unloaded_when_the_app_would_pass_half_the_macs_memory(m
     monkeypatch.setattr(engines, "unload_idle", lambda name, busy: unloaded.append(name) or True)
     job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "cap"}}).json()["id"])
     assert job["state"] == "done" and unloaded  # checked even though the image engine may already be loaded
+
+
+def test_a_result_whose_file_is_gone_can_be_trashed_and_use_says_so(monkeypatch, tmp_path):
+    from atelier import jobs
+
+    trash = tmp_path / "Trash"
+    trash.mkdir()
+    monkeypatch.setattr(jobs, "to_trash", lambda p: Path(shutil.move(p, trash / p.name)))
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "gone", "count": 2}}).json()["id"])
+    (config.OUTPUTS / job["outputs"][0]).unlink()  # removed in Finder
+    assert client.post(f"/api/jobs/{job['id']}/use?index=0").status_code == 404
+    r = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [0]})
+    assert r.status_code == 200 and r.json()["job"]["outputs"] == [job["outputs"][1]]
+    assert client.get(f"/api/jobs/{job['id']}").json()["outputs"] == [job["outputs"][1]]

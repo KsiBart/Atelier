@@ -188,13 +188,17 @@ class Queue:
             if not picked or picked[0] < 0 or picked[-1] >= len(job.outputs):
                 raise ValueError(f"indices: some of 0..{len(job.outputs) - 1}")
             moved = []  # (index, output, where it went in the Trash, where its poster went or None)
+            lost = set()  # files already gone (removed in Finder): their dead entries leave the run, nothing to undo
             try:
                 for i in picked:
+                    if not (config.OUTPUTS / job.outputs[i]).exists():
+                        lost.add(i)
+                        continue
                     poster = posters.path_for(config.OUTPUTS / job.outputs[i])
                     where = to_trash(config.OUTPUTS / job.outputs[i])
                     moved.append((i, job.outputs[i], where, to_trash(poster) if poster.exists() else None))
             finally:  # what moved is out of the job even if a later file failed, and can still be undone
-                gone = {m[0] for m in moved}
+                gone = {m[0] for m in moved} | lost
                 job.outputs = [rel for i, rel in enumerate(job.outputs) if i not in gone]
                 whole = not job.outputs
                 if whole:  # nothing left to show: the run leaves the history until an undo

@@ -440,6 +440,8 @@ def use_result(job_id: str, index: int = 0):
     if not job or not 0 <= index < len(job.outputs):
         raise HTTPException(404)
     src = config.OUTPUTS / job.outputs[index]
+    if not src.is_file():
+        raise HTTPException(404, f"{src.name} is no longer in the results folder")
     stored = f"{uuid.uuid4().hex[:12]}{src.suffix.lower()}"
     shutil.copy(src, config.UPLOADS / stored)
     return {"name": stored}
