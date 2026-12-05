@@ -16,6 +16,7 @@ owner's copy held 75 GB while test copies loaded models next to it, and macOS ra
 """
 
 import ctypes
+import math
 import re
 import subprocess
 
@@ -109,12 +110,14 @@ GB = 2**30
 SWAP_WARN = 8 * GB
 
 
-def need(model) -> int:
-    """Bytes a job of `model` needs free before its model loads: its measured peak, capped at half the RAM minus the
-    reserve. shortcut: peaks were measured on an Ultra in bf16; a smaller Mac (8/4-bit, video CPU offload) needs less,
+def need(model, megapixels: float = 0) -> int:
+    """Bytes a job of `model` needs free before its model loads: its measured peak, plus model.gb_per_mp for each
+    output megapixel above the first (upscale), rounded up to whole GB and capped at half the RAM minus the reserve.
+    shortcut: peaks were measured on an Ultra in bf16; a smaller Mac (8/4-bit, video CPU offload) needs less,
     so it waits only for the room a quiet Mac has. Measure peaks per setting to sharpen."""
     total = psutil.virtual_memory().total
-    return max(0, min(int(model.peak_gb * GB), total // 2 - RESERVE))
+    gb = math.ceil(model.peak_gb + model.gb_per_mp * max(0.0, megapixels - 1))
+    return max(0, min(gb * GB, total // 2 - RESERVE))
 
 
 def _footprint(proc) -> int:
