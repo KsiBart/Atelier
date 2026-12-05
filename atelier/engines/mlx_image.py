@@ -102,8 +102,14 @@ class Engine:
         return self._models[key]
 
     def run(self, job, model, progress):
-        if job.params.get("edit_image") or job.params.get("extend") or "_refs" in job.params:
-            return self._edit(job, model, progress)
+        try:
+            if job.params.get("edit_image") or job.params.get("extend") or "_refs" in job.params:
+                return self._edit(job, model, progress)
+            return self._generate(job, model, progress)
+        finally:  # a job's freed working buffers stay in MLX's cache otherwise (~60 GB after an edit), under the next job
+            release_mlx()
+
+    def _generate(self, job, model, progress):
         p = job.params
         d = model.defaults
         progress(0, "Loading model")

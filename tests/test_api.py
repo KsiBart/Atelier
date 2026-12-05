@@ -1212,6 +1212,14 @@ def test_extend_stops_at_the_first_try_that_passes_and_cancel_works_between_trie
     mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1-turbo"], lambda f, s="": None)
     assert guidance == [1.0, 1.0] and job.outputs  # Turbo refuses guidance 4: a retry there only changes the seed
 
+    released, engine = [], mlx_image.Engine()
+    monkeypatch.setattr(mlx_image, "release_mlx", lambda: released.append(1))
+    for n in range(2):  # the second job finds the model loaded: only the end of a job empties the cache then
+        released.clear()
+        job = types.SimpleNamespace(id=f"extendrelease{n}", params={"image": "tries-ext.png", "extend": {"shape": "16:9"}, "seed": 8, "steps": 2}, outputs=[])
+        engine.run(job, models.BY_ID["qwen-image-2.1"], lambda f, s="": None)
+    assert released  # the job's working buffers leave MLX's cache: they counted in the app's footprint under the next job
+
     def cancel_on_second(f, s=""):
         if s.startswith("Checking try 1"):
             raise Cancelled()

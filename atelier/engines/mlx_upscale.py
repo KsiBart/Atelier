@@ -38,6 +38,12 @@ class Engine:
         self._model = None
 
     def run(self, job, model, progress):
+        try:
+            return self._upscale(job, model, progress)
+        finally:  # the working buffers (GBs per output megapixel) leave MLX's cache, as in mlx_image
+            release_mlx()
+
+    def _upscale(self, job, model, progress):
         p = job.params
         src = config.UPLOADS / p["image"]
         with Image.open(src) as im:
