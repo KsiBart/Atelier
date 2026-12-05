@@ -107,7 +107,10 @@ def _call(address: str, path: str, timeout: float, body: dict | None = None) -> 
                     raise TimeoutError
             if r.length:  # read1 stops quietly at a closed connection: still an answer cut off partway
                 raise http.client.IncompleteRead(raw, r.length)
-            return json.loads(raw or b"{}")
+            data = json.loads(raw or b"{}")
+            if not isinstance(data, dict):  # [1, 2], "hello" or null: every caller reads it as an object
+                raise ValueError("not a JSON object")
+            return data
     except urllib.error.HTTPError as e:
         try:
             err = json.loads(e.read() or b"{}").get("error")

@@ -27,6 +27,7 @@ class Fake:
     chat_error = None  # (status, body) to answer the chat with
     broken = None  # "partial": stop partway through the answer; "silent": close without answering; "drip": a byte at a time
     seen = []
+    models_body = None  # what GET /models answers instead of the list
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -43,6 +44,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.path == "/v1/models":
+            if Fake.models_body is not None:
+                return self._send(200, Fake.models_body[0])
             return self._send(200, {"object": "list", "data": [{"id": m, "object": "model"} for m in Fake.models]})
         self._send(404, {"error": "not found"})
 
@@ -81,7 +84,7 @@ def server():
 
 @pytest.fixture
 def helper(server):
-    Fake.models, Fake.delay, Fake.chat_error, Fake.seen, Fake.broken = ["qwen3.8-flash"], 0.0, None, [], None
+    Fake.models, Fake.delay, Fake.chat_error, Fake.seen, Fake.broken, Fake.models_body = ["qwen3.8-flash"], 0.0, None, [], None, None
     Fake.answer = "A ginger cat asleep on a wooden windowsill, rain on the glass, soft grey daylight."
     config.save_settings({"prompt_helper": True, "prompt_helper_url": server + "/", "prompt_helper_timeout": 5})
     yield server
@@ -212,6 +215,15 @@ def test_helper_calls_the_client_gave_up_on_leave_threads_for_uploads_and_jobs(m
             await asyncio.gather(*calls)
 
     assert asyncio.run(main()) == "upload written"
+
+
+def test_a_models_answer_that_is_not_an_object_is_a_plain_error(helper):
+    for body in ([1, 2], "hello", None):
+        Fake.models_body = (body,)
+        j = client.get("/api/prompts/helper").json()
+        assert j["state"] == "error" and "cannot read" in j["message"], body
+        r = enhance()  # no model set: asks /models first
+        assert r.status_code == 502 and r.json()["state"] == "error"
 
 
 def test_an_answer_cut_off_partway_is_a_502_in_plain_words(helper):
