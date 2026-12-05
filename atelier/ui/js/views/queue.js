@@ -1,7 +1,8 @@
 // Queue drawer (i3): slides over from the sidebar job card. The running job (Stop) and the waiting ones, which you
-// reorder by dragging (or with ↑ ↓ on a row's handle) or cancel, plus Cancel waiting. Order: GET/PUT /api/queue.
+// reorder by dragging (or with ↑ ↓ on a row's handle) or stop, plus Stop all waiting. Order: GET/PUT /api/queue.
 
 import { api, jobsOf, screenOf, setting, state, subscribe } from "../store.js";
+import { button } from "../kit.js";
 import { h, pct, toast } from "../ui.js";
 import { plainPrompt } from "./studio.js";
 
@@ -49,8 +50,8 @@ export function openQueue() {
   const cancelAll = h("button", { class: "btn q-cancel-all", onclick: async () => {
     const ids = waitingJobs().map((j) => j.id);
     await Promise.all(ids.map((id) => api.cancel(id).catch(() => {})));
-    toast(`Cancelled ${ids.length} waiting ${ids.length === 1 ? "job" : "jobs"}`);
-  } }, "Cancel waiting");
+    toast(`Stopped ${ids.length} waiting ${ids.length === 1 ? "job" : "jobs"}`);
+  } }, "Stop all waiting");
   const closeBtn = h("button", { class: "btn q-close", title: "Close (Esc)", "aria-label": "Close the queue", html: X, onclick: () => close() });
   const panel = h("aside", { class: "queue-drawer", role: "dialog", "aria-modal": "true", "aria-labelledby": "queue-title" },
     h("div", { class: "q-head" }, h("h2", { id: "queue-title" }, "Queue"), closeBtn),
@@ -89,7 +90,7 @@ export function openQueue() {
       h("span", { class: "q-icon", html: svg(ICON[screenOf(j.kind)] || ICON.image) }),
       h("div", { class: "q-text" }, h("b", {}, title(j)), h("small", {}, detail(j))),
       h("span", { class: "muted q-num" }, `#${n + 1}`),
-      h("button", { class: "q-x", html: X, title: "Cancel this job", "aria-label": `Cancel ${title(j)}`, onclick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) }));
+      h("button", { class: "q-x", html: X, title: "Stop this job", "aria-label": `Stop ${title(j)}`, onclick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) }));
     el.ondragstart = (e) => { dragging = j.id; el.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", j.id); };
     el.ondragend = () => { dragging = null; el.classList.remove("dragging"); waiting.querySelectorAll(".over").forEach((x) => x.classList.remove("over", "below")); };
     el.ondragover = (e) => {
@@ -116,7 +117,7 @@ export function openQueue() {
     const el = h("div", { class: "q-run" },
       h("div", { class: "q-run-top" }, img,
         h("div", { class: "q-text" }, h("div", { class: "q-line" }, head, eta), h("small", {}, detail(j)), h("div", { class: "bar" }, fill))),
-      h("div", { class: "q-run-acts" }, h("button", { class: "btn", "aria-label": `Stop ${title(j)}`, onclick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) }, "Stop")));
+      h("div", { class: "q-run-acts" }, button("secondary", "Stop", { icon: "stop", compact: true, attrs: { "aria-label": `Stop ${title(j)}` }, onClick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) })));
     el.update = (job) => {
       head.textContent = `${KIND[job.kind] || job.kind}${step(job) ? ` · ${/loading/.test(step(job)) ? "" : "step "}${step(job)}` : ""}`;
       eta.textContent = left(job);

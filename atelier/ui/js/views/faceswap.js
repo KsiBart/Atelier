@@ -63,7 +63,7 @@ function examples() {
   return row;
 }
 
-const go = h("button", { class: "btn primary" }, "Swap face");
+const go = h("button", { class: "btn primary make" }, "Swap face");
 const controls = h("div", { class: "controls" });
 function build() {
   const enhance = h("input", { type: "checkbox", checked: form.enhance });

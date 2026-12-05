@@ -2,9 +2,11 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { deleteButton, downloadButton, duration, h, lightbox, media, pct, toast } from "../ui.js";
+import { button, errorCard, kindLabel, pill, resultToolbar, rovingFocus, statusLine, trashResult } from "../kit.js";
+import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { extendButton } from "./extend.js";
+import { openQueue } from "./queue.js";
 
 const EMPTY = {
   image: ["Describe an image", "Write a prompt on the left and press Generate. Everything runs on this Mac."],
@@ -31,41 +33,70 @@ export async function useIn(kind, job, index = 0) {
   else location.hash = screen;
 }
 
-// The row of "use this result" buttons; a video result can only be a face swap target.
+// What can be done with output `index` of a finished run. Each returns a click handler.
+const handoff = (kind, job, index, onGo) => async (e) => { e?.stopPropagation(); onGo?.(); try { await useIn(kind, job, index); } catch (err) { toast(err.message, true); } };
+const upscale = (job, index, scale) => async (e) => {  // starts at once, stays on this screen; the result joins the Image strip
+  e?.stopPropagation();
+  try {
+    const { name } = await api.useResult(job.id, index);
+    await api.submit("upscale", "seedvr2-7b", { image: name, scale, prompt: job.params.prompt || "" });
+    toast(`Upscaling ×${scale}…`);
+  } catch (err) {
+    toast(/not installed/.test(err.message) ? "Install SeedVR2 7B in Models to upscale" : err.message, true);
+  }
+};
+const removeBg = (job, index) => async (e) => {  // like upscale: a new transparent PNG joins the Image strip
+  e?.stopPropagation();
+  try {
+    const { name } = await api.useResult(job.id, index);
+    await api.submit("remove_background", "birefnet", { image: name, prompt: job.params.prompt || "" });
+    toast("Removing the background…");
+  } catch (err) {
+    toast(/not installed/.test(err.message) ? "Install BiRefNet in Models to remove backgrounds" : err.message, true);
+  }
+};
+
+// The row of "use this result" buttons (the lightbox); a video result can only be a face swap target.
 export function useButtons(job, index = 0, onGo) {
-  const isVideo = /\.(mp4|mov|webm)$/i.test(job.outputs[index] || "");
-  const go = (kind) => async (e) => { e.stopPropagation(); onGo?.(); try { await useIn(kind, job, index); } catch (err) { toast(err.message, true); } };
-  const upscale = (scale) => async (e) => {  // starts at once, stays on this screen; the result joins the Image strip
-    e.stopPropagation();
-    try {
-      const { name } = await api.useResult(job.id, index);
-      await api.submit("upscale", "seedvr2-7b", { image: name, scale, prompt: job.params.prompt || "" });
-      toast(`Upscaling ×${scale}…`);
-    } catch (err) {
-      toast(/not installed/.test(err.message) ? "Install SeedVR2 7B in Models to upscale" : err.message, true);
-    }
-  };
-  const removeBg = async (e) => {  // like upscale: a new transparent PNG joins the Image strip
-    e.stopPropagation();
-    try {
-      const { name } = await api.useResult(job.id, index);
-      await api.submit("remove_background", "birefnet", { image: name, prompt: job.params.prompt || "" });
-      toast("Removing the background…");
-    } catch (err) {
-      toast(/not installed/.test(err.message) ? "Install BiRefNet in Models to remove backgrounds" : err.message, true);
-    }
-  };
+  const video = isVideo(job.outputs[index] || "");
   return h("div", { class: "use-row" }, ...[
-    !isVideo && h("button", { class: "use", title: "Upscale to twice the size, adding detail", onclick: upscale(2) }, "Upscale ×2"),
-    !isVideo && h("button", { class: "use", title: "Upscale to four times the size (long side at most 4096 px)", onclick: upscale(4) }, "×4"),
-    !isVideo && h("button", { class: "use", title: "Keep the subject, make the background transparent (a new PNG)", onclick: removeBg }, "Remove background"),
-    !isVideo && extendButton(job, index),
-    !isVideo && h("button", { class: "use", title: "Start a video from this image", onclick: go("video") }, "Animate in Video"),
-    !isVideo && h("button", { class: "use", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", onclick: go("edit") }, "Edit in Image"),
-    !isVideo && h("button", { class: "use", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", onclick: go("image") }, "Refine in Image"),
-    h("button", { class: "use", title: "Use as the face swap target", onclick: go("faceswap") }, "Face Swap target"),
+    !video && h("button", { class: "use", title: "Upscale to twice the size, adding detail", onclick: upscale(job, index, 2) }, "Upscale ×2"),
+    !video && h("button", { class: "use", title: "Upscale to four times the size (long side at most 4096 px)", onclick: upscale(job, index, 4) }, "×4"),
+    !video && h("button", { class: "use", title: "Keep the subject, make the background transparent (a new PNG)", onclick: removeBg(job, index) }, "Remove background"),
+    !video && extendButton(job, index),
+    !video && h("button", { class: "use", title: "Start a video from this image", onclick: handoff("video", job, index, onGo) }, "Animate in Video"),
+    !video && h("button", { class: "use", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", onclick: handoff("edit", job, index, onGo) }, "Edit in Image"),
+    !video && h("button", { class: "use", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", onclick: handoff("image", job, index, onGo) }, "Refine in Image"),
+    state.features?.face_swap !== false && h("button", { class: "use", title: "Use as the face swap target", onclick: handoff("faceswap", job, index, onGo) }, "Use in Face Swap"),
   ].filter(Boolean));
 }
+
+// The result toolbar's buttons and ⋯ items on each screen (the ux2 boards 1, 2 and 3): the common actions as buttons,
+// the rarer ones in ⋯, Move to Trash last.
+function resultActions(screen, job, index, onReuse) {
+  const video = isVideo(job.outputs[index] || "");
+  const a = {
+    up2: { label: "Upscale ×2", title: "Upscale to twice the size, adding detail", run: upscale(job, index, 2) },
+    up4: { label: "Upscale ×4", title: "Upscale to four times the size (long side at most 4096 px)", run: upscale(job, index, 4) },
+    bg: { label: "Remove background", title: "Keep the subject, make the background transparent (a new PNG)", run: removeBg(job, index) },
+    animate: { label: "Animate in Video", title: "Start a video from this image", run: handoff("video", job, index) },
+    edit: { label: "Edit in Image", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", run: handoff("edit", job, index) },
+    refine: { label: "Refine in Image", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", run: handoff("image", job, index) },
+    swap: state.features?.face_swap !== false && { label: screen === "faceswap" ? "Use as the next target" : "Use in Face Swap", title: "Use as the face swap target", run: handoff("faceswap", job, index) },
+    reuse: onReuse && { label: "Reuse settings", title: "Put this result's prompt and settings back on the left", run: () => onReuse(job) },
+    finder: { label: "Show in Finder", run: () => api.reveal(job.id).catch((e) => toast(e.message, true)) },
+    copy: job.params.prompt && { label: "Copy prompt", run: () => navigator.clipboard.writeText(plainPrompt(job.params)).then(() => toast("Prompt copied"), (e) => toast(e.message, true)) },
+  };
+  if (video) return screen === "faceswap" ? { buttons: [a.swap], more: [a.finder, a.reuse] } : { buttons: [a.reuse, a.swap], more: [a.finder, a.copy] };
+  const [extend, pop] = extendButton(job, index);
+  if (screen === "faceswap")
+    return { buttons: [a.animate, a.edit], after: [pop],
+      more: [a.up2, a.up4, a.bg, { label: "Extend…", run: () => extend.click() }, a.refine, "-", a.finder, a.swap, a.reuse] };
+  return { buttons: [a.up2, a.bg, extend, a.edit, a.animate], after: [pop], more: [a.up4, a.refine, a.swap, "-", a.copy, a.reuse, a.finder] };
+}
+
+const dismissed = new Set(); // failed jobs whose error card was closed, for this window
+const RETRY_DROP = ["identity", "face_lock_note", "extend_note", "duration", "favourite"]; // written by the run, not settings
 
 export function openInStudio(job, index = 0) {
   toOpen = { job, index };
@@ -110,9 +141,11 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
   const liveImg = h("img", { class: "result live", alt: "Live preview" });
   liveImg.onload = () => liveImg.classList.add("ready");
   const stage = h("div", { class: "stage" });
-  const strip = h("div", { class: "strip" });
-  let shown = null; // the result on the canvas and its buttons, kept across renders: a playing video must not restart and
-  // Delete? must stay armed through the progress ticks of a running job
+  const bar = h("div", { class: "result-slot" }); // the result toolbar, under the picture
+  const notes = h("div", { class: "stage-notes" }); // the error card and the progress card
+  const strip = h("div", { class: "strip", role: "listbox", "aria-label": "Results", "aria-orientation": "horizontal" });
+  let shown = null; // the result on the canvas, kept across renders: a playing video must not restart
+  let tools = null; // its toolbar, kept while the result and its state stay: an open menu or focus survives progress ticks
   const thumbs = new Map(); // strip pictures by path, kept across renders for the same reason
   const thumb = (path) => thumbs.get(path) || thumbs.set(path, media(path)).get(path);
   const hasLive = (job) => job?.kind === "image" && job.state === "running" && loading(job) == null; // step previews, once the model is loaded
@@ -126,9 +159,10 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
     render();
   };
   const keys = (e) => {
-    if (e.target.closest("input, textarea, select") || document.querySelector(".lightbox")) return;
+    if (e.target.closest("input, textarea, select, .strip, .menu, dialog") || document.querySelector(".lightbox")) return;
     if (e.key === "ArrowLeft") flip(-1);
     if (e.key === "ArrowRight") flip(1);
+    if (e.key === "Backspace" && e.metaKey && tools?.job && !["running", "queued"].includes(tools.job.state)) { e.preventDefault(); trashResult(tools.job, tools.index); }
   };
   document.addEventListener("keydown", keys);
   const previewUrl = (job) => `/api/jobs/${job.id}/preview?s=${encodeURIComponent(job.stage || "")}`;
@@ -144,7 +178,10 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
     const waiting = jobs.filter((j) => j.state === "queued");
     const running = active.find((j) => j.id === sel?.id) || active.at(-1) || waiting.at(-1);
     const n = slides(sel);
+    const focused = document.activeElement;
+    const refocus = notes.contains(focused) ? focused.dataset.act : strip.contains(focused) ? focused.dataset.id : null;
     stage.replaceChildren();
+    let toolKey = null;
     if (live) {
       const { width = 1024, height = 1024 } = sel.params;
       liveImg.style.cssText = `aspect-ratio:${width}/${height}; width:min(100cqw, calc(100cqh * ${width / height}))`;
@@ -157,9 +194,18 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
         m.classList.add("result");
         if (sel.kind === "remove_background") m.classList.add("cutout");
         m.ondblclick = () => lightbox(sel, { onReuse, index: at });
-        shown = { key, els: [m, downloadButton(sel, { index: at }), deleteButton(sel, { index: at }), useButtons(sel, at)] };
+        shown = { key, els: [m] };
       }
       stage.append(...shown.els);
+      toolKey = `${key}/${sel.state}`;
+      if (tools?.key !== toolKey) {
+        const busy = sel.state === "running" || sel.state === "queued";
+        const acts = resultActions(kind, sel, at, onReuse);
+        const el = resultToolbar(sel, { index: at, ...acts,
+          trash: { run: () => trashResult(sel, at), disabled: busy, title: busy ? "Wait for the run to finish" : null } });
+        shown.els[0].oncontextmenu = (e) => { e.preventDefault(); el.querySelector("[aria-haspopup=menu]").openAt(e.clientX, e.clientY); };
+        tools = { key: toolKey, el, job: sel, index: at };
+      }
     } else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "brand/logo.svg" }), h("h2", {}, title), h("p", {}, text)));
@@ -172,17 +218,31 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
           ? `Live preview · image ${sel.outputs.length + 1} of ${sel.params.count || 1}`
           : `${at + 1} / ${sel.outputs.length}${hasLive(sel) ? " · more rendering" : ""}`),
       ].filter(Boolean)); // Element.append would print false as text
-    if (running) stage.append(progressCard(running, active.length + waiting.length - 1));
+    if (!toolKey) tools = null;
+    bar.replaceChildren(...(tools ? [tools.el] : []));
+    // a failed run says why in a card that stays until closed (or the next run of this screen)
+    const failed = jobs[0]?.state === "error" && !/^Stopped\b/.test(jobs[0].error || "") && !dismissed.has(jobs[0].id) ? jobs[0] : null;
+    const close = (j) => () => { dismissed.add(j.id); render(); };
+    notes.replaceChildren(...[
+      failed && errorCard(failed, { onDismiss: close(failed), onRetry: async () => {
+        const params = Object.fromEntries(Object.entries(failed.params).filter(([k]) => !RETRY_DROP.includes(k)));
+        try { await api.submit(failed.kind, failed.model, params); close(failed)(); } catch (e) { toast(e.message, true); }
+      } }),
+      running && progressCard(running, active.length + waiting.length - 1, waiting.length - waiting.indexOf(running)),
+    ].filter(Boolean));
+    stage.append(notes);
+    if (refocus && notes.querySelector(`[data-act="${refocus}"]`)) notes.querySelector(`[data-act="${refocus}"]`).focus();
     strip.replaceChildren(
       ...jobs.slice(0, 40).flatMap((j) => {
         const busy = j.state === "running" || j.state === "queued";
         const pick = () => { selected = { id: j.id, i: 0, live: hasLive(j) && !j.outputs.length }; onReuse?.(j); render(); };
         if (!j.outputs.length)
-          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick },
+          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },
             hasLive(j) && h("img", { src: previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
             h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)))] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "",
+          role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": j.params.prompt || kindLabel(j.kind),
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           thumb(j.outputs[0]),
           j.id === sel?.id && h("span", { class: "check", "aria-label": "Shown" }),
@@ -194,6 +254,12 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
           busy && h("span", { class: "live" }, pct(j.progress)))];
       }),
     );
+    rovingFocus(strip, ".thumb");
+    if (refocus && strip.querySelector(`.thumb[data-id="${refocus}"]`)) {
+      const t = strip.querySelector(`.thumb[data-id="${refocus}"]`);
+      strip.querySelectorAll(".thumb").forEach((x) => (x.tabIndex = x === t ? 0 : -1));
+      t.focus();
+    }
   };
 
   const off = subscribe((what) => {
@@ -201,7 +267,6 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
       const j = what.finished;
       if (j.outputs.length && (j.state === "done" || selected.id === j.id))  // land on the image that just finished
         selected = { id: j.id, i: selected.id === j.id ? j.outputs.length - 1 : 0, live: false };
-      if (j.state === "error") toast(j.error, true);
     }
     for (const j of jobsOf(kind))  // a run that starts: watch it at once (live preview, then each image), stop it early if you like
       if (j.state === "running" && !started.has(j.id)) {
@@ -215,7 +280,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
   const tick = setInterval(render, 60000); // the strip's "2 min" ages move on
   if (opened) onReuse?.(opened);
   if (input) { onInput?.(input); toast("Result added as input"); }
-  const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, strip));
+  const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, bar, strip));
   root.cleanup = () => { off(); cleanup?.(); clearInterval(tick); document.removeEventListener("keydown", keys); };
   return root;
 }
@@ -263,16 +328,17 @@ export const teamNames = (ids) => {
 // "Loading model · 12 of 66 GB": the model is being read from disk (engines.read_ahead) -> 12/66, else null
 const loading = (job) => { const m = /(\d+) of (\d+) GB/.exec(job.stage || ""); return m ? m[1] / m[2] : job.stage?.startsWith("Loading model") ? 0 : null; };
 
-function progressCard(job, others = 0) {
+// The running (or next) job: pill, one status line, Queue and Stop (a red ■, the same word everywhere), the bar
+function progressCard(job, others = 0, position = 1) {
   const load = job.state === "running" ? loading(job) : null;
   const frac = load ?? job.progress;
+  const info = [job.state === "running" && load == null && pct(job.progress), job.state === "running" && duration(job), others > 0 && `${others} waiting`].filter(Boolean).join(" · ");
   return h("div", { class: "progress-card" },
     h("div", { class: "top" },
-      h("strong", {}, job.state === "queued" ? "Waiting in queue" : job.stage || "Starting"),
-      h("span", { style: "color:var(--muted)" }, [
-        job.state === "running" && (load == null ? `${pct(job.progress)} · ${duration(job)}` : duration(job)),
-        others > 0 && `${others} more waiting`].filter(Boolean).join(" · ")),
-      h("button", { class: "btn", onclick: () => api.cancel(job.id) }, "Cancel")),
+      pill(job, { n: position }), statusLine(job), info && h("span", { class: "info" }, info),
+      button("quiet", "Queue", { icon: "queue", compact: true, title: "Open the queue: reorder or stop jobs", onClick: () => openQueue(), attrs: { "data-act": "queue" } }),
+      button("secondary", "Stop", { icon: "stop", compact: true, title: `Stop this ${kindLabel(job.kind).toLowerCase()}`, attrs: { "data-act": "stop" },
+        onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) })),
     h("div", { class: `bar${load != null ? " load" : ""}` }, h("i", { style: `width:${pct(frac)}` })));
 }
 
@@ -387,6 +453,7 @@ export function modelPicker(kind, form) {
 export async function generate(kind, form, params, button) {
   const label = [...button.childNodes];
   button.disabled = true;
+  button.setAttribute("aria-busy", "true"); // keeps the Make gradient: busy, not unavailable
   button.textContent = "Adding to queue…"; // at once: the click always shows it landed, even while the Mac is busy
   try {
     const job = await api.submit(kind, form.model, params);
@@ -395,6 +462,6 @@ export async function generate(kind, form, params, button) {
   } catch (e) {
     toast(e.message, true);
   } finally {
-    setTimeout(() => { button.disabled = false; button.replaceChildren(...label); }, 400);
+    setTimeout(() => { button.disabled = false; button.removeAttribute("aria-busy"); button.replaceChildren(...label); }, 400);
   }
 }

@@ -1,6 +1,7 @@
 // Avatars: a person made once (from a description, or from your photos) and reused in Image and Video.
 
 import { api, state, subscribe } from "../store.js";
+import { button } from "../kit.js";
 import { dropZone, h, pct, toast } from "../ui.js";
 import { useAvatarInImage } from "./image.js";
 import { useAvatarInVideo } from "./video.js";
@@ -116,7 +117,7 @@ export function avatarsView() {
       ] : [
         h("button", { class: "btn primary", disabled: a.state !== "ready", onclick: () => useAvatarInImage(a.id) }, "Use in Image"),
         h("button", { class: "btn", disabled: a.state !== "ready", onclick: () => useAvatarInVideo(a.id) }, "Use in Video"),
-        busy && job && h("button", { class: "btn", onclick: () => api.cancel(job.id) }, "Cancel"),
+        busy && job && button("secondary", "Stop", { icon: "stop", compact: true, onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) }),
         h("span", { style: "flex:1" }), del])));
   };
 

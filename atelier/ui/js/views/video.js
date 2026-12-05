@@ -9,7 +9,7 @@ const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
 
 export function videoView() {
-  const go = h("button", { class: "btn primary" });
+  const go = h("button", { class: "btn primary make" });
   goLabel(go, "Generate video");
   const controls = h("div", { class: "controls" });
   const reuse = (job) => {

@@ -1,6 +1,7 @@
 // Router + the always-visible mini monitor in the sidebar.
 
 import { api, boot, brandName, jobsOf, screenOf, setting, state, subscribe } from "./store.js";
+import { kindLabel, modelName } from "./kit.js";
 import { h, pct, toast } from "./ui.js";
 import { avatarsView } from "./views/avatars.js";
 import { faceswapView } from "./views/faceswap.js";
@@ -14,7 +15,7 @@ const VIEWS = { avatars: avatarsView, image: imageView, video: videoView, facesw
 const main = document.getElementById("view");
 
 const KINDS = { image: "Image", video: "Video", faceswap: "Face swap", avatars: "Avatar" };
-const label = (kind) => ({ upscale: "Upscale", remove_background: "Remove background" })[kind] || KINDS[kind] || kind;
+const label = kindLabel;
 const unseen = new Map(); // kind -> "done" | "error": finished while you were on another screen
 let current;
 
@@ -56,7 +57,6 @@ const gig = (bytes) => Math.round(bytes / 2 ** 30);
 const clock = (job) => { const t = ((job.finished || Date.now() / 1000) - (job.started || Date.now() / 1000)) | 0; return `${(t / 60) | 0}:${String(t % 60).padStart(2, "0")}`; };
 // "Image 3 of 8 ready", "step 18/30" -> "3 / 8"; reading the model from disk -> "Loading"
 const step = (job) => /GB/.test(job.stage || "") ? "Loading" : (/(\d+)\s*(?:of|\/)\s*(\d+)/.exec(job.stage || "") || []).slice(1).join(" / ") || job.stage || "Starting";
-const modelName = (id) => state.models.find((m) => m.id === id)?.name || id;
 
 // Sidebar footer: the job card (what runs, its step and time, how many wait ›) over a 2×2 of mini gauges. Built once
 // and updated in place every second, so keyboard focus and a click in progress survive the ticks.
@@ -106,7 +106,7 @@ function miniMonitor() {
   mm.model.textContent = j ? modelName(j.model) + (running.length > 1 ? ` · +${running.length - 1} running` : "") : "";
   mm.waiting.textContent = waiting ? `${waiting} waiting ›` : "Queue ›";
   mm.waiting.hidden = !j && !waiting;
-  mm.waiting.title = "Open the queue: reorder or cancel jobs";
+  mm.waiting.title = "Open the queue: reorder or stop jobs";
   if (!s) return;
   setGauge(mm.g.gpu, (s.gpu_util ?? 0) / 100, `${s.gpu_util ?? 0}%`, "GPU");
   setGauge(mm.g.vram, (s.gpu_mem_used ?? 0) / s.gpu_limit, `${gig(s.gpu_mem_used ?? 0)} G`, `VRAM · ${gig(s.gpu_limit)}`);
@@ -145,7 +145,7 @@ async function crashNotice() {
   const c = await api.crash().catch(() => null);
   const el = document.getElementById("crash");
   if (!c) return;
-  const jobs = c.jobs.map((j) => `${WHAT[j.kind] || j.kind} (${[j.model, j.fast && "Fast", j.size].filter(Boolean).join(", ")})`);
+  const jobs = c.jobs.map((j) => `${WHAT[j.kind] || j.kind} (${[modelName(j.model), j.fast && "Fast", j.size].filter(Boolean).join(", ")})`);
   el.replaceChildren(
     h("span", {}, `${brandName()} stopped unexpectedly last time${jobs.length ? ` while making ${jobs.join(" and ")}` : ""}.`),
     h("span", { class: "acts" },

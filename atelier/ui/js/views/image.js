@@ -20,7 +20,7 @@ const measure = (build) => {
 };
 
 export function imageView() {
-  const go = h("button", { class: "btn primary" });
+  const go = h("button", { class: "btn primary make" });
   const controls = h("div", { class: "controls" });
   const reuse = (job) => { restore(form, { edit_image: null, style: "", ...job.params, prompt: plainPrompt(job.params), ...(job.params.extend && { image: null }), avatars: teamOf(job.params), model: job.model }, SIZES); measure(build); build(); };
   const recent = recentPanel("image", form, SIZES, { reuse, rebuild: () => build(),

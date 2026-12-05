@@ -1,6 +1,7 @@
 // Small DOM helpers shared by all views. No framework: `h(tag, props, ...children)` builds elements.
 
 import { api, likeness, state, teamOf } from "./store.js";
+import { modelName } from "./kit.js";
 import { useButtons } from "./views/studio.js";
 
 export function h(tag, props = {}, ...children) {
@@ -156,7 +157,7 @@ export function lightbox(job, { onReuse, index = 0 } = {}) {
       .map(([id, x]) => `${teamOf(p).length > 1 ? `${state.avatars.find((a) => a.id === id)?.name || "?"} ` : ""}${x == null ? "no face" : x.toFixed(2)}`).join(" · ")).join(", ")],
     ["Face lock", p.face_lock_note],
     ["Extend", p.extend_note],
-    ["Model", job.model], ["Seed", p.seed], ["Size", p.width && `${p.width}×${p.height}`],
+    ["Model", modelName(job.model)], ["Seed", p.seed], ["Size", p.width && `${p.width}×${p.height}`],
     ["Steps", p.steps], ["Time", duration(job)], ["Created", new Date(job.created * 1000).toLocaleString()],
   ].filter(([, v]) => v != null && v !== "");
   const go = (d) => { close(); lightbox(job, { onReuse, index: (index + d + job.outputs.length) % job.outputs.length }); };
