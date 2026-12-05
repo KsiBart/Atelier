@@ -481,6 +481,9 @@ def test_other_devices_only_when_shared_only_allowed_routes_and_with_the_key():
         assert phone.get("/api/settings").status_code == 403  # never settings, updates or the Mac itself
         assert phone.get("/assets/samples/index.json").status_code != 403  # example inputs: listed for the phone too
         assert phone.get("/index.html").status_code == 403  # but not the Mac app's own UI
+        from atelier.server import _lan_allowed  # httpx resolves ../ before sending: check the guard's own reading of a raw path
+
+        assert not _lan_allowed("GET", "/brand/../js/store.js") and not _lan_allowed("GET", "/assets/samples/../../index.html")
         assert phone.post("/api/updates/apply").status_code == 403
         job = phone.post("/api/jobs", json=body).json()
         assert wait(job["id"])["state"] == "done"

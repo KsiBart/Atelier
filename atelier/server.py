@@ -126,6 +126,8 @@ LOOPBACK = {"127.0.0.1", "::1", "testclient"}
 
 def _lan_allowed(method: str, path: str) -> bool:
     """What another device may do: generate, watch, list, open, delete results. Never settings, updates or the Mac."""
+    if any(seg in (".", "..") for seg in path.split("/")):  # /brand/../index.html: StaticFiles would resolve it past the prefix
+        return False
     if method == "GET" and (path in ("/api/info", "/api/models", "/api/system", "/api/jobs", "/api/prompts", "/api/avatars") or path.startswith(("/api/jobs/", "/api/avatars/", "/outputs/", "/uploads/", "/avatars/", "/assets/samples/", "/brand/"))):
         return True
     return (
