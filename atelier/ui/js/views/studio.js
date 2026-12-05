@@ -264,7 +264,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
           : `${at + 1} / ${sel.outputs.length}${hasLive(sel) ? " · more rendering" : ""}`),
       ].filter(Boolean)); // Element.append would print false as text
     if (!toolKey) tools = null;
-    bar.replaceChildren(...[tools?.el, line?.({ sel, running, active, waiting })].filter(Boolean));
+    const barKids = [tools?.el, line?.({ sel, running, active, waiting })].filter(Boolean); // the same toolbar stays put: its focus (the Extend panel's field) survives
+    if (barKids.length !== bar.children.length || barKids.some((x, i) => bar.children[i] !== x)) bar.replaceChildren(...barKids);
     if (barFocus && !bar.contains(document.activeElement)) [...bar.querySelectorAll("button, a")].find((x) => (x.getAttribute("aria-label") || x.textContent) === barFocus)?.focus();
     // a failed run says why in a card that stays until closed (or the next run of this screen)
     const failed = jobs[0]?.state === "error" && !/^Stopped\b/.test(jobs[0].error || "") && !dismissed.has(jobs[0].id) ? jobs[0] : null;
