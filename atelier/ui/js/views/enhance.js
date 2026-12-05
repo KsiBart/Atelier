@@ -187,7 +187,7 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
       h("header", { class: "enh-head" }, icon("sparkle"), h("h3", {}, title), p && pill(null, { label: p[0], tone: p[1] }),
         h("span", { class: "enh-meta", title: s.model ? `Model: ${s.model}` : null }, meta.filter(Boolean).flatMap((m, i) => [i ? " · " : "", m])),
         button("quiet", "", { icon: "close", compact: true, title: s.state === "loading" ? "Stop (esc)" : "Keep mine (esc)", onClick: () => close() })),
-      body, chipRows, h("footer", { class: "enh-foot" }, foot), said);
+      body, chipRows || "", h("footer", { class: "enh-foot" }, foot), said); // native replaceChildren prints false: only video has chip rows
     card.dataset.state = s.state;
     card.hidden = false;
     said.textContent = s.state === "loading" ? "" : title;

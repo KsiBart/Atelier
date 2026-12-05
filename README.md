@@ -122,11 +122,12 @@ DeNoir Studio gives you uncensored local models. FaceFusion's own content filter
 
 ## Roadmap
 
-- [ ] Image editing with Qwen-Image 2.1 Edit (two-reference edits, background removal)
-- [ ] SeedVR2 upscaling for images and video
+- [x] Edit your own photo, Extend, and remove the background (Qwen-Image 2.1 edit, BiRefNet)
+- [x] SeedVR2 upscaling for images
+- [x] Signed and notarized DMG (Python and the engines install on first launch)
+- [ ] SeedVR2 upscaling for video
 - [ ] More image models from mflux: FLUX.2, FLUX.3, Z-Image, Krea 2
 - [ ] LoRA library
-- [ ] Self-contained signed `.app` / DMG release (no uv needed)
 
 ## Contributing
 

@@ -209,7 +209,7 @@ export function confirmSheet({ title, text = "", ok = "Delete", danger = true, e
   return new Promise((done) => {
     const dlg = h("dialog", { class: "sheet", "aria-labelledby": "sheet-title" });
     const end = (yes) => { dlg.close(); dlg.remove(); done(yes); };
-    dlg.append(h("h2", { id: "sheet-title" }, title), text && h("p", {}, text), ...[extra].flat().filter(Boolean),
+    dlg.append(h("h2", { id: "sheet-title" }, title), text ? h("p", {}, text) : "", ...[extra].flat().filter(Boolean),
       h("div", { class: "sheet-acts" },
         button("secondary", "Cancel", { onClick: () => end(false) }),
         button(danger ? "danger" : "primary", ok, { onClick: () => end(true), cls: danger ? "bt-secondary" : "" })));
