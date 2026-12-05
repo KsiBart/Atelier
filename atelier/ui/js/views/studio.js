@@ -93,7 +93,8 @@ function resultActions(screen, job, index, onReuse, actions) {
   const squeeze = (x) => button("secondary", x.label, { icon: x.icon, title: x.title || x.label, onClick: x.run, cls: "bt-squeeze" });
   return { buttons: [up, squeeze(a.bg), extend, h("span", { class: "bar-sep", "aria-hidden": "true" }), { ...a.edit, label: "Edit…" }, squeeze(a.animate)],
     after: [pop],
-    more: [{ ...a.refine, kbd: "⌘R" }, a.swap, "-", a.copy && { ...a.copy, kbd: "⇧⌘C" }, { ...a.finder, kbd: "⌥⌘R" }, a.reuse && { ...a.reuse, kbd: "⌘↑" }],
+    more: [{ label: "Open large", icon: "fullscreen", kbd: "Space", title: "The picture large, with its details (Space on the picture or its tile)", run: () => lightbox(job, { onReuse, index }) }, "-",
+      { ...a.refine, kbd: "⌘R" }, a.swap, "-", a.copy && { ...a.copy, kbd: "⇧⌘C" }, { ...a.finder, kbd: "⌥⌘R" }, a.reuse && { ...a.reuse, kbd: "⌘↑" }],
     caption: [plainPrompt(p), modelName(job.model), p.width && p.height && `${p.width}×${p.height}`, seed != null && `seed ${seed}`, duration(job)].filter(Boolean) };
 }
 // The lightbox's two groups (board 1-lightbox-details): the same words and icons as the result toolbar
@@ -173,6 +174,10 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
   const bar = h("div", { class: "result-slot" }); // the result toolbar, under the picture
   const notes = h("div", { class: "stage-notes" }); // the error card and the progress card
   const strip = h("div", { class: "strip", role: "listbox", "aria-label": "Results", "aria-orientation": "horizontal" });
+  strip.addEventListener("keydown", (e) => { // Quick Look: Space on a focused tile opens its result large (↩ still picks it); before rovingFocus's handler
+    const j = e.key === " " && e.target.matches?.(".thumb") ? state.jobs.get(e.target.dataset.id) : null;
+    if (j?.outputs.length) { e.preventDefault(); e.stopImmediatePropagation(); lightbox(j, { onReuse, index: 0 }); }
+  });
   let shown = null; // the result on the canvas, kept across renders: a playing video must not restart
   let tools = null; // its toolbar, kept while the result and its state stay: an open menu or focus survives progress ticks
   const thumbs = new Map(); // strip pictures by path, kept across renders for the same reason
@@ -228,6 +233,10 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
         m.classList.add("result");
         if (sel.kind === "remove_background") m.classList.add("cutout");
         m.ondblclick = () => lightbox(sel, { onReuse, index: at });
+        if (!vid && !isVideo(sel.outputs[at])) { // Quick Look: Space (or ↩) on the focused picture opens it large; a video keeps Space for play
+          Object.assign(m, { tabIndex: 0, onkeydown: (e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); lightbox(sel, { onReuse, index: at }); } } });
+          m.setAttribute("aria-label", `${plainPrompt(sel.params) || "Result"} · Space opens it large`);
+        }
         shown = { key, els: [vid ? player(m) : m] };
       }
       stage.append(...shown.els);
