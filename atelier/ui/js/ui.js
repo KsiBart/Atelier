@@ -142,16 +142,27 @@ export function slider(label, obj, key, { min, max, step = 1, fmt = (v) => v }) 
   return h("div", { class: "field" }, h("label", {}, label, out), input);
 }
 
+const HEART_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20s-7.5-4.6-7.5-10.2A4.3 4.3 0 0 1 12 7.1a4.3 4.3 0 0 1 7.5 2.7C19.5 15.4 12 20 12 20z"/></svg>';
+
 // A result full size with its details in plain words (board 1-lightbox-details): ✕ Close (esc), "2 of 9 · ← →", the
 // prompt with Copy, Reuse settings as the main button, Download and Show in Finder, the details, the toolbar's two
 // groups of actions, Move to Trash last (with Undo).
-export function lightbox(job, { onReuse, index = 0, back = document.activeElement } = {}) {
+// From the Gallery (Quick Look, board G3): `open` {label(job), run(job, index)} is the main button instead of Reuse
+// settings ("Open in Image"); `walk` {list() -> jobs as shown, label(job) -> "Today", onMove(job), focus(job) -> element to
+// focus on close} makes ← → step through the Gallery's results and ↑ ↓ through a run's files, with a filmstrip of the
+// neighbours; `favourite` adds the Favourite toggle (⌘L).
+export function lightbox(job, { onReuse, index = 0, back = document.activeElement, open, walk, favourite } = {}) {
   const p = job.params, many = job.outputs.length > 1, path = job.outputs[index] || "";
+  const opts = { onReuse, open, walk, favourite };
+  const list = walk ? walk.list() : [], at = list.findIndex((x) => x.id === job.id);
   const keys = (e) => {
     if (e.target.closest?.("input, textarea, .menu, .extend-pop")) return;
     if (e.key === "Escape") { e.preventDefault(); close(); }
-    else if (many && e.key === "ArrowLeft") go(-1);
-    else if (many && e.key === "ArrowRight") go(1);
+    else if (walk && (e.key === "ArrowLeft" || e.key === "ArrowRight")) { e.preventDefault(); step(e.key === "ArrowLeft" ? -1 : 1); }
+    else if (walk && many && (e.key === "ArrowUp" || e.key === "ArrowDown")) { e.preventDefault(); go(e.key === "ArrowUp" ? -1 : 1); }
+    else if (many && !walk && e.key === "ArrowLeft") go(-1);
+    else if (many && !walk && e.key === "ArrowRight") go(1);
+    else if (favourite && e.metaKey && e.key.toLowerCase() === "l") { e.preventDefault(); favBtn.click(); }
     else if (e.key === "Backspace" && e.metaKey) { e.preventDefault(); trash(); }
     else if (e.key === "Tab") { // focus stays inside
       const f = [...box.querySelectorAll("button:not(:disabled), a[href], [tabindex='0']")].filter((x) => x.offsetParent);
@@ -160,15 +171,23 @@ export function lightbox(job, { onReuse, index = 0, back = document.activeElemen
     } else return;
     e.stopPropagation();
   };
-  const close = (refocus = true) => { document.removeEventListener("keydown", keys, true); box.remove(); if (refocus) back?.focus?.(); };
-  const go = (d) => { close(false); lightbox(job, { onReuse, back, index: (index + d + job.outputs.length) % job.outputs.length }); }; // focus still returns to the opener
+  // walking the Gallery, focus goes to the tile of the result shown last (looked up now: the grid may have re-rendered)
+  const close = (refocus = true) => { document.removeEventListener("keydown", keys, true); box.remove(); if (refocus) (walk?.focus?.(job) || back)?.focus?.(); };
+  const go = (d) => { close(false); lightbox(job, { ...opts, back, index: (index + d + job.outputs.length) % job.outputs.length }); }; // focus still returns to the opener
+  // the next or previous result of the Gallery as filtered; nothing past either end
+  const show = (next) => { if (!next) return; close(false); walk.onMove?.(next); lightbox(next, { ...opts, back, index: 0 }); };
+  const step = (d) => at >= 0 && show(list[at + d]);
   // to the Trash, then the next picture of the run (the one that moved into this place), or close with none left
+  // (walking the Gallery: the next result instead)
   const trash = async () => {
     if (!(await trashResult(job, index))) return;
     const left = state.jobs.get(job.id);
-    if (!left?.outputs.length) return close();
+    if (!left?.outputs.length) {
+      const rest = walk ? walk.list().filter((x) => x.id !== job.id) : [];
+      return rest.length ? show(rest[Math.min(Math.max(at, 0), rest.length - 1)]) : close();
+    }
     close(false);
-    lightbox(left, { onReuse, back, index: Math.min(index, left.outputs.length - 1) });
+    lightbox(left, { ...opts, back, index: Math.min(index, left.outputs.length - 1) });
   };
   document.addEventListener("keydown", keys, true);
   const team = teamOf(p), ids = (p.identity || []).some((x) => x != null);
@@ -177,6 +196,7 @@ export function lightbox(job, { onReuse, index = 0, back = document.activeElemen
   const rows = [
     ["Model", modelName(job.model)],
     ["Size", p.width && `${p.width} × ${p.height}`],
+    ["Length", isVideo(path) && (p.duration ?? p.seconds) && fmt.duration(p.duration ?? p.seconds)],
     ["Seed", seed],
     ["Steps", job.kind === "image" && p.steps],
     ["Style", p.style],
@@ -185,28 +205,44 @@ export function lightbox(job, { onReuse, index = 0, back = document.activeElemen
     ["Likeness", ids && Object.entries(scoresOf(p, index)).map(([id, x]) => `${team.length > 1 ? `${state.avatars.find((a) => a.id === id)?.name || "?"} ` : ""}${likeness(x).word}${x == null ? "" : ` (${x.toFixed(2)})`}`).join(" · ")],
     ["Face lock", faceLockNote(job).replace(/^Face not locked · /, "Not locked · ")],
     ["Extend", p.extend_note],
-    ["Made in", [duration(job), when].filter(Boolean).join(" · ")],
+    ["Made", [when, duration(job)].filter(Boolean).join(" · ")], // as Info: "Today, 15:18 · 1 min 42 s"
   ].filter(([, v]) => v != null && v !== "" && v !== false && v !== 0);
   const { change, make } = lightboxActions(job, index, () => close(false));
   const prompt = plainPrompt(p);
-  const box = h("div", { class: `lightbox${job.kind === "remove_background" ? " cutout" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": "Result",
+  let on = !!p.favourite;
+  const favBtn = favourite && h("button", { type: "button", class: "bt bt-secondary lb-fav", "aria-pressed": String(on), title: "Favourite (⌘L)", "aria-keyshortcuts": "Meta+L",
+    html: `${HEART_ICON}<span>Favourite</span><kbd aria-hidden="true">⌘L</kbd>`,
+    onclick: () => { on = !on; favBtn.setAttribute("aria-pressed", String(on)); api.favourite(job.id, on).catch((e) => { on = !on; favBtn.setAttribute("aria-pressed", String(on)); toast(e.message, true); }); } });
+  // the neighbours as a filmstrip: where you are, and a click away
+  const strip = walk && at >= 0 && list.length > 1 && h("div", { class: "lb-film", role: "group", "aria-label": "Results nearby" },
+    list.slice(Math.max(0, at - 5), at + 6).map((x) => h("button", { type: "button", class: x.id === job.id ? "on" : "", "aria-current": x.id === job.id ? "true" : null,
+      "aria-label": plainPrompt(x.params) || x.kind, title: plainPrompt(x.params) || "", tabindex: -1, onclick: () => x.id !== job.id && show(x) },
+      h("img", { src: isVideo(x.outputs[0] || "") ? `/api/jobs/${x.id}/poster` : mediaUrl(x.outputs[0] || ""), alt: "", loading: "lazy" }))));
+  const where = walk && at >= 0 ? h("div", { class: "lb-where" }, h("b", {}, walk.label(job)), ` · ${at + 1} of ${list.length}${list.length > 1 ? " · ← → next result" : ""}`, // one result: the arrows do nothing, so no hint
+    many && ` · ${isVideo(path) ? "video" : "picture"} ${index + 1} of ${job.outputs.length} · ↑ ↓`)
+    : many && h("div", { class: "counter" }, `${index + 1} of ${job.outputs.length} · ← →`);
+  const arrows = walk ? [at > 0 && h("button", { class: "nav-arrow prev", title: "Previous result (←)", "aria-label": "Previous result", onclick: () => step(-1) }, "‹"),
+    at >= 0 && at < list.length - 1 && h("button", { class: "nav-arrow next", title: "Next result (→)", "aria-label": "Next result", onclick: () => step(1) }, "›")]
+    : many && [h("button", { class: "nav-arrow prev", title: "Previous (←)", "aria-label": "Previous", onclick: () => go(-1) }, "‹"),
+      h("button", { class: "nav-arrow next", title: "Next (→)", "aria-label": "Next", onclick: () => go(1) }, "›")];
+  const main = onReuse ? button("primary", "Reuse settings", { icon: "reuse", cls: "grow", title: "Put this result's prompt and settings back on the left", onClick: () => { close(false); onReuse(job); } })
+    : open && button("primary", open.label(job), { icon: "open", cls: "grow", title: "Open it on its screen with its prompt and settings", onClick: () => { close(false); open.run(job, index); } });
+  const box = h("div", { class: `lightbox${job.kind === "remove_background" ? " cutout" : ""}${strip ? " walk" : ""}`, role: "dialog", "aria-modal": "true", "aria-label": "Result",
     onclick: (e) => { if (e.target === box) close(); } },
     h("div", { class: "media", onclick: (e) => { if (e.target.classList.contains("media")) close(); } },
       path ? media(path, { controls: true, autoplay: true }) : h("p", {}, job.error || "No output"),
       closeEsc(() => close(), { cls: "lb-close" }),
-      many && h("div", { class: "counter" }, `${index + 1} of ${job.outputs.length} · ← →`),
-      many && h("button", { class: "nav-arrow prev", title: "Previous (←)", "aria-label": "Previous", onclick: () => go(-1) }, "‹"),
-      many && h("button", { class: "nav-arrow next", title: "Next (→)", "aria-label": "Next", onclick: () => go(1) }, "›")),
+      where, favBtn, arrows, strip),
     h("aside", {},
       prompt && h("section", {},
         h("div", { class: "lb-head" }, h("span", { class: "lb-label" }, "Prompt"),
           button("quiet", "Copy", { icon: "copy", compact: true, cls: "lb-copy", title: "Copy the prompt",
             onClick: () => navigator.clipboard.writeText(prompt).then(() => toast("Prompt copied"), (e) => toast(e.message, true)) })),
         h("p", { class: "lb-prompt" }, prompt)),
-      h("div", { class: "lb-main" },
-        onReuse && button("primary", "Reuse settings", { icon: "reuse", cls: "grow", title: "Put this result's prompt and settings back on the left", onClick: () => { close(false); onReuse(job); } }),
-        downloadButton(job, { index, cls: "bt bt-secondary bt-icon" }),
-        button("secondary", "", { icon: "finder", title: "Show in Finder", onClick: () => api.reveal(job.id).catch((e) => toast(e.message, true)) })),
+      main && h("div", { class: "lb-main" }, main),
+      // words, not two bare icons (G3)
+      h("div", { class: "lb-files" }, downloadButton(job, { index, label: "Download", cls: "bt bt-secondary" }),
+        button("secondary", "Show in Finder", { icon: "finder", onClick: () => api.reveal(job.id).catch((e) => toast(e.message, true)) })),
       h("dl", { class: "lb-details" }, rows.map(([k, v]) => h("div", {}, h("dt", {}, k), h("dd", {}, String(v))))),
       change.length > 0 && h("section", {}, h("h3", { class: "lb-label" }, "Change this picture"), h("div", { class: "lb-grid" }, change)),
       make.length > 0 && h("section", {}, h("h3", { class: "lb-label" }, "Make something new"), h("div", { class: "lb-grid" }, make)),

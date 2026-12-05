@@ -320,10 +320,10 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
           j.id === sel?.id && h("span", { class: "check", "aria-label": "Shown" }),
           tile && tile(j).info,
           badge(j),
-          // one bottom row: age · model gives way to the "n · Compare" chip, so neither covers the likeness badge on top
-          h("span", { class: "thumb-foot" }, !tile && !busy && h("span", { class: "badge meta" }, look.meta?.(j) || `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
-            j.outputs.length > 1 && !busy && h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${j.outputs.length} · Compare`)),
-          busy && j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
+          // the bottom row: age · model; on a run of several the 28 px "Compare n" button takes the row instead (G2)
+          h("span", { class: "thumb-foot" }, !tile && !busy && h("span", { class: "badge meta" }, look.meta?.(j) || `${ago(j.finished || j.created)} · ${shortModel(j.model)}`)),
+          j.outputs.length > 1 && (busy ? h("span", { class: "count" }, j.outputs.length)
+            : button("secondary", `Compare ${j.outputs.length}`, { compact: true, cls: "compare-btn", title: "Compare this run's images side by side", onClick: (e) => { e.stopPropagation(); openCompare(j); } })),
           busy && h("span", { class: "live" }, pct(j.progress)))];
       }),
     );

@@ -8,7 +8,7 @@
 //   makeRow(btn, reason) -> <div>          the Make button with its one-line reason under it;
 //       row.setReason(text, disabled): "Install a video model first" (disabled) or "One job is running · this one joins the queue".
 //   icon(name) -> <span>                    ICONS: more, download, trash, stop, queue, alert, close, plus, image, video, face,
-//       upscale, cutout, extend, edit, animate, refine, swap, copy, finder, reuse, info, chevron, sparkle
+//       upscale, cutout, extend, edit, animate, refine, swap, copy, finder, reuse, info, open, chevron, sparkle
 //   moreMenu(items, opts) -> <button>      the ⋯ icon button ("More"). items: [{label, icon, run, kbd, title, disabled, danger, href}]
 //       or "-" for a separator, or a function returning that list (read when it opens). opts {trash, remove, compact, label}:
 //       trash: run | {run, disabled, title} adds "Move to Trash ⌘⌫" last, separated, red (files; follow with trashResult's
@@ -78,7 +78,7 @@ export const ICONS = {
   face: svg('<circle cx="12" cy="9" r="4"/><path d="M4.5 20c1.2-3.6 4-5.6 7.5-5.6s6.3 2 7.5 5.6"/>'),
   // result actions (the Image boards): change this picture / make something new
   upscale: svg('<path d="M4 14v6h6M20 10V4h-6M4 20l7-7M20 4l-7 7"/>'),
-  cutout: svg('<path d="M12 3a5 5 0 0 1 5 5c0 3-2 5-2 7H9c0-2-2-4-2-7a5 5 0 0 1 5-5zM9 19h6M10 22h4"/>'),
+  cutout: svg('<path d="M4 4h4M4 4v4M20 4h-4M20 4v4M4 20h4M4 20v-4M20 20h-4M20 20v-4"/><circle cx="12" cy="11" r="3"/>'), // the Gallery badge's cut-out (was a bulb)
   extend: svg('<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M3 9V3h6M21 15v6h-6M3 15v6h6M21 9V3h-6"/>'),
   edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
   animate: svg('<path d="M7 5v14l11-7z"/>'),
@@ -88,6 +88,7 @@ export const ICONS = {
   finder: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16M8 9v1M16 9v1M8 15c2 1.5 6 1.5 8 0"/>'),
   reuse: svg('<path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
+  open: svg('<path d="M14 4h6v6M20 4l-8 8M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>'), // Open in <screen>
   chevron: svg('<path d="m6 9 6 6 6-6"/>'),
   sparkle: svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.5 2.5M15.9 15.9l2.5 2.5M5.6 18.4l2.5-2.5M15.9 8.1l2.5-2.5"/>'), // the prompt helper
   play: svg('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>'),
