@@ -109,6 +109,9 @@ def _call(address: str, path: str, timeout: float, body: dict | None = None) -> 
                                               "again, or allow more time in Settings › Prompt helper.") from None
         raise HelperError(502, "unreachable", f"Nothing answers at {_where(address)}. Is the helper server running? Check "
                                               "the address in Settings › Prompt helper.") from None
+    except http.client.RemoteDisconnected:  # before the HTTPException and OSError branches: it is both
+        raise HelperError(502, "error", f"The helper at {_where(address)} closed the connection without answering. It may "
+                                        "have stopped or run out of memory: try again.") from None
     except http.client.HTTPException as e:  # IncompleteRead: the connection closed partway through the answer
         raise HelperError(502, "error", f"The helper at {_where(address)} stopped partway through its answer. Try again.") from None
     except (OSError, ValueError) as e:  # a reset connection, or an answer that is not JSON

@@ -213,3 +213,9 @@ def test_an_answer_cut_off_partway_is_a_502_in_plain_words(helper):
     Fake.broken = "partial"
     r = enhance()
     assert r.status_code == 502 and r.json()["state"] == "error" and "partway" in r.json()["detail"]
+
+
+def test_a_helper_that_closes_without_answering_is_not_called_unreadable(helper):
+    Fake.broken = "silent"
+    r = enhance()
+    assert r.status_code == 502 and "without answering" in r.json()["detail"] and "cannot read" not in r.json()["detail"]
