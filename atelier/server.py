@@ -74,6 +74,7 @@ Static
 import asyncio
 import json
 import hmac
+import math
 import os
 import re
 import shutil
@@ -150,6 +151,20 @@ class LanGuard:
 
 
 app.add_middleware(LanGuard)
+
+
+async def _body(request: Request, empty_ok: bool = False) -> dict:
+    """The request's JSON object, or 400 (bad JSON, not an object): never a 500 from a client's typo."""
+    raw = await request.body()
+    if empty_ok and not raw.strip():
+        return {}
+    try:
+        body = json.loads(raw)
+    except ValueError:
+        raise HTTPException(400, "body: a JSON object") from None
+    if not isinstance(body, dict):
+        raise HTTPException(400, "body: a JSON object")
+    return body
 
 
 @app.get("/api/crash")
@@ -258,6 +273,8 @@ def _create_job(body: dict) -> dict:
         raise HTTPException(400, "prompt is required")
     if body.get("kind") == "upscale" and (not params.get("image") or params.get("scale", 2) not in (2, 4)):
         raise HTTPException(400, "upscale needs an image and scale 2 or 4")
+    if body.get("kind") == "faceswap" and not (params.get("source") and params.get("target")):
+        raise HTTPException(400, "faceswap needs a source (the face) and a target")
     if body.get("kind") == "remove_background" and not params.get("image"):
         raise HTTPException(400, "remove_background needs an image")
     model = _model(body.get("model", ""))
@@ -406,6 +423,8 @@ def untrash_outputs(job_id: str, body: dict):
         raise HTTPException(404, "nothing to undo")
     try:
         return asdict(queue.restore(token))
+    except KeyError:  # used already, or the run was deleted since
+        raise HTTPException(404, "nothing to undo") from None
     except FileNotFoundError as e:
         raise HTTPException(410, f"{e}; it may have been emptied") from None
 
@@ -550,8 +569,7 @@ def get_avatar(avatar_id: str):
 
 @app.post("/api/avatars")
 async def create_avatar(request: Request):
-    body = await request.json()
-    return await asyncio.to_thread(_create_avatar, body if isinstance(body, dict) else {})
+    return await asyncio.to_thread(_create_avatar, await _body(request))
 
 
 def _create_avatar(body: dict) -> dict:
@@ -586,8 +604,7 @@ def _create_avatar(body: dict) -> dict:
 
 @app.post("/api/avatars/detect")
 async def detect_people(request: Request):
-    body = await request.json()
-    return await asyncio.to_thread(_detect_people, body if isinstance(body, dict) else {})
+    return await asyncio.to_thread(_detect_people, await _body(request))
 
 
 def _detect_people(body: dict) -> dict:
@@ -608,8 +625,7 @@ def accept_avatar(avatar_id: str):
 
 @app.patch("/api/avatars/{avatar_id}")
 async def patch_avatar(avatar_id: str, request: Request):
-    body = await request.json()
-    return await asyncio.to_thread(_patch_avatar, avatar_id, body if isinstance(body, dict) else {})
+    return await asyncio.to_thread(_patch_avatar, avatar_id, await _body(request))
 
 
 def _patch_avatar(avatar_id: str, body: dict) -> dict:
@@ -630,7 +646,7 @@ def _patch_avatar(avatar_id: str, body: dict) -> dict:
 
 @app.post("/api/avatars/{avatar_id}/draw")
 async def draw_avatar(avatar_id: str, request: Request):
-    body = await request.json() if await request.body() else {}
+    body = await _body(request, empty_ok=True)
     a = _avatar(avatar_id)
     if a["state"] == "creating":
         raise HTTPException(409, "already being drawn")
@@ -730,7 +746,7 @@ def _prompt_entries(data, kind: str) -> list[dict]:
 
 
 @app.get("/api/prompts")
-def prompts():
+def prompts(request: Request):
     builtin, error = json.loads(BUILTIN_PROMPTS.read_text()), None
     try:
         mine = json.loads(USER_PROMPTS.read_text()) if USER_PROMPTS.exists() else {}
@@ -740,7 +756,11 @@ def prompts():
     return {kind: _prompt_entries(mine, kind) + _prompt_entries(builtin, kind) for kind in ("image", "video")} | {
         "styles": [{"label": e["label"], "suffix": e["suffix"]} for e in builtin.get("styles", [])],
         "presets": {kind: _prompt_entries(presets, kind) for kind in ("image", "video")},
-        "user_file": str(USER_PROMPTS), "error": error}
+        "user_file": str(USER_PROMPTS) if _local(request) else None, "error": error}  # the path holds the Mac's user name
+
+
+def _local(request: Request) -> bool:
+    return (request.client.host if request.client else "") in LOOPBACK
 
 
 def _user_prompts() -> dict:
@@ -754,8 +774,11 @@ def _user_prompts() -> dict:
     return data
 
 
+_prompts_lock = threading.Lock()  # read, change, write: two saves at once must not drop one
+
+
 def _write_user_prompts(data: dict) -> None:
-    tmp = USER_PROMPTS.with_suffix(".tmp")
+    tmp = USER_PROMPTS.with_name(f".{USER_PROMPTS.stem}-{uuid.uuid4().hex[:8]}.tmp")
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
     tmp.replace(USER_PROMPTS)
 
@@ -772,27 +795,35 @@ def save_preset(body: dict):
         raise HTTPException(400, "prompt: text, at most 4000 characters")
     if not isinstance(params, dict) or len(params) > 30 or any(
             not isinstance(k, str) or k.startswith("_") or not (v is None or isinstance(v, (str, int, float, bool))) or len(str(v)) > 200
+            or (isinstance(v, float) and not math.isfinite(v))  # NaN / Infinity would break reading the file back
             for k, v in params.items()):
         raise HTTPException(400, "params: an object of plain settings (text, numbers, true/false)")
-    data = _user_prompts()
-    presets = data.setdefault("presets", {})
-    if not isinstance(presets, dict):
-        raise HTTPException(409, f'"presets" in {USER_PROMPTS.name} is not an object')
-    entry = {"label": label.strip(), "prompt": prompt, "negative_prompt": str(body.get("negative_prompt") or ""), "params": params}
-    presets[kind] = [e for e in presets.get(kind) or [] if not (isinstance(e, dict) and e.get("label") == entry["label"])] + [entry]
-    _write_user_prompts(data)
+    negative = body.get("negative_prompt") or ""
+    if not isinstance(negative, str) or len(negative) > 4000:
+        raise HTTPException(400, "negative_prompt: text, at most 4000 characters")
+    entry = {"label": label.strip(), "prompt": prompt, "negative_prompt": negative, "params": params}
+    with _prompts_lock:
+        data = _user_prompts()
+        presets = data.setdefault("presets", {})
+        if not isinstance(presets, dict) or not isinstance(presets.get(kind) or [], list):
+            raise HTTPException(409, f'"presets" in {USER_PROMPTS.name} is not an object of lists')
+        presets[kind] = [e for e in presets.get(kind) or [] if not (isinstance(e, dict) and e.get("label") == entry["label"])] + [entry]
+        _write_user_prompts(data)
     return entry
 
 
 @app.delete("/api/prompts/presets")
 def delete_preset(kind: str, label: str):
-    data = _user_prompts()
-    presets = data.get("presets") if isinstance(data.get("presets"), dict) else {}
-    keep = [e for e in presets.get(kind) or [] if not (isinstance(e, dict) and e.get("label") == label)]
-    if len(keep) == len(presets.get(kind) or []):
-        raise HTTPException(404, "no such preset")
-    presets[kind] = keep
-    _write_user_prompts(data)
+    with _prompts_lock:
+        data = _user_prompts()
+        presets = data.get("presets") if isinstance(data.get("presets"), dict) else {}
+        if not isinstance(presets.get(kind) or [], list):
+            raise HTTPException(409, f'"presets" in {USER_PROMPTS.name} is not an object of lists')
+        keep = [e for e in presets.get(kind) or [] if not (isinstance(e, dict) and e.get("label") == label)]
+        if len(keep) == len(presets.get(kind) or []):
+            raise HTTPException(404, "no such preset")
+        presets[kind] = keep
+        _write_user_prompts(data)
     return {"ok": True}
 
 
@@ -863,7 +894,7 @@ def hf_status():
 
 @app.post("/api/hf/login")
 async def hf_login(request: Request):
-    token = (await request.json()).get("token", "").strip()
+    token = str((await _body(request)).get("token") or "").strip()
     if not token.startswith("hf_"):
         raise HTTPException(400, "a Hugging Face token starts with hf_")
     try:
@@ -933,7 +964,7 @@ async def events(ws: WebSocket):
 
 
 def _model(model_id: str):
-    if model_id not in models.BY_ID:
+    if not isinstance(model_id, str) or model_id not in models.BY_ID:
         raise HTTPException(404, f"unknown model {model_id}")
     return models.BY_ID[model_id]
 

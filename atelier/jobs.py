@@ -120,8 +120,11 @@ class Queue:
         if not job:
             return
         if index is not None and (len(job.outputs) > 1 or job.state == "running"):  # a run still rendering keeps going
-            _unlink(job.outputs.pop(index))
-            self._rewrite_history()
+            with self._cv:  # never between a trash()'s check and its move
+                if not 0 <= index < len(job.outputs):
+                    return
+                _unlink(job.outputs.pop(index))
+                self._rewrite_history()
             self._publish(job)
             return
         if job.state in ("queued", "running"):
@@ -154,49 +157,65 @@ class Queue:
 
     def trash(self, job_id: str, indices: list[int]) -> str:
         """Move outputs `indices` of a finished run to the Trash (recoverable, Finder's Put Back works too); the job keeps
-        the others, so at least one must stay. Returns an undo token for restore(), valid while this copy runs."""
-        job = self.jobs.get(job_id)
-        if not job:
-            raise KeyError(job_id)
-        picked = sorted(set(indices))
-        if job.state in ("queued", "running"):
-            raise ValueError("the run is still going; wait for it to finish")
-        if not picked or picked[0] < 0 or picked[-1] >= len(job.outputs) or len(picked) >= len(job.outputs):
-            raise ValueError(f"indices: some of 0..{len(job.outputs) - 1}, keeping at least one")
-        moved = []
-        try:
-            for i in picked:
-                moved.append((i, job.outputs[i], to_trash(config.OUTPUTS / job.outputs[i])))
-        finally:  # what moved is out of the job even if a later file failed, and can still be undone
-            gone = {i for i, _, _ in moved}
-            job.outputs = [rel for i, rel in enumerate(job.outputs) if i not in gone]
-            token = uuid.uuid4().hex[:12]
-            self._undo[token] = (job_id, moved)
-            self._rewrite_history()
-            self._publish(job)
+        the others, so at least one must stay. A video's poster goes with it. Returns an undo token for restore(), valid
+        while this copy runs."""
+        with self._cv:  # check, move and change the run in one go: a delete of one output meanwhile would shift the indices
+            job = self.jobs.get(job_id)
+            if not job:
+                raise KeyError(job_id)
+            picked = sorted(set(indices))
+            if job.state in ("queued", "running"):
+                raise ValueError("the run is still going; wait for it to finish")
+            if not picked or picked[0] < 0 or picked[-1] >= len(job.outputs) or len(picked) >= len(job.outputs):
+                raise ValueError(f"indices: some of 0..{len(job.outputs) - 1}, keeping at least one")
+            moved = []  # (index, output, where it went in the Trash, where its poster went or None)
+            try:
+                for i in picked:
+                    poster = posters.path_for(config.OUTPUTS / job.outputs[i])
+                    where = to_trash(config.OUTPUTS / job.outputs[i])
+                    moved.append((i, job.outputs[i], where, to_trash(poster) if poster.exists() else None))
+            finally:  # what moved is out of the job even if a later file failed, and can still be undone
+                gone = {m[0] for m in moved}
+                job.outputs = [rel for i, rel in enumerate(job.outputs) if i not in gone]
+                token = uuid.uuid4().hex[:12]
+                self._undo[token] = (job_id, moved)
+                self._rewrite_history()
+        self._publish(job)
         return token
 
     def restore(self, token: str) -> Job:
-        """Undo a trash(): the files come back from the Trash to their places in the run."""
-        if token not in self._undo:
-            raise KeyError(token)
-        job_id, moved = self._undo[token]
-        job = self.jobs.get(job_id)
-        if not job:
-            raise KeyError(job_id)
-        if missing := [rel for _, rel, where in moved if not where.exists()]:
-            raise FileNotFoundError(f"{len(missing)} file(s) are no longer in the Trash")
-        del self._undo[token]
-        for i, rel, where in sorted(moved):
-            shutil.move(where, config.OUTPUTS / rel)
-            job.outputs.insert(min(i, len(job.outputs)), rel)
-        self._rewrite_history()
-        self._publish(job)
+        """Undo a trash(): the files come back from the Trash to their places in the run. KeyError for an unknown or
+        used token, or a run deleted since; FileNotFoundError if the Trash was emptied. What came back stays back, and
+        the token then only covers the rest."""
+        with self._cv:
+            if token not in self._undo:
+                raise KeyError(token)
+            job_id, moved = self._undo[token]
+            job = self.jobs.get(job_id)
+            if not job:
+                raise KeyError(job_id)
+            if missing := [m[1] for m in moved if not m[2].exists()]:
+                raise FileNotFoundError(f"{len(missing)} file(s) are no longer in the Trash")
+            try:
+                for m in sorted(moved):
+                    i, rel, where, poster = m
+                    shutil.move(where, config.OUTPUTS / rel)
+                    job.outputs.insert(min(i, len(job.outputs)), rel)
+                    moved.remove(m)
+                    if poster and poster.exists():
+                        shutil.move(poster, posters.path_for(config.OUTPUTS / rel))
+                del self._undo[token]
+            finally:
+                self._rewrite_history()
+                self._publish(job)
         return job
 
     def update(self, job: Job) -> None:
         """Record a change to a finished job (a favourite, a backfilled duration) and tell every window."""
-        self._append(job)
+        with self._cv:
+            if self.jobs.get(job.id) is not job:  # deleted meanwhile: writing it would bring it back at the next start
+                return
+            self._append(job)
         self._publish(job)
 
     def listen(self, fn) -> None:

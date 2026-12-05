@@ -1,5 +1,6 @@
 """API + queue tests with a fake engine and a temporary home folder. No models, runs in seconds."""
 
+import json
 import os
 import shutil
 import sys
@@ -1171,3 +1172,52 @@ def test_favourite_a_run_and_it_survives_a_restart():
     assert "favourite" not in client.post(f"/api/jobs/{job['id']}/favourite", json={"on": False}).json()["params"]
     assert client.post(f"/api/jobs/{job['id']}/favourite", content=b"nope").status_code == 400
     assert client.post("/api/jobs/missing/favourite", json={"on": True}).status_code == 404
+
+
+def test_malformed_avatar_and_job_bodies_get_a_400_not_a_500():
+    for method, path in (("POST", "/api/avatars"), ("POST", "/api/avatars/detect"), ("PATCH", "/api/avatars/0123456789ab"),
+                         ("POST", "/api/hf/login")):
+        for raw in (b"{", b"", b"\xff\xfe", b"[1]"):
+            assert client.request(method, path, content=raw, headers={"content-type": "application/json"}).status_code == 400, (path, raw)
+    for body in ({"kind": "image", "model": ["x"], "params": {"prompt": "a"}},
+                 {"kind": "faceswap", "model": "facefusion", "params": {}},
+                 {"kind": "video", "model": "ltx-2.5", "params": {"prompt": "a", "avatar": "0123456789ab", "image_model": []}}):
+        assert client.post("/api/jobs", json=body).status_code in (400, 404, 409)
+
+
+def test_undo_after_the_run_is_deleted_is_a_404_and_a_video_takes_its_poster(monkeypatch, tmp_path):
+    from atelier import jobs, posters
+    from atelier.server import queue
+
+    trash = tmp_path / "Trash"
+    trash.mkdir()
+    monkeypatch.setattr(jobs, "to_trash", lambda p: Path(shutil.move(p, trash / p.name)))
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "c", "count": 2}}).json()["id"])
+    poster = posters.path_for(config.OUTPUTS / job["outputs"][1])
+    poster.write_bytes(b"jpg")  # as a video output would have
+    r = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [1]}).json()
+    assert not poster.exists() and (trash / poster.name).exists()
+    assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).status_code == 200
+    assert poster.exists()  # back with its video
+    r = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [1]}).json()
+    client.delete(f"/api/jobs/{job['id']}")
+    assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": r["undo"]}).status_code == 404
+    stale = queue.jobs.get(job["id"]) or jobs.Job(kind="image", model="qwen-image-2.1", params={}, id=job["id"])
+    queue.update(stale)  # a favourite or poster backfill landing after the delete
+    assert job["id"] not in config.JOBS_FILE.read_text()
+
+
+def test_presets_refuse_non_finite_numbers_and_never_drop_a_bad_kind_list():
+    from atelier import server
+
+    body = {"kind": "image", "label": "P", "prompt": "a"}
+    try:
+        for bad in ({"params": {"w": float("nan")}}, {"params": {"w": float("inf")}}, {"negative_prompt": ["x"]}, {"negative_prompt": "n" * 4001}):
+            assert client.post("/api/prompts/presets", content=json.dumps(body | bad), headers={"content-type": "application/json"}).status_code == 400
+        assert client.get("/api/prompts").status_code == 200
+        server.USER_PROMPTS.write_text('{"presets": {"image": {"mine": 1}}}')
+        assert client.post("/api/prompts/presets", json=body).status_code == 409
+        assert server.USER_PROMPTS.read_text() == '{"presets": {"image": {"mine": 1}}}'
+        assert client.get("/api/prompts").json()["user_file"]  # this Mac sees the path; other devices get None (_local)
+    finally:
+        server.USER_PROMPTS.unlink(missing_ok=True)

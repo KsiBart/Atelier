@@ -584,7 +584,7 @@ def _cutout(a: dict, job, step, progress) -> Path:
 def start_model(p: dict) -> str:
     """The image model that draws a video's start frame: the one asked for, else the best one installed."""
     for m in (p.get("image_model"), "qwen-image-2.1", "qwen-image-2.1-turbo"):
-        if m in models.BY_ID and models.BY_ID[m].kind == "image" and models.is_installed(models.BY_ID[m]):
+        if isinstance(m, str) and m in models.BY_ID and models.BY_ID[m].kind == "image" and models.is_installed(models.BY_ID[m]):
             return m
     raise RuntimeError("An avatar video needs Qwen-Image 2.1 for its start frame. Install it from the Models screen.")
 
