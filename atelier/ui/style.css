@@ -556,6 +556,17 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .g-page h1 { font-size: 26px; line-height: 32px; font-weight: 700; letter-spacing: -.01em; }
 .g-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 14px 0 18px; }
 .g-toolbar .grow { flex: 1; }
+/* G1: the head (title, toolbar, tokens) stays pinned and frosted while the grid scrolls; the day line joins the title */
+.g-page { --g-pr: 34px; padding-top: 0; scroll-padding-top: 140px; } /* a tile reached by the keyboard is never under the pinned head */
+.g-head { position: sticky; top: 0; z-index: 5; margin: 0 calc(-1 * var(--g-pr)) 0 -34px; padding: 30px var(--g-pr) 0 34px; } /* the page's top padding lives here: sticky stops at the padding edge */
+.g-title { display: flex; align-items: baseline; gap: 12px; min-width: 0; }
+.g-title h1 { margin: 0; }
+.g-now { display: none; color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.g-stuck .g-head { padding-top: 14px; padding-bottom: 10px; margin-bottom: 18px; background: color-mix(in srgb, var(--bg) 86%, transparent); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px); border-bottom: 1px solid var(--border); }
+.g-stuck .g-title h1 { font-size: 15px; line-height: 20px; font-weight: 650; letter-spacing: 0; }
+.g-stuck .g-now { display: block; }
+.g-stuck .g-toolbar { margin: 10px 0 0; }
+.g-stuck .g-tokens:not([hidden]) { margin: 10px 0 0; }
 .g-seg { height: 32px; padding: 2px; border-radius: 9px; }
 .g-seg button { padding: 0 12px; height: 26px; white-space: nowrap; font-size: 13px; font-weight: 500; }
 .g-seg button.on { background: var(--border); color: var(--text); box-shadow: 0 1px 2px #0006; }
@@ -609,9 +620,9 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .g-split { display: grid; grid-template-columns: minmax(0, 1fr); height: 100%; }
 .g-split.g-info-on { grid-template-columns: minmax(0, 1fr) 340px; }
 .g-split > .page { min-width: 0; }
-.g-info-on .g-page { padding-right: 24px; }
-.g-info-on .g-search { width: 150px; }
-.g-info-on .g-toolbar { gap: 8px; }
+.g-info-on .g-page { padding-right: 24px; --g-pr: 24px; }
+.g-info-on .g-search { width: 156px; } /* "Search prompts" whole: the input keeps 4 px for its clear button */
+.g-info-on .g-toolbar { gap: 7px; }
 .g-info-on .g-search kbd { display: none; }
 .g-info { display: none; }
 .g-info-on .g-info { display: flex; flex-direction: column; gap: 14px; padding: 18px; background: var(--panel); border-left: 1px solid var(--border); overflow-y: auto; }

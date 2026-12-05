@@ -2,10 +2,10 @@
 // segmented control, Favourites as a toggle, the model as a popup that lights up when it filters, search with ⌘F.
 
 import { api, avatarOf, jobsOf, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, contextMenu, emptyState, fmt, friendlyError, kindLabel, modelName, moreMenu, openMenu, rovingFocus, statusText } from "../kit.js";
+import { button, contextMenu, emptyState, fmt, friendlyError, jobTime, kindLabel, modelName, moreMenu, openMenu, rovingFocus, statusText } from "../kit.js";
 import { downloadButton, h, isVideo, lightbox, media, mediaUrl, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
-import { openInStudio, plainPrompt, useIn } from "./studio.js";
+import { nth, openInStudio, plainPrompt, useIn } from "./studio.js";
 
 const svg = (body, fill = false) => `<svg viewBox="0 0 24 24" aria-hidden="true"${fill ? ' class="f"' : ""}>${body}</svg>`;
 const I = {
@@ -254,6 +254,7 @@ export function galleryView() {
     if (!j || !finished(j)) return pane.replaceChildren(head, h("p", { class: "g-info-none" }, "Select a picture or video to see its prompt, settings and files."));
     const n = j.outputs.length, i = Math.min(at, n - 1), p = j.params, out = j.outputs[i], video = isVideo(out);
     const screen = screenOf(j.kind), length = p.duration ?? p.seconds, team = teamOf(p);
+    const seed = typeof p.seed === "number" ? (p.extend ? p.seed : p.seed + nth(out)) : null; // file n of a run: the run's seed + n
     const files = h("dd", {}, `${n} ${(out.split(".").pop() || "").toUpperCase()}`);
     fileSizes(j).then((bytes) => { if (bytes) files.textContent = `${n} ${(out.split(".").pop() || "").toUpperCase()} · ${size(bytes)}`; });
     const row = (label, value) => value != null && value !== "" && value !== false && [h("dt", {}, label), h("dd", {}, value)];
@@ -271,9 +272,9 @@ export function galleryView() {
         row("Model", modelName(j.model)),
         row("People", team.length > 0 && team.map((id) => avatarOf(id)?.name || "Avatar").join(", ")),
         row("Size", p.width && p.height && `${p.width} × ${p.height}${n > 1 ? ` · ${noun(j)}` : ""}`),
-        row(p.steps ? "Seed · steps" : "Seed", p.seed != null && p.seed !== "" && [p.seed, p.steps].filter((x) => x != null).join(" · ")),
+        row(p.steps ? "Seed · steps" : "Seed", seed != null && [seed, p.steps].filter((x) => x != null).join(" · ")),
         row("Length", video && length && fmt.duration(length)),
-        row("Made", `${fmt.date(j.created)}${j.started && j.finished ? ` · took ${fmt.duration(j.finished - j.started)}` : ""}`),
+        row("Made", [fmt.date(j.created), jobTime(j)].filter(Boolean).join(" · ")), // as Quick Look: "Today, 15:18 · 18 s"
         [h("dt", {}, "Files"), files]),
       h("div", { class: "g-acts" },
         button("primary", `Open in ${SCREENS[screen] || kindLabel(j.kind)}`, { icon: I.open, onClick: () => openInStudio(j, i) }),
@@ -434,6 +435,7 @@ export function galleryView() {
       if (next) { back = tileOf(next); select(next); }
     }
     if (back) { tiles().forEach((t) => (t.tabIndex = t === back ? 0 : -1)); back.focus({ preventScroll: true }); }
+    if (stuck) pin();
   };
   const off = subscribe((w) => { if (w === "jobs") askOrder(); if (w === "jobs" || w === "models" || w === "avatars" || w === "queue") render(); });
   const keys = (e) => {
@@ -462,7 +464,21 @@ export function galleryView() {
   const doneTop = h("button", { type: "button", class: "g-tbtn act g-sel-only", onclick: () => setSelecting(false) }, "Done");
   [infoBtn, sizeBtn, searchBox].forEach((x) => x.classList.add("g-norm"));
   const toolbar = h("div", { class: "g-toolbar" }, seg, favBtn, modelBtn, h("span", { class: "grow" }), selectBtn, infoBtn, sizeBtn, searchBox, doneTop);
-  const page = h("div", { class: "page g-page" }, h("h1", {}, "Gallery"), toolbar, tokens, groups);
+  // G1: the title, toolbar and filter tokens stay pinned while the grid scrolls; pinned, the title shrinks and the
+  // day line of the day under it ("Today · 24 runs · 33 files") sits beside it
+  const now = h("span", { class: "g-now", "aria-hidden": "true" });
+  const head = h("div", { class: "g-head" }, h("div", { class: "g-title" }, h("h1", {}, "Gallery"), now), toolbar, tokens);
+  const page = h("div", { class: "page g-page" }, head, groups);
+  let stuck = false;
+  const pin = () => {
+    const y = page.scrollTop, on = stuck ? y > 8 : y > 40; // apart, so the shorter bar never flips it back
+    if (on !== stuck) { stuck = on; root.classList.toggle("g-stuck", on); }
+    if (!stuck) return;
+    const line = head.getBoundingClientRect().bottom + 1;
+    const day = [...groups.querySelectorAll(".g-day")].filter((d) => d.getBoundingClientRect().top < line).at(-1) || groups.querySelector(".g-day");
+    now.textContent = day ? [day.querySelector("h2")?.textContent, day.querySelector(".g-dh > span")?.textContent].filter(Boolean).join(" · ") : "";
+  };
+  page.addEventListener("scroll", pin, { passive: true }); // a few rects per scroll event: cheap enough
   const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, h("div", { class: "g-col" }, page, bar), pane);
   infoBtn.setAttribute("aria-pressed", String(info));
   askOrder();
