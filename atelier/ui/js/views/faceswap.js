@@ -1,6 +1,6 @@
 import { api, jobsOf, state, subscribe } from "../store.js";
 import { button, fmt, icon, kindLabel, makeRow, missingModel, modelName, stopButton, timeLeft, waitingIndex } from "../kit.js";
-import { duration, h, isVideo, mediaUrl, pct, toast } from "../ui.js";
+import { duration, h, isVideo, lightbox, mediaUrl, pct, toast } from "../ui.js";
 import { openQueue } from "./queue.js";
 import { ago, generate, modelPicker, restore, studio } from "./studio.js";
 
@@ -49,7 +49,8 @@ function faceBox(img, box) {
   return el;
 }
 const kindOf = (name) => (isVideo(name) ? "Video" : "Photo");
-export const nameOf = (name) => names[name]?.label || "";
+const stem = (s) => (s || "").replace(/\.[a-z0-9]{1,5}$/i, ""); // "IMG_4821.jpg" -> "IMG_4821": names, never extensions
+export const nameOf = (name) => stem(names[name]?.label);
 
 // Face or Target: the picture, its name and kind, "Change" to pick another; drop a file on it too.
 function pickCard({ label, key, accept, empty }) {
@@ -61,7 +62,7 @@ function pickCard({ label, key, accept, empty }) {
     show(URL.createObjectURL(file), file.type.startsWith("video/"), "Uploading…");
     try {
       const { name } = await api.upload(file);
-      names[name] = { label: file.name, size: file.size };
+      names[name] = { label: stem(file.name), size: file.size };
       form[key] = name;
     } catch (e) {
       toast(`Upload failed: ${e.message}`, true);
@@ -83,6 +84,8 @@ function pickCard({ label, key, accept, empty }) {
     name.append("Nothing chosen");
     name.classList.add("none");
   }
+  const im = n && key === "target" && !names[n]?.size && thumb.querySelector("img"); // "Photo · 1360×768": the size it keeps
+  if (im) im.addEventListener("load", () => { const m = name.querySelector("small"); if (m) m.textContent = `Photo · ${im.naturalWidth}×${im.naturalHeight}`; }, { once: true });
   const c = n && checks.get(n), said = n && verdict(key, n);
   if (key === "target" && c?.box && c.faces > 0 && thumb.firstChild?.tagName === "IMG") thumb.append(faceBox(thumb.firstChild, c.box));
   const card = h("div", { class: "fs-card", "data-card": key },
@@ -201,11 +204,11 @@ const upload = (name) => `/uploads/${encodeURIComponent(name)}`;
 // ---- the result ------------------------------------------------------------------------------------------------
 let current = null; // the result on the canvas and its toolbar: {job, index}
 
-// "768×571 · ": a result's size, read from the file (a swap keeps its target's size)
+// "768×571": a result's size, read from the file (a swap keeps its target's size)
 const sizes = new Map();
 function dims(path) {
   const el = h("span", {}, sizes.get(path) || "");
-  const done = (w, hh) => { if (w) { sizes.set(path, `${w}×${hh} · `); el.textContent = sizes.get(path); } };
+  const done = (w, hh) => { if (w) { sizes.set(path, `${w}×${hh}`); el.textContent = sizes.get(path); } };
   if (!sizes.has(path)) {
     if (isVideo(path)) { const v = h("video", { preload: "metadata", muted: true }); v.onloadedmetadata = () => done(v.videoWidth, v.videoHeight); v.src = mediaUrl(path); }
     else { const im = new Image(); im.onload = () => done(im.naturalWidth, im.naturalHeight); im.src = mediaUrl(path); }
@@ -228,23 +231,35 @@ async function copyImage(job, index) {
   } catch (e) { toast(`Couldn't copy: ${e.message}`, true); }
 }
 
-// The result toolbar (ux2 board 3, "Result toolbar"): two hand-offs, the rest in ⋯ with Move to Trash last, size · model ·
-// time, Download. `a`: the shared actions (studio.js resultActions).
+// The result toolbar (R2 F2): two hand-offs, the rest in ⋯ (Open large first, Move to Trash last), Download far right.
+// No "Refine in Image": it redraws from the prompt, and a swap has none. `a`: the shared actions (studio.js resultActions).
 function actions(job, index, a) {
   current = { job, index };
-  const caption = [h("span", {}, dims(job.outputs[index]), [modelName(job.model), duration(job)].filter(Boolean).join(" · "))];
-  const finder = { ...a.finder, kbd: "⌥⌘R" };
-  if (isVideo(job.outputs[index] || "")) return { buttons: [a.swap], more: [finder, "-", a.reuse], caption, inline: true };
+  const large = { label: "Open large", icon: "fullscreen", kbd: "Space", title: "The result large, with its details",
+    run: () => lightbox(job, { index, onReuse: a.reuse && (() => a.reuse.run()) }) };
+  const finder = { ...a.finder, kbd: "⌥⌘R" }, reuse = a.reuse && { ...a.reuse, kbd: "⌘↑" };
+  if (isVideo(job.outputs[index] || "")) return { buttons: [a.swap], more: [large, "-", finder, "-", reuse] };
   const [extend, pop] = a.extend();
-  return { buttons: [a.animate, a.edit], after: [pop], caption, inline: true,
-    more: [a.up2, a.up4, a.bg, { label: "Extend…", icon: "extend", run: () => extend.openFrom(document.querySelector(".canvas .result-bar [aria-haspopup=menu]")) }, "-",
-      a.refine, { label: "Copy", kbd: "⌘C", run: () => copyImage(job, index) }, finder, "-", a.swap, a.reuse] };
+  return { buttons: [a.animate, a.edit], after: [pop],
+    more: [large, "-", a.up2, a.up4, a.bg, { label: "Extend…", icon: "extend", run: () => extend.openFrom(document.querySelector(".canvas .result-bar [aria-haspopup=menu]")) }, "-",
+      { label: "Copy", icon: "copy", kbd: "⌘C", run: () => copyImage(job, index) }, finder, "-", a.swap, reuse] };
+}
+
+// The caption over the toolbar (R2 F2): the face used, "Woman, 30s → Rainy street", then model · size · time
+const fromOf = (p) => stem(p.source_name) || "Your face";
+const intoOf = (p) => stem(p.target_name) || `Your ${kindOf(p.target || "").toLowerCase()}`;
+function caption(job, index) {
+  const p = job.params;
+  const who = h("span", { class: "fs-who" },
+    p.source && h("img", { class: "fs-av", src: upload(p.source), alt: "", onerror: (e) => e.target.remove() }),
+    h("span", { class: "fs-who-names" }, fromOf(p), h("span", { class: "fs-arrow", "aria-label": "into" }, " → "), intoOf(p)));
+  return [who, modelName(job.model), dims(job.outputs[index]), duration(job)].filter(Boolean);
 }
 
 // A strip tile: the face used, "Man, 20s → Hiker" and when, under the picture
 function tile(j) {
   const p = j.params, busy = j.state === "running" || j.state === "queued";
-  const from = p.source_name || "Face", into = p.target_name || kindOf(p.target || "");
+  const from = fromOf(p), into = intoOf(p);
   const age = ago(j.finished || j.created), when = busy ? (j.state === "queued" ? "Waiting…" : "Swapping…") : age === "now" ? "Just now" : `${age} ago`;
   return { label: `${from} into ${into} · ${when}`, info: [
     !busy && p.source && h("img", { class: "fs-face", src: upload(p.source), alt: "", onerror: (e) => e.target.remove() }),
@@ -278,7 +293,7 @@ function emptyStage() {
 }
 
 // ---- running and waiting ---------------------------------------------------------------------------------------
-const swapName = (p) => `${p.source_name || "the face"} into ${p.target_name || `the ${kindOf(p.target || "").toLowerCase()}`}`;
+const swapName = (p) => `${stem(p.source_name) || "the face"} into ${stem(p.target_name) || `the ${kindOf(p.target || "").toLowerCase()}`}`;
 const stop = (job, act) => stopButton(job, { title: job.state === "queued" ? "Take this swap out of the queue" : "Stop this swap", attrs: { "data-act": act } });
 
 // A waiting job's place in line (every screen's jobs) and the job just ahead of it
@@ -374,7 +389,7 @@ export function faceswapView() {
   const root = studio("faceswap", controls, {
     onReuse: (job) => { restore(form, job.params); remember(job.params); build(); },
     onInput: (p) => { form.target = p.target; build(); },
-    actions, tile, busy, line, empty: emptyStage, failure,
+    actions, tile, busy, line, empty: emptyStage, failure, look: { caption },
   });
   root.classList.add("fs-studio");
   const stage = root.querySelector(".stage");

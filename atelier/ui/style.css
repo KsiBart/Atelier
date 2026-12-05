@@ -862,6 +862,15 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-cap b { color: var(--text); font-weight: 560; }
 .fs-studio .strip .thumb.pending .fs-cap { padding: 0; border-radius: 0; background: none; color: var(--muted); }
 /* a swap running or waiting: the target dimmed, face → target, progress and Stop inside the picture; the next one in a line under it */
+/* the result says what was swapped (R2 F2): face, "Woman, 30s → Rainy street", then model · size · time */
+.fs-studio .result-caption { display: flex; align-items: center; gap: 16px; min-height: 24px; font-size: 13px; }
+.fs-studio .result-caption > b { flex: 1; min-width: 0; }
+.fs-studio .result-caption .cap-meta { flex: none; font-variant-numeric: tabular-nums; }
+.fs-studio .result-caption .cap-meta::before { content: none; }
+.fs-who { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; font-weight: 650; color: var(--text); }
+.fs-who-names { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fs-arrow { color: var(--muted); font-weight: 400; }
+.fs-av { flex: none; width: 24px; height: 24px; border-radius: 50%; object-fit: cover; border: 1.5px solid var(--panel); box-shadow: 0 0 0 1px var(--border); }
 .fs-busy { position: relative; display: grid; }
 .fs-busy > .fs-busy-bg { grid-area: 1 / 1; filter: brightness(.45) saturate(.6) blur(1px); min-width: min(560px, 100cqw); min-height: 340px; object-fit: cover; }
 .fs-busy-over { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; width: min(420px, 86%); margin: auto; color: #fff; text-align: center; }
@@ -902,7 +911,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-teach p { margin: -10px 0 0; color: var(--muted); }
 .before-after { position: relative; display: grid; --pos: 50%; }
 .before-after > .result { grid-area: 1 / 1; }
-.before-after .before { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; clip-path: inset(0 calc(100% - var(--pos)) 0 0); pointer-events: none; }
+.before-after .before { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; clip-path: inset(0 calc(100% - var(--pos)) 0 0); pointer-events: none; }
 .ba-line { position: absolute; top: 0; bottom: 0; left: var(--pos); width: 2px; margin-left: -1px; background: #fff; pointer-events: none; }
 .ba-line i { position: absolute; top: 50%; left: 50%; width: 36px; height: 36px; margin: -18px; border-radius: 50%; background: #fff; color: #111; display: grid; place-items: center; box-shadow: 0 4px 16px #0006; }
 .ba-line i svg { width: 16px; height: 16px; stroke-width: 2.2; }
