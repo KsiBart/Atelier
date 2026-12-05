@@ -70,19 +70,79 @@ function select(key, name) {
   return el;
 }
 
-function folder(key, title, hint, current) {
-  const input = h("input", { type: "text", value: state.settings.values[key], placeholder: `Automatic: ${current}` });
-  const commit = () => input.value !== state.settings.values[key] && save({ [key]: input.value.trim() });
-  input.onchange = commit;
+// Restart-only settings: a notice under the row that needs it, not a hint nobody reads
+const restartNow = () => api.restart().then(() => setTimeout(() => location.reload(), 2500)).catch((e) => toast(e.message, true));
+const pending = (...keys) => keys.some((k) => state.settings.restart_pending?.includes(k));
+const restartNotice = (text) => h("div", { class: "banner" }, h("span", {}, text), button("secondary", "Restart now", { onClick: restartNow, attrs: { "data-fk": "restart" } }));
+
+// Sizes as the rest of the app shows them (Monitor: binary GB), "812 GB", "2.4 GB", "1.6 TB"
+const size = (bytes) => {
+  const g = bytes / 2 ** 30;
+  if (g >= 1000) return `${+(g / 1024).toFixed(1)} TB`;
+  return `${g >= 10 ? Math.round(g) : +g.toFixed(1)} GB`;
+};
+const ICON_FOLDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
+const ICON_DRIVE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h.01"/></svg>';
+let storageInfo = null; // GET /api/storage, fetched when Settings opens and after a folder changes
+
+// A folder as Finder shows it: the drive, the folders on it, then what it holds and the space left on that drive
+function folder(key, title, hint, what) {
+  const s = state.settings, f = storageInfo?.[what === "models" ? "models" : "data"];
+  const isCustom = !!s.values[key];
+  const where = h("div", { class: "set-path", title: f?.path ?? s.paths[what] });
+  if (f) {
+    const mid = f.folders.slice(0, -1);
+    where.append(h("span", { class: `set-path-ic${f.external ? " ext" : ""}`, html: f.external ? ICON_DRIVE : ICON_FOLDER }),
+      h("span", { class: "set-path-drive" }, f.drive), h("span", { class: "set-path-mid" }, ["", ...mid].join(" › ") + " ›"),
+      h("span", { class: "set-path-end" }, f.folders.at(-1) ?? ""));
+  } else where.append(h("span", { class: "set-path-mid" }, s.paths[what]));
+  // No folder dialog outside the app window: type the path instead
+  const typePath = () => {
+    const input = h("input", { type: "text", value: s.values[key] || f?.path || "", "aria-label": `${title} path`, spellcheck: false });
+    input.onkeydown = (e) => { if (e.key === "Enter") input.blur(); if (e.key === "Escape") { input.value = s.values[key] || f?.path || ""; input.blur(); } };
+    input.onblur = () => { const v = input.value.trim(); if (v && v !== (s.values[key] || f?.path)) save({ [key]: v }); else where.replaceWith(where); };
+    where.replaceChildren(input);
+    input.focus();
+    input.select();
+  };
+  const change = async () => {
+    if (!s.can_pick_folder) return typePath();
+    const path = await api.pickFolder().catch((e) => toast(e.message, true));
+    if (path) save({ [key]: path });
+  };
+  const used = what === "models" ? state.models.filter((m) => m.status?.state === "installed").reduce((n, m) => n + m.size_gb * 2 ** 30, 0) : f?.used;
+  const tone = what === "models" ? "var(--accent)" : "var(--accent-2)";
   return h("div", { class: "set-row full" },
-    h("div", {}, h("div", { class: "name" }, title), h("div", { class: "hint" }, hint)),
-    h("div", { class: "ctl" }, input,
-      state.settings.can_pick_folder && h("button", { class: "btn", onclick: async () => {
-        const path = await api.pickFolder().catch((e) => toast(e.message, true));
-        if (path) { input.value = path; commit(); }
-      } }, "Choose…"),
-      h("button", { class: "btn", title: "Use the automatic location", onclick: () => { input.value = ""; commit(); } }, "Reset"),
-      h("button", { class: "btn", onclick: () => api.open(key === "models_dir" ? "models" : "data") }, "Show")));
+    h("div", { class: "set-folder-head" },
+      h("div", {}, h("div", { class: "name" }, title, " ", isCustom ? h("span", { class: "set-tag custom" }, "Custom") : h("span", { class: "set-tag" }, "Default")),
+        h("div", { class: "hint" }, hint)),
+      h("div", { class: "ctl" },
+        isCustom && h("button", { class: "set-link", "data-fk": `default-${key}`, onclick: () => save({ [key]: null }) }, "Use default"),
+        button("secondary", "Change…", { onClick: change, attrs: { "data-fk": `change-${key}` } }),
+        button("secondary", "Show in Finder", { onClick: () => api.open(what), attrs: { "data-fk": `show-${key}` } }))),
+    where,
+    f && h("div", { class: "set-usage" },
+      h("span", {}, used != null && h("b", {}, size(used)), used != null && ` used by ${what === "models" ? "models" : "results"}`),
+      h("span", {}, `${size(f.free)} free of ${size(f.total)} on ${f.drive}`)),
+    f && h("div", { class: "set-bar", role: "img", "aria-label": `${size(f.total - f.free)} of ${size(f.total)} used on ${f.drive}` },
+      h("i", { style: `width:${Math.min(100, (used || 0) / f.total * 100)}%;background:${tone}` }),
+      h("i", { class: "other", style: `width:${Math.max(0, (f.total - f.free - (used || 0)) / f.total * 100)}%` })),
+    pending(key) && restartNotice("Takes effect after a restart. Files already in the old folder stay there; move them in Finder to keep them together."));
+}
+
+function storageBody() {
+  const s = state.settings;
+  const missing = ["models", "data"].map((k) => [k, storageInfo?.[k]?.missing]).filter(([, d]) => d);
+  return [
+    s.paths.warning && !missing.length && h("div", { class: "banner" }, s.paths.warning),
+    h("div", { class: "set-group" },
+      folder("models_dir", "Models folder", "Model weights and engines. Tens to hundreds of GB, so use a fast drive.", "models"),
+      folder("data_dir", "Data folder", "Your outputs, uploads, history and logs.", "data")),
+    ...(missing.length ? group("If a drive is missing", missing.map(([k, drive]) =>
+      row(h("span", { class: "set-err" }, `${drive} is not connected`),
+        k === "models" ? "Models load from the default folder until you connect it again." : "Results save to the default folder until you connect it again.",
+        button("secondary", "Use default", { onClick: () => save({ [`${k}_dir`]: null }), attrs: { "data-fk": `missing-${k}` } })))) : []),
+  ];
 }
 
 function hfCard() {
@@ -176,9 +236,7 @@ function sectionBody(id) {
   const s = state.settings;
   const p = s.paths;
   switch (id) {
-    case "storage": return [h("div", { class: "set-group" },
-      folder("models_dir", "Models folder", "Model weights and engines (FaceFusion). Tens to hundreds of GB: use a fast drive.", p.models),
-      folder("data_dir", "Data folder", "Your outputs, uploads, history and logs.", p.data))];
+    case "storage": return storageBody();
     case "performance": {
       const e = s.parallel;
       const differs = autoKeys().filter(custom).length;
@@ -234,16 +292,11 @@ export function settingsView() {
   const panes = new Map();
   const render = () => {
     const s = state.settings;
-    const p = s.paths;
     panes.clear();
     for (const [id, label, sub] of SECTIONS)
       panes.set(id, h("section", { class: "settings-pane", "aria-label": label, hidden: id !== section },
         h("h2", {}, label), h("p", { class: "sub" }, sub(s)), sectionBody(id)));
-    body.replaceChildren(...[
-      p.warning && h("div", { class: "banner" }, p.warning),
-      s.restart_needed && h("div", { class: "banner" }, h("span", {}, `Restart ${brandName()} to apply the new folders, port or network sharing. Move existing files between folders in Finder first if you want to keep them.`),
-        h("button", { class: "btn", onclick: () => api.restart().then(() => setTimeout(() => location.reload(), 2500)).catch((e) => toast(e.message, true)) }, "Restart now")),
-      ...panes.values()].filter(Boolean)); // replaceChildren would print false as text
+    body.replaceChildren(...panes.values());
     badges();
   };
   const show = (id) => {
@@ -276,16 +329,20 @@ export function settingsView() {
     jump();
   };
   search.onkeydown = (e) => { if (e.key === "Enter" && hits.length) { at = (at + 1) % hits.length; jump(); } };
+  const rerender = () => {
+    const keep = body.scrollTop, fk = document.activeElement?.dataset?.fk;
+    render();
+    body.scrollTop = keep;
+    if (fk) body.querySelector(`[data-fk="${fk}"]`)?.focus(); // the control the user was on, re-built
+  };
   const off = subscribe((w) => {
-    if (w === "settings" || w === "updates") {
-      const keep = body.scrollTop, fk = document.activeElement?.dataset?.fk;
-      render();
-      body.scrollTop = keep;
-      if (fk) body.querySelector(`[data-fk="${fk}"]`)?.focus(); // the control the user was on, re-built
-    }
+    if (w === "settings") loadStorage();
+    if (w === "settings" || w === "updates") rerender();
   });
+  const loadStorage = () => api.storage().then((r) => { storageInfo = r; rerender(); }).catch(() => {});
   render();
   show(section);
+  loadStorage();
   root.cleanup = off;
   return root;
 }
