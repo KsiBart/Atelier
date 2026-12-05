@@ -1,7 +1,7 @@
 import { dropZone, h, toast } from "../ui.js";
 import { ago, aspectOf, avatarPicker, fit, generate, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames, withPeople } from "./studio.js";
 import { api, jobsOf, state, subscribe, teamOf } from "../store.js";
-import { button, icon, makeRow, missingModel, modelName, rovingFocus, statusText } from "../kit.js";
+import { button, fmt, icon, makeRow, missingModel, modelName, rovingFocus, statusText, stopButton, waitingIndex } from "../kit.js";
 import { openQueue } from "./queue.js";
 import { enhancer } from "./enhance.js";
 
@@ -61,24 +61,21 @@ function mark(job) {
   return m;
 }
 
-const ordinal = (n) => `${n}${[, "st", "nd", "rd"][n % 100 > 10 && n % 100 < 14 ? 0 : n % 10] || "th"}`;
 
 // The running or waiting card (ux2 board 2, v6 + v7): what it does in the mode you picked, time so far and left, Stop
 function progressCard(job, { others }) {
-  const stop = button("secondary", "Stop", { icon: "stop", compact: true, title: "Stop this video", attrs: { "data-act": "stop" },
-    onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) });
+  const stop = stopButton(job, { title: job.state === "queued" ? "Take this video out of the queue" : "Stop this video", attrs: { "data-act": "stop" } });
   const queue = (label) => h("button", { class: "link-btn", "data-act": "queue", title: "Open the queue: reorder or stop jobs", onclick: () => openQueue() }, label);
   if (job.state === "queued") {
     const all = [...state.jobs.values()];
     const running = all.filter((j) => j.state === "running");
     const ahead = all.filter((j) => j.state === "queued" && j.created < job.created).length;
-    const n = running.length + ahead + 1;
     const first = running[0];
     const left = first && first.progress >= 0.03 && first.started ? ((Date.now() / 1000 - first.started) * (1 - first.progress)) / first.progress : null;
     const after = first ? `Starts after ${statusText(first).split(" · ")[0]}${!ahead && left != null ? `, in ${about(left)}` : ""}` : "Starts when the Mac has room";
     return h("div", { class: "progress-card vcard", role: "status" },
       h("div", { class: "vcard-head" },
-        h("div", {}, h("h3", {}, n > 1 ? `${ordinal(n)} in line` : "Next in line"), h("p", {}, after)),
+        h("div", {}, h("h3", {}, `Waiting #${waitingIndex(job)}`), h("p", {}, after)),
         stop),
       queue("Queue ›"));
   }
@@ -97,7 +94,7 @@ function progressCard(job, { others }) {
     let sub;
     if (state_ === "done") {
       const t0 = m[phases[0]], t1 = steps[i + 1] && m[steps[i + 1][1][0]];
-      sub = t0 && t1 ? clock(t1 - t0) : "Done";
+      sub = t0 && t1 ? fmt.duration(t1 - t0) : "Done";
     } else if (state_ === "now") {
       sub = phase === "encode" ? (job.stage?.startsWith("Encoding") ? "Saving the file" : job.stage) : stepNo ? `step ${stepNo[1]} of ${stepNo[2]}` : phase === "upscale" ? "a few seconds" : "starting";
     } else sub = i === steps.length - 1 && left != null ? about(left) : "next";

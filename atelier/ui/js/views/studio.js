@@ -2,7 +2,7 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, errorCard, icon, ICONS, kindLabel, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, trashResult } from "../kit.js";
+import { button, errorCard, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
 import { newAvatar } from "./avatars.js";
 import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
@@ -285,15 +285,13 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
     ].filter(Boolean));
     stage.append(notes);
     if (refocus) [notes, stage, bar].map((x) => x.querySelector(`[data-act="${refocus}"]`)).find(Boolean)?.focus();
-    // shortcut: queue order is oldest first, as the server runs them; a reorder in the queue drawer shows after it starts
-    const queue = [...state.jobs.values()].filter((j) => j.state === "queued").sort((a, b) => a.created - b.created);
     strip.replaceChildren(
       ...jobs.slice(0, 40).flatMap((j) => {
         const busy = j.state === "running" || j.state === "queued";
         const pick = () => { selected = { id: j.id, i: 0, live: hasLive(j) && !j.outputs.length }; onReuse?.(j); render(); };
         if (!tile && !j.outputs.length && j.state === "queued") { // a waiting tile says what and where in line: "#1 · 2 images"
-          const n = queue.indexOf(j) + 1, what = waitingWhat(j);
-          return [h("div", { class: `thumb pending waiting${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${what} · waiting${n ? `, number ${n} in line` : ""}` },
+          const n = waitingIndex(j), what = waitingWhat(j);
+          return [h("div", { class: `thumb pending waiting${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${what} · Waiting #${n}` },
             n > 0 && h("span", { class: "q-pos" }, `#${n}`), icon(j.kind === "video" ? "video" : j.kind === "faceswap" ? "face" : "image"), h("span", { class: "q-what" }, what))];
         }
         if (!j.outputs.length)
@@ -351,10 +349,11 @@ export function badge(j) {
   const p = j.params, team = teamOf(p);
   if (!team.length) return p.edit_image ? h("span", { class: "badge" }, "Edited") : p.extend ? h("span", { class: "badge", title: p.prompt || "" }, "Extended")
     : j.kind === "upscale" ? h("span", { class: "badge" }, `Upscaled ×${p.scale_used || p.scale || 2}`) : j.kind === "remove_background" ? h("span", { class: "badge" }, "No background") : null;
-  // each avatar with its lowest likeness over the run's outputs: "Mira 0.86 · Tomas 0.81"
+  // each avatar with its lowest likeness over the run's outputs, in words: "Mira · Strong match"; the numbers in the tooltip
   const low = (id) => Math.min(...(j.outputs.length ? j.outputs : [0]).map((_, i) => likeness(p, i)[id]).filter((x) => x != null));
-  return h("span", { class: "badge", title: "Face match with each avatar (above 0.5: the same person)" },
-    team.map((id) => [avatarOf(id)?.name || "Avatar", Number.isFinite(low(id)) && low(id).toFixed(2)].filter(Boolean).join(" ")).join(" · "));
+  const said = team.map((id) => [avatarOf(id)?.name || "Avatar", Number.isFinite(low(id)) ? inWords(low(id)) : null]);
+  return h("span", { class: "badge", title: said.map(([n, w]) => `${n}: ${w ? w.title : "no likeness measured"}`).join("\n") },
+    said.flatMap(([n, w], i) => [i ? " · " : "", n, w && [" ", h("span", { class: `lk lk-${w.tone}` }, w.word)]]));
 }
 
 // "People": put up to MAX_TEAM of the same people in the picture (Avatars screen), in the order picked: their faces with
@@ -429,10 +428,9 @@ function progressCard(job, others = 0, position = 1) {
   const info = [job.state === "running" && load == null && pct(job.progress), job.state === "running" && duration(job), others > 0 && `${others} waiting in Queue`].filter(Boolean).join(" · ");
   return h("div", { class: "progress-card" },
     h("div", { class: "top" },
-      pill(job, { n: position }), statusLine(job), info && h("span", { class: "info" }, info),
+      pill(job), statusLine(job), info && h("span", { class: "info" }, info),
       button("quiet", "Queue", { icon: "queue", compact: true, title: "Open the queue: reorder or stop jobs", onClick: () => openQueue(), attrs: { "data-act": "queue" } }),
-      button("secondary", "Stop", { icon: "stop", compact: true, title: `Stop this ${kindLabel(job.kind).toLowerCase()}`, attrs: { "data-act": "stop" },
-        onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) })),
+      stopButton(job, { attrs: { "data-act": "stop" } })),
     h("div", { class: `bar${load != null ? " load" : ""}` }, h("i", { style: `width:${pct(frac)}` })));
 }
 

@@ -2,7 +2,7 @@
 // segmented control, Favourites as a toggle, the model as a popup that lights up when it filters, search with ⌘F.
 
 import { api, avatarOf, jobsOf, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, contextMenu, emptyState, friendlyError, kindLabel, modelName, moreMenu, openMenu, rovingFocus, statusText } from "../kit.js";
+import { button, contextMenu, emptyState, fmt, friendlyError, kindLabel, modelName, moreMenu, openMenu, rovingFocus, statusText } from "../kit.js";
 import { downloadButton, h, isVideo, lightbox, media, mediaUrl, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { openInStudio, plainPrompt, useIn } from "./studio.js";
@@ -254,7 +254,6 @@ export function galleryView() {
     if (!j || !finished(j)) return pane.replaceChildren(head, h("p", { class: "g-info-none" }, "Select a picture or video to see its prompt, settings and files."));
     const n = j.outputs.length, i = Math.min(at, n - 1), p = j.params, out = j.outputs[i], video = isVideo(out);
     const screen = screenOf(j.kind), length = p.duration ?? p.seconds, team = teamOf(p);
-    const made = new Date(j.created * 1000);
     const files = h("dd", {}, `${n} ${(out.split(".").pop() || "").toUpperCase()}`);
     fileSizes(j).then((bytes) => { if (bytes) files.textContent = `${n} ${(out.split(".").pop() || "").toUpperCase()} · ${size(bytes)}`; });
     const row = (label, value) => value != null && value !== "" && value !== false && [h("dt", {}, label), h("dd", {}, value)];
@@ -273,8 +272,8 @@ export function galleryView() {
         row("People", team.length > 0 && team.map((id) => avatarOf(id)?.name || "Avatar").join(", ")),
         row("Size", p.width && p.height && `${p.width} × ${p.height}${n > 1 ? ` · ${noun(j)}` : ""}`),
         row(p.steps ? "Seed · steps" : "Seed", p.seed != null && p.seed !== "" && [p.seed, p.steps].filter((x) => x != null).join(" · ")),
-        row("Length", video && length && clock(length)),
-        row("Made", `${dayLabel(j.created)}, ${made.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}${j.started && j.finished ? ` · ${clock(j.finished - j.started)}` : ""}`),
+        row("Length", video && length && fmt.duration(length)),
+        row("Made", `${fmt.date(j.created)}${j.started && j.finished ? ` · took ${fmt.duration(j.finished - j.started)}` : ""}`),
         [h("dt", {}, "Files"), files]),
       h("div", { class: "g-acts" },
         button("primary", `Open in ${SCREENS[screen] || kindLabel(j.kind)}`, { icon: I.open, onClick: () => openInStudio(j, i) }),
@@ -485,7 +484,7 @@ async function post(path, body) {
 const sizes = new Map();
 const fileSizes = (j) => Promise.all(j.outputs.map((o) => sizes.get(o) ?? sizes.set(o, fetch(mediaUrl(o), { method: "HEAD" })
   .then((r) => Number(r.headers.get("content-length")) || 0).catch(() => 0)).get(o))).then((all) => all.reduce((a, b) => a + b, 0));
-const size = (b) => (b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1e3))} KB`);
+const size = (b) => fmt.bytes(b);
 
 // "Video ready" with its picture and a way to it: Play (Quick Look) or Open. app.js shows it when a job finishes.
 export function readyToast(job) {

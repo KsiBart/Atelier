@@ -16,6 +16,9 @@
   --on-primary: #fff;
   --focus: #a78bfa;    /* :focus-visible ring, 6.8:1 on the dark panels */
   --make: linear-gradient(rgba(0, 0, 0, .2), rgba(0, 0, 0, .2)), var(--accent-grad);  /* 20% scrim: white text 4.5:1 */
+  --keep: #be185d;     /* kept / favourite, filled: white text 6:1 (R2 "Colour meaning"); violet is only focus and selection */
+  --on-keep: #fff;
+  --keep-ring: #ec4899; /* rings and icons only, never under text */
   --radius: 14px;
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", system-ui, sans-serif;
   color-scheme: dark;
@@ -935,7 +938,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .menu-item:disabled { color: var(--muted); background: none; cursor: default; }
 .menu-sep { height: 1px; margin: 5px 4px; background: var(--border); }
 
-/* Pills: Running / Waiting #n / Done / Stopped / Failed (word plus colour) */
+/* Pills: Running / Waiting #n / Done / Stopped / Didn't finish (word plus colour) */
 .pill { display: inline-flex; align-items: center; gap: 6px; height: 22px; padding: 0 9px; border: 1px solid var(--border); border-radius: 99px; background: var(--panel-2); color: var(--muted); font-size: 12px; font-weight: 600; line-height: 1; white-space: nowrap; flex: none; }
 .pill i { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
 .pill-run { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
@@ -1009,6 +1012,35 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .sheet h2 { margin: 0 0 6px; font-size: 16px; line-height: 22px; }
 .sheet p { margin: 0 0 18px; color: var(--muted); }
 .sheet-acts { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Round 2 (R2 rules): disabled reasons in words, switch rows, ✓ Saved, the face-lock line, Close esc, kept / favourite */
+.menu-item.has-why { align-items: flex-start; }
+.menu-why { display: block; margin-top: 1px; font-size: 11.5px; line-height: 15px; color: var(--muted); white-space: normal; }
+.switch-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; cursor: pointer; }
+.switch-row .sw-text { flex: 1; min-width: 0; display: grid; gap: 1px; }
+.switch-row .sw-text b { font-weight: 560; font-size: 13px; }
+.switch-row .sw-text small { color: var(--muted); font-size: 12px; line-height: 16px; }
+.switch-row.off { cursor: default; }
+.switch-row.off .sw-text b { color: var(--muted); }  /* muted colour, not opacity: the reason stays 4.5:1 */
+.switch-row.off .switch i { cursor: default; background: color-mix(in srgb, var(--border) 60%, transparent); }
+.switch input:focus-visible + i { outline: 2px solid var(--focus); outline-offset: 2px; }
+.saved-tick { margin-left: 8px; color: var(--ok); font-size: 12px; font-weight: 600; white-space: nowrap; text-transform: none; letter-spacing: 0; }
+.saved-tick:empty { display: none; }
+.lock-note { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--warn); font-size: 12.5px; line-height: 18px; }
+.lock-note svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+.close-esc kbd { background: none; padding: 0; color: var(--muted); font-weight: 500; }
+.bt-keep, .is-kept { background: var(--keep); color: var(--on-keep); border-color: var(--keep); }
+nav a .nav-count { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 650; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }
+nav a .nav-count:empty { display: none; }
+.seg-wrap { display: grid; gap: 4px; justify-items: end; }
+.ctl-why, .av-why { color: var(--muted); font-size: 12px; line-height: 16px; }
+.av-why { margin: 0 0 8px; text-align: right; }
+.av-why:empty { display: none; }
+/* Likeness in words over a picture: white text on the badge's dark scrim, a dot in the tone (dark-scrim colours in both themes) */
+.lk::before { content: ""; display: inline-block; width: 6px; height: 6px; margin: 0 4px 1px 2px; border-radius: 50%; vertical-align: middle; background: #a1a1aa; }
+.lk-ok::before { background: #4ade80; }
+.lk-warn::before { background: #fbbf24; }
+.lk-err::before { background: #f87171; }
 
 /* ── Image screen (ux2 board 1-*) ── */
 .studio-image .result-caption { display: flex; gap: 16px; }

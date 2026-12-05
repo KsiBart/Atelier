@@ -1,5 +1,5 @@
 import { api, jobsOf, state, subscribe } from "../store.js";
-import { button, icon, kindLabel, makeRow, missingModel, modelName, timeLeft } from "../kit.js";
+import { button, fmt, icon, kindLabel, makeRow, missingModel, modelName, stopButton, timeLeft, waitingIndex } from "../kit.js";
 import { duration, h, isVideo, mediaUrl, pct, toast } from "../ui.js";
 import { openQueue } from "./queue.js";
 import { ago, generate, modelPicker, restore, studio } from "./studio.js";
@@ -15,8 +15,7 @@ const CHEVRONS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6-5 6 
 const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 const SWAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
 
-const KB = 1024, MB = KB * KB;
-const size = (b) => (b >= MB ? `${(b / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(b / KB))} KB`);
+const size = (b) => fmt.bytes(b);
 const kindOf = (name) => (isVideo(name) ? "Video" : "Photo");
 export const nameOf = (name) => names[name]?.label || "";
 
@@ -227,13 +226,10 @@ function emptyStage() {
 
 // ---- running and waiting ---------------------------------------------------------------------------------------
 const swapName = (p) => `${p.source_name || "the face"} into ${p.target_name || `the ${kindOf(p.target || "").toLowerCase()}`}`;
-const ORD = ["1st", "2nd", "3rd"];
-const nth = (n) => ORD[n - 1] || `${n}th`;
-const stop = (job, act) => button("secondary", "Stop", { icon: "stop", compact: true, title: job.state === "queued" ? "Take this swap out of the queue" : "Stop this swap",
-  attrs: { "data-act": act }, onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) });
+const stop = (job, act) => stopButton(job, { title: job.state === "queued" ? "Take this swap out of the queue" : "Stop this swap", attrs: { "data-act": act } });
 
 // A waiting job's place in line (every screen's jobs) and the job just ahead of it
-// shortcut: orders by creation time, as the queue does until you reorder it in Queue; upgrade by reading /api/queue
+// n is kit's waitingIndex (the server's order); "after" and "starts in" still order by creation time
 function place(job) {
   const busy = [...state.jobs.values()].filter((j) => j.state === "running" || j.state === "queued")
     .sort((a, b) => (b.state === "running") - (a.state === "running") || a.created - b.created);
@@ -242,7 +238,7 @@ function place(job) {
   const of = last && last.state === "running" && (last.params?.count || 1) > 1 ? ` ${Math.min(last.outputs.length + 1, last.params.count)}/${last.params.count}` : "";
   const engine = ahead.filter((j) => j.model === job.model); // it starts when the swap ahead of it is done
   const left = engine.length === 1 && engine[0].state === "running" ? timeLeft(engine[0]).replace(/^~(.*) left$/, "starts in about $1") : "";
-  return { n: i + 1, after: last ? `after ${kindLabel(last.kind)}${of}` : "", left };
+  return { n: waitingIndex(job), after: last ? `after ${kindLabel(last.kind)}${of}` : "", left }; // n: among the waiting jobs only
 }
 
 // The stage while a swap runs or waits: the target dimmed, face → target, the progress and Stop inside the picture
@@ -263,7 +259,7 @@ function busy(job) {
       title.textContent = `${waiting ? "Waiting to swap" : "Swapping"} ${swapName(j.params)}`;
       bar.hidden = waiting;
       fill.style.width = pct(j.progress || 0);
-      left.textContent = waiting ? [`${nth(at.n)} in line`, at.after].filter(Boolean).join(" · ") : j.stage || "Starting";
+      left.textContent = waiting ? [`Waiting #${at.n}`, at.after].filter(Boolean).join(" · ") : j.stage || "Starting";
       right.textContent = waiting ? at.left : timeLeft(j).replace(/^~/, "about ");
       if (slot.dataset.state !== j.state) { slot.dataset.state = j.state; slot.replaceChildren(stop(j, "fs-stop")); }
     } };
@@ -279,7 +275,7 @@ function line({ sel, running, waiting }) {
   const job = onStage ? waiting.filter((j) => j.id !== sel.id).at(-1) : running;
   if (!job) return null;
   const at = job.state === "queued" ? place(job) : null;
-  const text = at ? [h("b", {}, `Next swap is ${nth(at.n)} in line`), h("span", { class: "fs-line-meta" }, [at.after, at.left].filter(Boolean).join(" · "))]
+  const text = at ? [h("b", {}, `Next swap · Waiting #${at.n}`), h("span", { class: "fs-line-meta" }, [at.after, at.left].filter(Boolean).join(" · "))]
     : [h("b", {}, `Swapping ${swapName(job.params)}`), h("span", { class: "fs-line-meta" }, [pct(job.progress || 0), timeLeft(job)].filter(Boolean).join(" · "))];
   return h("div", { class: "fs-line", role: "status" }, h("i", { class: `fs-dot${at ? "" : " run"}`, "aria-hidden": "true" }), text, h("span", { class: "grow" }),
     button("quiet", "Queue", { compact: true, title: "Open the queue: reorder or stop jobs", onClick: () => openQueue(), attrs: { "data-act": "fs-queue" } }),

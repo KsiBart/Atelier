@@ -126,6 +126,7 @@ function setJobs(fresh) {
   const before = state.jobs;
   state.jobs = new Map(fresh.map((j) => [j.id, j]));
   emit("jobs");
+  if (fresh.some((j) => j.state === "queued")) api.waiting().catch(() => {});
   for (const j of fresh) if (before.get(j.id)?.state === "running" && j.state !== "running") emit({ finished: j });
 }
 
@@ -144,6 +145,7 @@ function connect() {
       state.jobs.set(msg.job.id, msg.job);
       emit("jobs");
       if (before?.state === "running" && msg.job.state !== "running") emit({ finished: msg.job });
+      if ((before?.state === "queued") !== (msg.job.state === "queued")) api.waiting().catch(() => {}); // "Waiting #n" follows the server's order
       if (msg.job.kind === "avatar" && before?.state !== msg.job.state) api.avatars().catch(() => {}); // drawn, failed or stopped
     } else if (msg.type === "history") {
       state.history = msg.items;

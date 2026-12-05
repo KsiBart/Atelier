@@ -1,7 +1,7 @@
 // Small DOM helpers shared by all views. No framework: `h(tag, props, ...children)` builds elements.
 
-import { api, likeness, state, teamOf } from "./store.js";
-import { button, modelName, trashResult } from "./kit.js";
+import { api, likeness as scoresOf, state, teamOf } from "./store.js";
+import { button, closeEsc, faceLockNote, fmt, jobTime, likeness, modelName, trashResult } from "./kit.js";
 import { lightboxActions, nth, plainPrompt } from "./views/studio.js";
 
 export function h(tag, props = {}, ...children) {
@@ -28,7 +28,6 @@ export function toast(text, error = false, action = null) {
   toastTimer = setTimeout(() => { el.className = "toast"; el.querySelector(".toast-act")?.remove(); }, action ? 8000 : error ? 6000 : 2600); // a hidden Undo must not stay reachable
 }
 
-export const gb = (bytes) => `${(bytes / 2 ** 30).toFixed(1)} GB`;
 export const pct = (x) => `${Math.round(x * 100)}%`;
 export const isVideo = (path) => /\.(mp4|mov|webm|m4v|mkv)$/i.test(path);
 export const mediaUrl = (path) => `/outputs/${path.split("/").map(encodeURIComponent).join("/")}`;
@@ -73,11 +72,7 @@ export function deleteButton(job, { index = 0, label = "", cls = "dl del", onDon
   return btn;
 }
 
-export function duration(job) {
-  if (!job.started) return "";
-  const s = ((job.finished || Date.now() / 1000) - job.started) | 0;
-  return s >= 60 ? `${(s / 60) | 0}m ${s % 60}s` : `${s}s`;
-}
+export const duration = (job) => jobTime(job); // "18 s", "1 min 42 s" (kit fmt.duration)
 
 export function media(path, { controls = false, autoplay = false } = {}) {
   const src = mediaUrl(path);
@@ -177,9 +172,7 @@ export function lightbox(job, { onReuse, index = 0, back = document.activeElemen
   };
   document.addEventListener("keydown", keys, true);
   const team = teamOf(p), ids = (p.identity || []).some((x) => x != null);
-  const made = new Date((job.finished || job.created) * 1000);
-  const when = made.toDateString() === new Date().toDateString() ? `today ${made.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
-    : made.toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+  const when = fmt.date(job.finished || job.created);
   const seed = typeof p.seed === "number" ? (p.extend ? p.seed : p.seed + nth(path)) : null;
   const rows = [
     ["Model", modelName(job.model)],
@@ -188,8 +181,9 @@ export function lightbox(job, { onReuse, index = 0, back = document.activeElemen
     ["Steps", job.kind === "image" && p.steps],
     ["Style", p.style],
     ["Avatars", team.length && team.map((id) => state.avatars.find((x) => x.id === id)?.name || "deleted").join(", ")],
-    ["Likeness", ids && Object.entries(likeness(p, index)).map(([id, x]) => `${team.length > 1 ? `${state.avatars.find((a) => a.id === id)?.name || "?"} ` : ""}${x == null ? "no face" : x.toFixed(2)}`).join(" · ")],
-    ["Face lock", p.face_lock_note],
+    // Info keeps the number beside the word (rule R2 "Likeness in words")
+    ["Likeness", ids && Object.entries(scoresOf(p, index)).map(([id, x]) => `${team.length > 1 ? `${state.avatars.find((a) => a.id === id)?.name || "?"} ` : ""}${likeness(x).word}${x == null ? "" : ` (${x.toFixed(2)})`}`).join(" · ")],
+    ["Face lock", faceLockNote(job).replace(/^Face not locked · /, "Not locked · ")],
     ["Extend", p.extend_note],
     ["Made in", [duration(job), when].filter(Boolean).join(" · ")],
   ].filter(([, v]) => v != null && v !== "" && v !== false && v !== 0);
@@ -199,7 +193,7 @@ export function lightbox(job, { onReuse, index = 0, back = document.activeElemen
     onclick: (e) => { if (e.target === box) close(); } },
     h("div", { class: "media", onclick: (e) => { if (e.target.classList.contains("media")) close(); } },
       path ? media(path, { controls: true, autoplay: true }) : h("p", {}, job.error || "No output"),
-      button("secondary", "Close", { icon: "close", kbd: "esc", cls: "lb-close", title: "Close (esc)", onClick: () => close() }),
+      closeEsc(() => close(), { cls: "lb-close" }),
       many && h("div", { class: "counter" }, `${index + 1} of ${job.outputs.length} · ← →`),
       many && h("button", { class: "nav-arrow prev", title: "Previous (←)", "aria-label": "Previous", onclick: () => go(-1) }, "‹"),
       many && h("button", { class: "nav-arrow next", title: "Next (→)", "aria-label": "Next", onclick: () => go(1) }, "›")),

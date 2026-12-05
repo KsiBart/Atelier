@@ -22,8 +22,9 @@
 //       inline}: inline puts the caption (strings or elements) in the row, right before Download (Face Swap)
 //   statusText(job) / statusLine(job)       "Image 1 of 3 · step 14 of 30 · ~50 s left" (string / <span class="status-line">)
 //   timeLeft(job)                            "~50 s left" from the progress so far, or ""
-//   pill(state | job, opts) -> <span>       running / queued (opts.n: "Waiting #2") / done / cancelled ("Stopped") / error
-//       ("Failed"); any other word with opts.tone "ok" | "warn" | "err" | "run" | "neutral". A user stop is never red.
+//   pill(state | job, opts) -> <span>       running / queued (opts.n, or the job's own place: "Waiting #2") / done / cancelled
+//       ("Stopped") / error ("Didn't finish"); any other word with opts.tone "ok" | "warn" | "err" | "run" | "neutral", opts.title.
+//       A user stop is never red.
 //   card({media, name, meta, pill, primary, actions, more, trash, remove, selected, onOpen, cls}) -> <article>
 //   emptyState({icon, pictures, title, text, actions, foot}) -> <div>   actions: elements or {label, run, href}; first is primary
 //   missingModel({screen, model, text, name}) -> <div>   "<Screen> needs <Model>", Install <Model> · <size>, Open Models;
@@ -36,9 +37,31 @@
 //   rovingFocus(container, selector)        a grid or strip as one tab stop: arrows, Home, End; ↩ / Space click. Call after each render.
 //   player(video) -> <div class="player">   a slim Mac-style bar over a <video> instead of WebKit's controls: play / pause,
 //       time, a scrubber, length, sound, full screen. A click on the picture plays or pauses.
+//
+// Round 2 (the "R2" rules on the UX rules board, 2026-12-05):
+//   fmt.duration(seconds) -> "<1 s" | "18 s" | "1 min 42 s" | "1 h 5 min"     the only duration style; jobTime(job) is a job's
+//   fmt.date(t) -> "Today, 15:18" | "Yesterday, 09:02" | "3 Dec, 15:18" | "3 Dec 2025, 15:18"   t: epoch seconds or a Date
+//   fmt.bytes(n, {memory}) -> "13.3 GB" | "812 MB" | "4 KB"   locale-aware digits; decimal (disk, as Finder) unless memory:
+//       true (binary, as Activity Monitor). gbs(n) is the same number without the unit.
+//   likeness(score) -> {word, tone, title}   "Strong match" ok (>= 0.75) | "Partly alike" warn (0.5-0.75) | "Not alike" err;
+//       score null -> "No face". The number only in `title` (tooltip), Info and the API. pill(word, {tone, title}) shows it.
+//   didntFinish(job) -> {word, title, reason, action, line}   a failed job on a tile, a drawer row, Monitor, a toast:
+//       word "Didn't finish"; title/reason/action as friendlyError; line "Image didn't finish · not enough memory".
+//   failedToast(job)                         a failure on another screen: line + reason, and "Open <Screen>"
+//   faceLockNote(job) -> "Face not locked · <reason>" | ""     faceLockLine(job) -> <p class="lock-note"> (amber) | null
+//   waitingIndex(job) -> n                  "Waiting #n": its place among the waiting jobs only (1-based), 0 if not waiting
+//   waitingCount(screen?) -> n              waiting jobs, all or one screen's ("image", "video", "faceswap", "avatars")
+//   stopButton(job, {title, compact, attrs}) -> <button>   the secondary "Stop" with a red ■, for any running or waiting job
+//   switchRow({label, effect, checked, onChange, disabled, reason, key}) -> <label class="switch-row">   an on/off option:
+//       the name, its one-line effect, a switch; disabled shows `reason` as text. row.input is the checkbox.
+//   savedTick(el, {ms, quiet})             "✓ Saved" next to a control (inside a container) for 2 s, in a polite live region;
+//       quiet: put it back after a re-render without a second announcement
+//   closeEsc(onClick, {title, cls}) -> <button>            "Close esc", top left of a full view (Quick Look, Compare, the avatar sheet)
+//   Colours (style.css :root): --keep #be185d (filled kept / favourite, white text --on-keep), --keep-ring #ec4899 (rings,
+//       icons only). Violet (--accent, --focus) is only focus and selection. Danger is red text (.bt-danger), never filled.
 
-import { api, state } from "./store.js";
-import { downloadButton, duration, h, toast } from "./ui.js";
+import { api, screenOf, state } from "./store.js";
+import { downloadButton, h, toast } from "./ui.js";
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 export const ICONS = {
@@ -119,8 +142,9 @@ export function openMenu(anchor, items, at = null) {
   const lose = () => close(false);
   for (const it of list) {
     if (it === "-") { menu.append(h("div", { class: "menu-sep", role: "separator" })); continue; }
-    const el = h("button", { type: "button", role: "menuitem", class: `menu-item${it.danger ? " danger" : ""}`, title: it.title || null, disabled: !!it.disabled },
-      it.icon && icon(it.icon), h("span", {}, it.label), it.kbd && h("kbd", {}, it.kbd));
+    const why = it.disabled && it.title; // a disabled item says why in words, not only in a hover title (rule R2)
+    const el = h("button", { type: "button", role: "menuitem", class: `menu-item${it.danger ? " danger" : ""}${why ? " has-why" : ""}`, title: it.title || null, disabled: !!it.disabled },
+      it.icon && icon(it.icon), h("span", {}, it.label, why && h("small", { class: "menu-why" }, it.title)), it.kbd && h("kbd", {}, it.kbd));
     el.onclick = (e) => { e.stopPropagation(); close(true); if (it.href) location.hash = it.href.replace(/^#/, ""); else it.run?.(e); };
     menu.append(el);
   }
@@ -198,13 +222,13 @@ export function confirmSheet({ title, text = "", ok = "Delete", danger = true })
 const KINDS = { image: "Image", video: "Video", faceswap: "Face swap", upscale: "Upscale", remove_background: "Remove background", avatar: "Avatar" };
 export const kindLabel = (kind) => KINDS[kind] || kind || "Job";
 // Disk space in decimal GB, as Finder and the model catalog count it: "13.3", "0.44", "812" (memory stays binary, as Activity Monitor)
-export const gbs = (bytes) => { const g = bytes / 1e9; return g >= 100 ? String(Math.round(g)) : String(Number(g.toFixed(g < 1 ? 2 : 1))); };
+export const gbs = (bytes) => { const g = bytes / 1e9; return num(g, g >= 100 ? 0 : g < 1 ? 2 : 1); };
 export const modelName = (id) => state.models.find((m) => m.id === id)?.name || id || "";
 
 // ---- result toolbar -------------------------------------------------------------------------------------------
 export function captionText(job, index = 0) {
   const p = job.params || {};
-  return [p.prompt, modelName(job.model), p.width && p.height && `${p.width}×${p.height}`, duration(job)].filter(Boolean);
+  return [p.prompt, modelName(job.model), p.width && p.height && `${p.width}×${p.height}`, jobTime(job)].filter(Boolean);
 }
 
 export function resultToolbar(job, { index = 0, buttons = [], more = [], trash, after = [], caption, inline } = {}) {
@@ -253,13 +277,13 @@ export function statusText(job) {
 export const statusLine = (job) => h("span", { class: "status-line", title: job.stage || null }, statusText(job));
 
 const PILLS = { running: ["Running", "run"], queued: ["Waiting", "neutral"], waiting: ["Waiting", "neutral"], done: ["Done", "ok"],
-  cancelled: ["Stopped", "stop"], stopped: ["Stopped", "stop"], error: ["Failed", "err"], failed: ["Failed", "err"] };
+  cancelled: ["Stopped", "stop"], stopped: ["Stopped", "stop"], error: ["Didn't finish", "err"], failed: ["Didn't finish", "err"] };
 const pillWord = (job) => PILLS[isUserStop(job) ? "cancelled" : job.state]?.[0] || job.state;
 
-export function pill(st, { n, label, tone } = {}) {
-  if (st && typeof st === "object") st = isUserStop(st) ? "cancelled" : st.state;
+export function pill(st, { n, label, tone, title } = {}) {
+  if (st && typeof st === "object") { n ??= st.state === "queued" ? waitingIndex(st) : undefined; st = isUserStop(st) ? "cancelled" : st.state; }
   const [word, t] = PILLS[st] || [st, "neutral"];
-  return h("span", { class: `pill pill-${tone || t}` }, h("i", { "aria-hidden": "true" }), label || (n && word === "Waiting" ? `Waiting #${n}` : word));
+  return h("span", { class: `pill pill-${tone || t}`, title: title || null }, h("i", { "aria-hidden": "true" }), label || (n && word === "Waiting" ? `Waiting #${n}` : word));
 }
 
 // ---- cards and empty states -----------------------------------------------------------------------------------
@@ -325,8 +349,16 @@ const RULES = [ // [test, title, reason when the text is technical, way out]
   [/^Stopped\b/i, "Stopped", "", null],
   [/stopped unexpectedly/i, "The app quit during this job", "", null],
   [/could not be read|cannot identify image/i, "This file could not be read", "Try a JPEG or PNG.", null],
-  [/no face found/i, "No face found", "Use a photo where the face is clear.", null],
+  [/content check stopped/i, "FaceFusion's content check stopped this swap", "FaceFusion checks every target before it swaps and refused this one. Nothing was saved. Another target usually works.", null, true],
+  [/no face found|no source face/i, "No face found", "Use a photo where the face is clear.", null, true],
 ];
+// "Not enough memory to load Qwen-Image 2.1 after waiting 10 minutes. 66 GB needed, 45 GB free. Close other apps, then try again."
+// -> "Waited 10 min for memory; 66 GB needed, 45 GB free. Close…": its own sentence, never cut at the dot in "2.1"
+const memoryReason = (text) => {
+  const waited = /after waiting (\d+) minutes?\.\s*(.*)$/i.exec(text);
+  if (waited) return `Waited ${waited[1]} min for memory; ${waited[2]}`;
+  return text.replace(/^Not enough memory.*?\.\s+(?=[A-Z])/, "");
+};
 
 export function friendlyError(err, { kind } = {}) {
   kind ??= err?.kind;
@@ -335,9 +367,9 @@ export function friendlyError(err, { kind } = {}) {
   let reason = raw.replace(/^[A-Z]\w*(?:Error|Exception): /, "").split("\n")[0];
   const technical = prefixed || !reason || /^[a-z]|Traceback|0x[0-9a-f]+|\w+\.\w+\(/.test(reason);
   const rule = RULES.find(([re]) => re.test(raw));
-  if (technical) reason = rule?.[2] || "Something went wrong. The details are in Settings → About → Logs.";
+  if (technical || rule?.[4]) reason = rule?.[2] || "Something went wrong. The details are in Settings → About → Logs."; // [4]: our words always
   const model = rule === RULES[0] && err?.model && modelName(err.model); // "Not enough memory for Qwen-Image 2.1"
-  if (rule === RULES[0]) reason = reason.replace(/^Not enough memory[^.]*\.\s*/i, "") || rule[2]; // the title says it already
+  if (rule === RULES[0]) reason = memoryReason(reason) || rule[2]; // the title says it already
   return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, action: rule?.[3] || null };
 }
 
@@ -435,3 +467,111 @@ export function player(video) {
   show();
   return wrap;
 }
+
+// ---- round 2: formats, likeness, failures, the queue, switches, feedback --------------------------------------
+const num = (x, digits = 1) => new Intl.NumberFormat(undefined, { maximumFractionDigits: digits }).format(x);
+const DAY = { day: "numeric", month: "short" };
+
+export const fmt = {
+  duration(s) {
+    s = Math.max(0, Number(s) || 0);
+    if (s < 1) return "<1 s";
+    if (s < 60) return `${Math.round(s)} s`;
+    const t = Math.round(s), h$ = (t / 3600) | 0, m = ((t % 3600) / 60) | 0, sec = t % 60;
+    if (h$) return m ? `${h$} h ${m} min` : `${h$} h`;
+    return sec ? `${m} min ${sec} s` : `${m} min`;
+  },
+  date(t) {
+    const d = t instanceof Date ? t : new Date(t * 1000), now = new Date();
+    const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+    const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+    const day = days === 0 ? "Today" : days === 1 ? "Yesterday"
+      : d.toLocaleDateString("en-GB", d.getFullYear() === now.getFullYear() ? DAY : { ...DAY, year: "numeric" });
+    return `${day}, ${time}`;
+  },
+  bytes(n, { memory = false } = {}) {
+    const k = memory ? 1024 : 1000, units = ["bytes", "KB", "MB", "GB", "TB"];
+    let i = 0, v = Math.max(0, Number(n) || 0);
+    while (v >= k && i < units.length - 1) { v /= k; i++; }
+    if (i === 0) return v ? "1 KB" : "0 KB"; // a file of a few bytes still reads in KB
+    return `${num(v, v >= 100 || i === 1 ? 0 : v < 1 ? 2 : 1)} ${units[i]}`;
+  },
+};
+// How long a job ran (or has run so far): "18 s", "1 min 42 s"; "" before it starts
+export const jobTime = (job) => (job?.started ? fmt.duration((job.finished || Date.now() / 1000) - job.started) : "");
+
+// Face match 0-1 (FaceFusion's embedding): >= 0.75 the same person (avatars.LOCK_BELOW), 0.5-0.75 partly, below not
+export function likeness(score) {
+  if (score == null || !Number.isFinite(score)) return { word: "No face", tone: "neutral", title: "No face was found to compare" };
+  const [word, tone] = score >= 0.75 ? ["Strong match", "ok"] : score >= 0.5 ? ["Partly alike", "warn"] : ["Not alike", "err"];
+  return { word, tone, title: `Face match ${score.toFixed(2)} · 0.75 or more is a strong match, under 0.5 not alike` };
+}
+
+const SCREENS = { image: "Image", video: "Video", faceswap: "Face Swap", avatars: "Avatars" };
+export function didntFinish(job) {
+  const { title, reason, action: way } = friendlyError(job);
+  const generic = /didn't finish$/.test(title);
+  const what = kindLabel(job.kind);
+  return { word: "Didn't finish", title, reason, action: way,
+    line: generic ? title : /^(?:Not enough|A model|The disk)/.test(title) ? `${what} didn't finish · ${title[0].toLowerCase()}${title.slice(1)}` : title };
+}
+
+export function failedToast(job) {
+  const { line, reason } = didntFinish(job), screen = screenOf(job.kind);
+  toast(reason ? `${line}. ${reason}` : line, true, SCREENS[screen] ? { label: `Open ${SCREENS[screen]}`, run: () => (location.hash = screen) } : null);
+}
+
+// Older records say "Face lock skipped: …" or "Face lock: Tomas was not found in the picture"
+export function faceLockNote(job) {
+  const n = job?.params?.face_lock_note;
+  if (!n) return "";
+  if (n.startsWith("Face not locked")) return n;
+  const found = /^Face lock: (.*)$/.exec(n);
+  if (found) return `Face not locked · ${found[1]}`;
+  return `Face not locked · ${/content|exit 3/i.test(n) ? "FaceFusion's content check stopped it" : /no (?:source )?face/i.test(n) ? "no face found" : "FaceFusion stopped before it finished"}`;
+}
+export const faceLockLine = (job) => { const n = faceLockNote(job); return n ? h("p", { class: "lock-note", role: "note" }, icon("alert"), h("span", {}, n)) : null; };
+
+// The server's run order (state.waiting) when it has been read, else oldest first
+const waitingJobs = () => {
+  const q = [...state.jobs.values()].filter((j) => j.state === "queued");
+  const at = (j) => { const i = state.waiting.indexOf(j.id); return i < 0 ? Infinity : i; };
+  return q.sort((a, b) => at(a) - at(b) || a.created - b.created);
+};
+export const waitingIndex = (job) => waitingJobs().findIndex((j) => j.id === job.id) + 1;
+export const waitingCount = (screen) => waitingJobs().filter((j) => !screen || screenOf(j.kind) === screen).length;
+
+export function stopButton(job, { title, compact = true, attrs = {} } = {}) {
+  return button("secondary", "Stop", { icon: "stop", compact, attrs,
+    title: title || (job.state === "queued" ? "Take this job out of the queue" : `Stop this ${kindLabel(job.kind).toLowerCase()}`),
+    onClick: (e) => { e.stopPropagation(); api.cancel(job.id).catch((err) => toast(err.message, true)); } });
+}
+
+export function switchRow({ label, effect, checked, onChange, disabled, reason, key } = {}) {
+  const input = h("input", { type: "checkbox", role: "switch", checked: !!checked, disabled: !!disabled, "data-fk": key || null });
+  const id = `sw-${Math.random().toString(36).slice(2, 8)}`;
+  const text = h("span", { class: "sw-text" }, h("b", { id }, label), effect && h("small", {}, effect),
+    disabled && reason && h("small", { class: "sw-why" }, reason));
+  input.setAttribute("aria-labelledby", id);
+  if (onChange) input.onchange = () => onChange(input.checked, input);
+  const row = h("label", { class: `switch-row${disabled ? " off" : ""}` }, text, h("span", { class: "switch" }, input, h("i")));
+  row.input = input;
+  return row;
+}
+
+// quiet: put it back after a re-render without announcing it again; ms: how long it stays
+export function savedTick(el, { ms = 2000, quiet = false } = {}) {
+  if (!el) return;
+  const control = el.matches("input, select, textarea, button, .switch, .seg");
+  let tick = (control ? el.parentElement : el)?.querySelector(":scope > .saved-tick");
+  if (!tick) {
+    tick = h("span", { class: "saved-tick", role: "status", "aria-live": "polite" }, quiet ? "✓ Saved" : "");
+    control ? el.after(tick) : el.append(tick);
+  }
+  if (!quiet) { tick.textContent = ""; requestAnimationFrame(() => (tick.textContent = "✓ Saved")); } // a change of text: heard once
+  clearTimeout(tick.timer);
+  tick.timer = setTimeout(() => (tick.textContent = ""), ms);
+}
+
+export const closeEsc = (onClick, { title = "Close (esc)", cls = "" } = {}) =>
+  button("secondary", "Close", { icon: "close", kbd: "esc", cls: `close-esc${cls ? ` ${cls}` : ""}`, title, onClick });

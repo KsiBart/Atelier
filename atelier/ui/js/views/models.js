@@ -3,7 +3,7 @@
 // Mac… live in each row's ⋯. With nothing installed it opens on a starter set instead.
 
 import { api, brandName, jobsOf, state, subscribe } from "../store.js";
-import { button, confirmSheet, friendlyError, gbs, ICONS, icon, kindLabel, moreMenu, pill } from "../kit.js";
+import { button, confirmSheet, fmt, friendlyError, gbs, icon, ICONS, kindLabel, moreMenu, pill } from "../kit.js";
 import { h, toast } from "../ui.js";
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
@@ -155,7 +155,7 @@ export function modelsView() {
       detail = m.description;
       if (from?.id === m.id) {
         const last = jobsOf().find((j) => j.model === m.id);
-        const when = last && (new Date(last.created * 1000).toDateString() === new Date().toDateString() ? "last used today" : `last used ${new Date(last.created * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`);
+        const when = last && `last used ${fmt.date(last.created).replace(/^(Today|Yesterday)/, (d) => d.toLowerCase())}`;
         detail = [`You came from ${SCREENS[from.screen] || from.screen}`, "ready", when].filter(Boolean).join(" · ");
       }
     } else { // available

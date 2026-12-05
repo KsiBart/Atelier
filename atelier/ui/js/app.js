@@ -1,7 +1,7 @@
 // Router + the always-visible mini monitor in the sidebar.
 
 import { api, boot, brandName, jobsOf, screenOf, setting, state, subscribe } from "./store.js";
-import { button, icon, kindLabel, modelName } from "./kit.js";
+import { button, failedToast, icon, kindLabel, modelName, waitingCount } from "./kit.js";
 import { h, pct, toast } from "./ui.js";
 import { avatarsView } from "./views/avatars.js";
 import { faceswapView } from "./views/faceswap.js";
@@ -34,27 +34,32 @@ function route() {
   document.querySelectorAll("nav a").forEach((a) => a.classList.toggle("active", a.dataset.view === name));
 }
 
-// Spinner on Image / Video / Face Swap while that screen has work running or waiting; a dot when a job finished
-// (red if it failed) while you were elsewhere, until you open that screen.
+// A spinner only on the screen whose job runs; a screen with jobs waiting shows how many (rule R2 "Queue"). A dot when
+// a job finished (red if it didn't) while you were elsewhere, until you open that screen.
 function activity() {
   for (const kind of Object.keys(KINDS)) {
     const a = document.querySelector(`nav a[data-view="${kind}"]`);
-    const busy = jobsOf(kind).filter((j) => j.state === "running" || j.state === "queued").length;
-    a.classList.toggle("busy", busy > 0);
+    const running = jobsOf(kind).some((j) => j.state === "running"), waits = waitingCount(kind), busy = running || waits > 0;
+    a.classList.toggle("busy", running);
+    let count = a.querySelector(".nav-count");
+    if (!count) a.append(count = h("span", { class: "nav-count", "aria-hidden": "true" }));
+    count.textContent = !running && waits ? String(waits) : "";
     a.classList.toggle("done-new", !busy && unseen.get(kind) === "done");
     a.classList.toggle("err-new", !busy && unseen.get(kind) === "error");
-    a.title = busy ? `${busy} working` : unseen.has(kind) ? (unseen.get(kind) === "error" ? "A job failed" : "New result") : "";
+    a.title = running ? `Running${waits ? ` · ${waits} waiting` : ""}` : waits ? `${waits} waiting`
+      : unseen.has(kind) ? (unseen.get(kind) === "error" ? "A job didn't finish" : "New result") : "";
+    a.setAttribute("aria-description", a.title); // the count and the dots are not only visual
   }
 }
 
 function onFinished(job) {
   const screen = screenOf(job.kind);
   if (screen === current || !(screen in KINDS)) return;
-  if (job.state === "error") unseen.set(screen, "error");
+  const failed = job.state === "error" && !/^Stopped\b/.test(job.error || ""); // a stop you made is not a failure
+  if (failed) unseen.set(screen, "error");
   else if (job.state === "done" || job.outputs.length) unseen.set(screen, "done");
   else return;
-  const what = label(job.kind);
-  if (job.state === "error") toast(`${what} failed`, true);
+  if (failed) failedToast(job); // title, reason and "Open <Screen>"
   else readyToast(job); // with its picture, and Play or Open
 }
 

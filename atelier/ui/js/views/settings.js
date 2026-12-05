@@ -2,7 +2,7 @@
 
 import { api, brandName, state, subscribe } from "../store.js";
 import { h, toast } from "../ui.js";
-import { button, gbs, pill } from "../kit.js";
+import { button, fmt, pill, savedTick } from "../kit.js";
 
 const LABELS = {
   bf16: "Full", 8: "8-bit", 4: "4-bit", coreml: "Neural Engine", cpu: "CPU",
@@ -15,11 +15,21 @@ const LABELS = {
 };
 const label = (v) => LABELS[v] ?? String(v).replaceAll("_", " ");
 
+// A change that worked shows "✓ Saved" on its row (rule R2 "Feedback"); errors still toast and put the control back.
+let saved = null; // {key, until}: the tick survives the re-renders that follow a save
+const tickSaved = (quiet) => {
+  if (!saved || Date.now() > saved.until) return;
+  const at = document.activeElement?.closest?.(".settings-body .set-row") && document.activeElement; // a control saving another key (Auto port)
+  const el = document.querySelector(`.settings-body [data-fk="${saved.key}"]`) || at;
+  savedTick(el?.closest(".set-row")?.querySelector(".name") || el, { quiet, ms: saved.until - Date.now() });
+};
 async function save(values) {
   try {
+    saved = { key: Object.keys(values)[0], until: Date.now() + 2000 };
     await api.saveSettings(values);
-    toast("Saved");
+    tickSaved(false);
   } catch (e) {
+    saved = null;
     toast(e.message, true);
     await api.settings(); // put the controls back to the stored value
   }
@@ -60,7 +70,8 @@ function segmented(key, name, values = state.settings.choices[key], { disabled =
     const ok = values.filter((v) => !disabled(v));
     pick(ok[(ok.indexOf(cur) + step + ok.length) % ok.length]);
   };
-  return seg;
+  const off = values.filter((v) => disabled(v) && title(v)); // disabled choices say why in words, not only on hover (rule R2)
+  return off.length ? h("div", { class: "seg-wrap" }, seg, h("small", { class: "ctl-why" }, `${off.map(text).join(", ")}: ${title(off[0])}`)) : seg;
 }
 
 function select(key, name) {
@@ -76,7 +87,7 @@ const pending = (...keys) => keys.some((k) => state.settings.restart_pending?.in
 const restartNotice = (text) => h("div", { class: "banner" }, h("span", {}, text), button("secondary", "Restart now", { onClick: restartNow, attrs: { "data-fk": "restart" } }));
 
 // Disk sizes as Models and Monitor show them (decimal, as Finder): "812 GB", "2.4 GB", "1.6 TB"
-const size = (bytes) => (bytes >= 1e12 ? `${+(bytes / 1e12).toFixed(1)} TB` : `${gbs(bytes)} GB`);
+const size = (bytes) => fmt.bytes(bytes);
 const ICON_FOLDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>';
 const ICON_DRIVE = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 12h.01"/></svg>';
 let storageInfo = null; // GET /api/storage, fetched when Settings opens and after a folder changes
@@ -432,6 +443,7 @@ export function settingsView() {
   const rerender = () => {
     const keep = body.scrollTop, fk = document.activeElement?.dataset?.fk;
     render();
+    tickSaved(true);
     body.scrollTop = keep;
     // the control the user was on, re-built; a link that went away (Reset to Auto, Use default) hands focus to its row
     const pane = () => body.querySelector(".settings-pane:not([hidden])");

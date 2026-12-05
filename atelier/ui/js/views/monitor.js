@@ -3,7 +3,7 @@
 // list (readable names, a status word, one or two things to do per row, empty and first-minutes states).
 
 import { api, brandName, jobsOf, screenOf, state, subscribe } from "../store.js";
-import { button, emptyState, friendlyError, gbs, icon, kindLabel, modelName, pill, statusText } from "../kit.js";
+import { button, didntFinish, emptyState, fmt, friendlyError, gbs, icon, kindLabel, modelName, pill, statusText, stopButton } from "../kit.js";
 import { h, mediaUrl, toast } from "../ui.js";
 import { openQueue } from "./queue.js";
 import { openInStudio, plainPrompt } from "./studio.js";
@@ -33,7 +33,7 @@ function ago(t) {
   if (s < 60) return "just now";
   if (s < 3600) return `${(s / 60) | 0} min ago`;
   if (s < 86400) return `${(s / 3600) | 0} h ago`;
-  return new Date(t * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+  return fmt.date(t);
 }
 
 const RATIOS = { "16:9": 16 / 9, "9:16": 9 / 16, "1:1": 1, "4:3": 4 / 3, "3:4": 3 / 4, "3:2": 3 / 2, "2:3": 2 / 3 };
@@ -107,7 +107,7 @@ function nowCard() {
       h("div", { class: "mon-now-acts" },
         button("secondary", `Open in ${SCREEN[screenOf(j.kind)] || "Image"}`, { onClick: () => openInStudio(j) }),
         queueBtn,
-        button("secondary", "Stop", { icon: "stop", title: "Stop this job", onClick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) })));
+        stopButton(j, { compact: false })));
     return { title, info, detail, bar, pic, queueBtn, stage: j.stage };
   };
   const render = () => {
@@ -122,7 +122,7 @@ function nowCard() {
             h("div", { class: "mon-now-top" }, h("b", { class: "mon-now-title" }, "Nothing running")),
             h("p", { class: "mon-now-detail" }, "The GPU is free for your next job.")));
       }
-      if (last) el.querySelector(".mon-now-detail").textContent = `The GPU is free for your next job · last one ${failed(last) ? "failed" : "finished"} ${ago(last.finished)}`;
+      if (last) el.querySelector(".mon-now-detail").textContent = `The GPU is free for your next job · last one ${failed(last) ? "didn't finish" : "finished"} ${ago(last.finished)}`;
       return;
     }
     if (shown !== j.id) { shown = j.id; parts = build(j); }
@@ -279,7 +279,7 @@ function memoryCard() {
 }
 
 // ---- m4–m6: the jobs list --------------------------------------------------------------------------------------
-const FILTERS = [["all", "All", () => true], ["running", "Running", (j) => j.state === "running"], ["waiting", "Waiting", (j) => j.state === "queued"], ["failed", "Failed", failed]];
+const FILTERS = [["all", "All", () => true], ["running", "Running", (j) => j.state === "running"], ["waiting", "Waiting", (j) => j.state === "queued"], ["failed", "Didn't finish", failed]];
 const LIMIT = 50;
 
 async function runAgain(j, keepSeed) {
@@ -307,18 +307,18 @@ function jobsCard() {
     const isRun = j.state === "running", isWait = j.state === "queued", bad = failed(j);
     const head = statusText(j).split(" · ")[0];
     const status = isRun ? pill("running", { label: `${/ of /.test(head) ? `${head} · ` : ""}${Math.round((j.progress || 0) * 100)}%` })
-      : isWait ? pill("queued", { n: pos })
-      : bad ? pill("error", { label: (({ title }) => (/didn't finish$/.test(title) ? "Failed" : title))(friendlyError(j)) })
+      : isWait ? pill(j) // Waiting #n among the waiting jobs only
+      : bad ? pill("error", { label: didntFinish(j).line })
       : pill(j);
     const where = SCREEN[screenOf(j.kind)] || "Image";
-    const acts = isWait ? [button("quiet", "", { icon: "close", title: "Stop this job", compact: true, attrs: { "data-act": "stop" }, onClick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) })]
+    const acts = isWait ? [stopButton(j, { attrs: { "data-act": "stop" } })]
       : bad ? [button("secondary", "Try again", { compact: true, attrs: { "data-act": "retry" }, onClick: () => runAgain(j, true) })]
       : userStop(j) && !j.outputs?.length ? [button("quiet", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) })]
       : !isRun && j.outputs?.length ? [button("secondary", `Open in ${where}`, { compact: true, attrs: { "data-act": "open" }, onClick: () => openInStudio(j) }),
         button("quiet", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) })]
       : [];
     const reason = bad && friendlyError(j).reason;
-    const took = j.started ? clock((j.finished || Date.now() / 1000) - j.started) : "—";
+    const took = !j.started ? "—" : j.finished ? fmt.duration(j.finished - j.started) : clock(Date.now() / 1000 - j.started); // a running one ticks as a clock
     return h("tr", { "data-id": j.id, class: bad ? "bad" : "" },
       h("td", { class: "c-pic" }, thumb(j)),
       h("td", { class: "c-job" }, h("div", { class: "mon-job-name" }, jobTitle(j)), h("div", { class: "mon-job-detail" }, jobDetail(j)),

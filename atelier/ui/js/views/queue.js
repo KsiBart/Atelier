@@ -2,7 +2,7 @@
 // reorder by dragging (or with ↑ ↓ on a row's handle) or stop, plus Stop all waiting. Order: GET/PUT /api/queue.
 
 import { api, jobsOf, screenOf, setting, state, subscribe } from "../store.js";
-import { button } from "../kit.js";
+import { button, stopButton } from "../kit.js";
 import { h, pct, toast } from "../ui.js";
 import { plainPrompt } from "./studio.js";
 
@@ -89,8 +89,8 @@ export function openQueue() {
       grip,
       h("span", { class: "q-icon", html: svg(ICON[screenOf(j.kind)] || ICON.image) }),
       h("div", { class: "q-text" }, h("b", {}, title(j)), h("small", {}, detail(j))),
-      h("span", { class: "muted q-num" }, `#${n + 1}`),
-      h("button", { class: "q-x", html: X, title: "Stop this job", "aria-label": `Stop ${title(j)}`, onclick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) }));
+      h("span", { class: "muted q-num" }, `Waiting #${n + 1}`),
+      stopButton(j, { attrs: { "aria-label": `Stop ${title(j)}` } }));
     el.ondragstart = (e) => { dragging = j.id; el.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", j.id); };
     el.ondragend = () => { dragging = null; el.classList.remove("dragging"); waiting.querySelectorAll(".over").forEach((x) => x.classList.remove("over", "below")); };
     el.ondragover = (e) => {
@@ -117,7 +117,7 @@ export function openQueue() {
     const el = h("div", { class: "q-run" },
       h("div", { class: "q-run-top" }, img,
         h("div", { class: "q-text" }, h("div", { class: "q-line" }, head, eta), h("small", {}, detail(j)), h("div", { class: "bar" }, fill))),
-      h("div", { class: "q-run-acts" }, button("secondary", "Stop", { icon: "stop", compact: true, attrs: { "aria-label": `Stop ${title(j)}` }, onClick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) })));
+      h("div", { class: "q-run-acts" }, stopButton(j, { attrs: { "aria-label": `Stop ${title(j)}` } })));
     el.update = (job) => {
       head.textContent = `${KIND[job.kind] || job.kind}${step(job) ? ` · ${/loading/.test(step(job)) ? "" : "step "}${step(job)}` : ""}`;
       eta.textContent = left(job);

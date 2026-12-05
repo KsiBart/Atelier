@@ -1,7 +1,7 @@
 // Avatars: a person made once (from a description, or from your photos) and reused in Image and Video.
 
 import { api, state, subscribe, teamOf } from "../store.js";
-import { button, contextMenu, emptyState, friendlyError, icon, moreMenu, pill, rovingFocus } from "../kit.js";
+import { button, contextMenu, emptyState, fmt, friendlyError, icon, likeness as inWords, moreMenu, pill, rovingFocus, stopButton } from "../kit.js";
 import { h, mediaUrl, pct, toast } from "../ui.js";
 import { useAvatarInImage } from "./image.js";
 import { useAvatarInVideo } from "./video.js";
@@ -44,6 +44,8 @@ function openSheet(tab) {
   const close = () => { dlg.close(); dlg.remove(); (from?.isConnected ? from : document.querySelector(".page-head .bt-primary"))?.focus(); };
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); }); // Esc
   const go = button("primary", "Draw avatar", { kbd: "⌘↩" });
+  const why = h("p", { class: "make-why av-why", id: "av-why" }); // a disabled Draw says why in words (rule R2)
+  go.setAttribute("aria-describedby", "av-why");
   const ready = () => form.name.trim() && (form.from === "describe" ? form.description.trim() : form.person && form.consent);
   const update = () => {
     const who = form.name.trim() || "avatar";
@@ -51,6 +53,7 @@ function openSheet(tab) {
     go.disabled = !ready();
     go.title = go.disabled ? (!form.name.trim() ? "Give the avatar a name" : form.from === "describe" ? "Describe what they look like"
       : !form.person ? "Add photos and pick the person" : "Tick that the person is fictional or agreed to it") : "";
+    why.textContent = go.title;
   };
   go.onclick = async () => {
     if (!ready()) return;
@@ -145,6 +148,7 @@ function openSheet(tab) {
       h("p", { class: "av-note" }, photos
         ? `We cut their head out of each photo they are in (about 2 min). You check the pictures before ${who} is saved.`
         : "We draw a portrait, a side view and a full body (about 2 min). Every picture of this avatar starts from them."),
+      why,
       h("div", { class: "sheet-acts" }, button("secondary", "Cancel", { onClick: close }), go),
     ].filter(Boolean));
     update();
@@ -162,7 +166,7 @@ const VIEWS = ["Portrait", "Side view", "Full body"], SHORT = ["Portrait", "Side
 const WEAK = 0.6; // a drawn picture below this likeness is flagged (avatars.WEAK)
 const REDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/></svg>';
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
-const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const clock = (t) => fmt.date(t);
 const ffInstalled = () => state.models.find((m) => m.id === "facefusion")?.status.state === "installed";
 const canDraw = (a) => !!a.description || a.source === "photos"; // one from plain photos (no job) cannot be drawn again
 const stopped = (a, job) => job?.state === "cancelled" || /^Stopped\b/.test(a.error || "");
@@ -185,8 +189,8 @@ function left(job) {
 // Portrait large, side view and full body small; while drawing, the view being drawn and the ones still to come
 function refs(a, job) {
   const pic = (src, label, score, at) => h("figure", {}, h("img", { src, alt: label ? `${a.name}, ${label.toLowerCase()}` : "", loading: "lazy" }),
-    score != null && h("figcaption", { class: `av-badge ${at}${score < WEAK ? " weak" : ""}`, title: "Face match with the person in your photos (above 0.5: the same person)" },
-      `${label} ${score.toFixed(2)}`));
+    score != null && h("figcaption", { class: `av-badge ${at}${score < WEAK ? " weak" : ""}`, title: inWords(score).title },
+      `${label} · `, h("span", { class: `lk lk-${inWords(score).tone}` }, inWords(score).word.toLowerCase())));
   const skel = (text, cls = "") => h("div", { class: `av-skel${cls}` }, text && h("small", {}, text));
   let items;
   if (a.state === "creating") {
@@ -259,7 +263,7 @@ function avatarCard(a) {
   let meta, side = null, note = null, acts = [];
   if (busy) {
     meta = job?.state === "queued" ? "Waiting in queue" : ["Drawing", job && left(job)].filter(Boolean).join(" · ");
-    side = job && button("secondary", "Stop", { icon: "stop", compact: true, title: `Stop drawing ${a.name}`, onClick: () => api.cancel(job.id).catch(fail) });
+    side = job && stopButton(job, { title: `Stop drawing ${a.name}` });
   } else if (draft) {
     meta = "From your photos · not saved yet";
     side = pill("check", { label: "Needs your check", tone: "warn" });
@@ -275,7 +279,7 @@ function avatarCard(a) {
       } }),
     ];
   } else if (failed) {
-    meta = stop ? (job?.finished ? `You stopped the drawing at ${clock(job.finished)}` : "You stopped the drawing") : friendlyError(a.error || job || "", { kind: "avatar" }).reason;
+    meta = stop ? (job?.finished ? `You stopped the drawing · ${clock(job.finished)}` : "You stopped the drawing") : friendlyError(a.error || job || "", { kind: "avatar" }).reason;
     side = pill(stop ? "cancelled" : "error");
     acts = [canDraw(a) && button("secondary", stop ? "Draw again" : "Try again", { icon: REDO, compact: true, onClick: () => drawAgain(a) }),
       button("danger", "Remove", { compact: true, title: `Remove ${a.name}: nothing was drawn`, onClick: () => api.deleteAvatar(a.id).catch(fail) })];
