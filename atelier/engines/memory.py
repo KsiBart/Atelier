@@ -115,7 +115,7 @@ SWAP_WARN = 8 * GB
 
 def need(model, megapixels: float = 0) -> int:
     """Bytes a job of `model` needs free before its model loads: its measured peak, plus model.gb_per_mp for each
-    output megapixel above the first (upscale), rounded up to whole GB and capped at half the RAM minus the reserve.
+    output megapixel above the first (upscale, text to image), rounded up to whole GB and capped at half the RAM minus the reserve.
     shortcut: peaks were measured on an Ultra in bf16; a smaller Mac (8/4-bit, video CPU offload) needs less,
     so it waits only for the room a quiet Mac has. Measure peaks per setting to sharpen."""
     total = psutil.virtual_memory().total

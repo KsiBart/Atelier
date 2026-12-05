@@ -10,10 +10,9 @@ the same edit pipeline with those pictures as images 1..n at width x height; _in
 extend ({"shape": "16:9" | ... | "margin"}, with image an upload) outpaints that picture to the shape with the same
 edit pipeline and a mask (engines/outpaint.py); the prompt, optional, says what the new area shows.
 
-Memory (2026-12-05, M5 Ultra, Turbo 1024²): the footprint sits at ~30 GB (the weights) through the steps and jumps
-at the VAE decode to 70 GB, of which MLX itself counted 42 GB in use: the rest is buffers MLX keeps cached for reuse,
-as with the upscaler. So a job holds that cache to the model's need minus WORKING_GB, and the footprint stays within
-the need memory.need waited for (Model.peak_gb).
+Memory (2026-12-05, M5 Ultra, bf16): ~31 GB of weights through the steps, 42.7 GB in use at the VAE decode at 1 MP
+(85 GB at 2048²). Uncapped, MLX kept up to 59 GB of freed buffers cached on top (footprint 73 GB at 1024², 92 extend,
+126 at 2048²). A job holds that cache to CACHE_GB, so the footprint stays within Model.peak_gb (+ gb_per_mp).
 """
 
 import io
@@ -35,13 +34,15 @@ from mflux.utils.exif_orientation import open_oriented
 from .. import config, crashlog
 from . import GRID, PREVIEWS, outpaint, output_path, read_ahead
 from ..models import BY_ID
-from .memory import GB, cap_mlx, need, release_mlx
+from .memory import GB, cap_mlx, release_mlx
 
 CONFIGS = {
     "qwen-image-2.1": ModelConfig.qwen_image_21,
     "qwen-image-2.1-turbo": ModelConfig.qwen_image_21_turbo,
 }
-WORKING_GB = 50  # footprint besides the cache: 42 GB in use measured (Turbo 1024²), plus a margin for edit and extend
+# smallest cache that kept every case within ~10% of uncapped speed (2026-12-05: base 1024², Turbo 1360x768 and 2048²,
+# edit, extend); 0 made edit and extend steps 45% slower; uncapped, the 2048² decode took 32 s instead of 10
+CACHE_GB = 4
 NO_CFG = {"qwen-image-2.1-turbo"}  # mflux's Turbo scheduler refuses any guidance but 1: an extend retry there only changes the seed
 
 
@@ -108,7 +109,7 @@ class Engine:
         return self._models[key]
 
     def run(self, job, model, progress):
-        previous = mx.set_cache_limit(max(0, need(model) - WORKING_GB * GB))
+        previous = mx.set_cache_limit(CACHE_GB * GB)
         try:
             if job.params.get("edit_image") or job.params.get("extend") or "_refs" in job.params:
                 return self._edit(job, model, progress)

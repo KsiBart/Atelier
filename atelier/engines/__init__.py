@@ -49,8 +49,15 @@ def upscale_factor(width: int, height: int, scale: float) -> float:
 
 
 def output_megapixels(work) -> float:
-    """An upscale's output size in megapixels, which its memory need grows with (memory.need); 0 for other jobs."""
-    if work.kind != "upscale" or not work.params.get("image"):
+    """The output size in megapixels of an upscale or a text-to-image job, which their memory need grows with
+    (memory.need); 0 for other jobs (an edit or extend works at ~1 MP)."""
+    p = work.params
+    if work.kind == "image" and not (p.get("edit_image") or p.get("extend")):
+        try:
+            return float(p.get("width", 1024)) * float(p.get("height", 1024)) / 1e6
+        except (TypeError, ValueError):  # the engine reports a bad size; the memory guard must not fail the job
+            return 0.0
+    if work.kind != "upscale" or not p.get("image"):
         return 0.0
     from PIL import Image
 

@@ -869,7 +869,7 @@ def test_edit_runs_the_edit_pipeline_on_the_photo(monkeypatch):
 
 
 
-def test_image_jobs_hold_mlx_cache_to_the_models_need(monkeypatch):
+def test_image_jobs_hold_mlx_cache_to_cache_gb(monkeypatch):
     pytest.importorskip("mflux")
     from PIL import Image
 
@@ -877,21 +877,20 @@ def test_image_jobs_hold_mlx_cache_to_the_models_need(monkeypatch):
 
     limits = []
     monkeypatch.setattr(mlx_image.mx, "set_cache_limit", lambda b: limits.append(b) or 7)
-    monkeypatch.setattr(mlx_image, "need", lambda model: 94 * GB)
 
     class Fake:
         def __init__(self, **kw):
             self.callbacks = types.SimpleNamespace(register=lambda cb: None, in_loop=types.SimpleNamespace(remove=lambda cb: None))
 
         def generate_image(self, **kw):
-            assert limits == [(94 - mlx_image.WORKING_GB) * GB]  # held while the model works
+            assert limits == [mlx_image.CACHE_GB * GB]  # held while the model works
             return types.SimpleNamespace(image=Image.new("RGB", (64, 64)))
 
     monkeypatch.setattr(mlx_image, "QwenImage21", Fake)
     monkeypatch.setattr(mlx_image, "_snapshot", lambda repo: None)
     job = types.SimpleNamespace(id="cachetest", params={"prompt": "a lighthouse", "steps": 2}, outputs=[])
     mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1-turbo"], lambda *a: None)
-    assert limits == [(94 - mlx_image.WORKING_GB) * GB, 7]  # the previous limit comes back after the job
+    assert limits == [mlx_image.CACHE_GB * GB, 7]  # the previous limit comes back after the job
 
 def test_deleting_a_queued_job_never_stalls_the_queue():
     slow = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "slow": True}}).json()
@@ -1063,6 +1062,13 @@ def test_upscale_memory_need_grows_with_the_output_size(monkeypatch):
     assert output_megapixels(job("upscale", 2)) == 2720 * 1536 / 1e6
     assert round(output_megapixels(job("upscale", 4)), 2) == 9.47  # long side held to 4096
     assert output_megapixels(job("video", 2)) == 0
+    image = lambda **p: types.SimpleNamespace(kind="image", params=p)  # noqa: E731
+    assert output_megapixels(image(prompt="a", width=2048, height=2048)) == 2048 * 2048 / 1e6
+    assert output_megapixels(image(prompt="a")) == 1024 * 1024 / 1e6  # the default size
+    assert output_megapixels(image(edit_image="mp.png")) == output_megapixels(image(extend={"shape": "16:9"})) == 0  # ~1 MP
+    qwen = models.BY_ID["qwen-image-2.1-turbo"]
+    assert real_need(qwen, 1360 * 768 / 1e6) == 49 * GB  # 2026-12-05 peaks up to 46.6 GB at ~1 MP
+    assert real_need(qwen, 2048 * 2048 / 1e6) == 90 * GB  # 87.3 GB measured at 2048²
 
 
 def test_deleting_a_running_job_removes_it_for_good():

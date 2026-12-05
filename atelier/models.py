@@ -34,7 +34,7 @@ class Model:
     defaults: dict = field(default_factory=dict)  # default generation settings shown in the UI
     license_url: str | None = None
     peak_gb: float = 0  # memory a job takes at its peak, model load included (M5 Ultra, bf16); engines/memory.py waits for it
-    gb_per_mp: float = 0  # upscale: more memory per output megapixel above the first, on top of peak_gb (memory.need)
+    gb_per_mp: float = 0  # more memory per output megapixel above the first, on top of peak_gb (memory.need, engines.output_megapixels)
 
 
 CATALOG: list[Model] = [
@@ -46,7 +46,8 @@ CATALOG: list[Model] = [
         description="Best quality. Photoreal, sharp text, follows long prompts.",
         repo="Qwen/Qwen-Image-2.1",
         size_gb=33.1,
-        peak_gb=94,  # extend (Turbo, 2026-12-05 footprint peak); editing a photo 86, text to image 1024² 73
+        peak_gb=48,  # up to 1 MP, with mlx_image.CACHE_GB: 2026-12-05 peaks 43.7-46.6 GB (1024², 1360x768, edit, extend)
+        gb_per_mp=13,  # VAE decode: 2048² (4.2 MP) peaked at 87.3 GB, 85 of them in use; 1 MP at 42.7 in use
         defaults={"steps": 40, "guidance": 1.0, "width": 1024, "height": 1024},
         license_url="https://huggingface.co/Qwen/Qwen-Image-2.1",
     ),
@@ -58,7 +59,8 @@ CATALOG: list[Model] = [
         description="8 steps instead of 40: fast drafts, slightly less detail.",
         repo="Qwen/Qwen-Image-2.1-Turbo",
         size_gb=32.5,
-        peak_gb=94,  # Turbo measured 86 (edit) to 94 (extend) on 2026-12-05
+        peak_gb=48,  # same weights and peaks as the base model (measured on Turbo, 2026-12-05)
+        gb_per_mp=13,
         defaults={"steps": 8, "guidance": 1.0, "width": 1024, "height": 1024},
         license_url="https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo",
     ),
