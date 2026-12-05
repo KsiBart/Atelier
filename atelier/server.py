@@ -694,8 +694,15 @@ async def create_avatar(request: Request):
     return _here_only(request, await asyncio.to_thread(_create_avatar, await _body(request)))
 
 
+def _photos_allowed():
+    if not config.FEATURES.get("avatar_photos", True):  # a missing switch is on (brand/features.json)
+        raise HTTPException(403, "Avatars from photos are turned off in this build")
+
+
 def _create_avatar(body: dict) -> dict:
     name, description = _name(body), str(body.get("description") or "").strip()[:2000]
+    if body.get("detection") or body.get("photos"):
+        _photos_allowed()
     if safety.blocked(name, description):
         raise HTTPException(400, safety.REFUSAL)
     if body.get("detection"):  # one person picked from photos (POST /api/avatars/detect): a draft drawn from them
@@ -732,6 +739,7 @@ async def detect_people(request: Request):
 
 
 def _detect_people(body: dict) -> dict:
+    _photos_allowed()
     try:
         return avatars.detect(_photos(body.get("photos")))
     except ValueError as e:
@@ -756,6 +764,8 @@ def _patch_avatar(avatar_id: str, body: dict) -> dict:
     a = _avatar(avatar_id)
     if a["state"] == "creating":
         raise HTTPException(409, "still being drawn; wait or cancel its job")
+    if body.get("photos") is not None:
+        _photos_allowed()
     photos = _photos(body["photos"]) if body.get("photos") is not None else None
     try:
         found = avatars.one_face(photos) if photos else None  # before anything changes

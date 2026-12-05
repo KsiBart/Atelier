@@ -2,5 +2,6 @@
   "_about": "Features Apple restricts on the App Store, one switch each, shared by the Mac app and the iPhone build (its scripts read this file like brand.json). true = on. Turn a switch off only for a build that goes to App Store review; internal and TestFlight builds keep everything on (owner, 2026-12-05: not releasing this month).",
   "face_swap": true,
   "face_lock": true,
+  "avatar_photos": true,
   "unfiltered": true
 }

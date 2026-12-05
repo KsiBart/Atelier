@@ -51,3 +51,16 @@ def test_app_store_switches_gate_face_swap(monkeypatch):
     assert client.get("/api/info").json()["features"]["face_swap"] is False
     r = client.post("/api/jobs", json={"kind": "faceswap", "model": "facefusion", "params": {"source": "a.png", "target": "b.png"}})
     assert r.status_code == 403
+
+
+def test_app_store_switch_gates_avatars_from_photos(monkeypatch):
+    from fastapi.testclient import TestClient
+
+    from atelier import server
+
+    assert config.FEATURES["avatar_photos"] is True  # the iPhone reads it from /api/info (macAllows)
+    monkeypatch.setitem(config.FEATURES, "avatar_photos", False)
+    client = TestClient(server.app)
+    assert client.post("/api/avatars/detect", json={"photos": ["a.png"]}).status_code == 403
+    assert client.post("/api/avatars", json={"name": "P", "photos": ["a.png"]}).status_code == 403
+    assert client.post("/api/avatars", json={"name": "P", "detection": "x", "person": "p0"}).status_code == 403

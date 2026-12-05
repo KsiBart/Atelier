@@ -122,6 +122,7 @@ function openSheet(tab) {
   };
 
   const render = () => {
+    if (state.features?.avatar_photos === false) form.from = "describe";
     const photos = form.from === "photos";
     const name = h("input", { type: "text", id: "av-name", placeholder: photos ? "Rafael" : "Mira", maxlength: 60, value: form.name, autocomplete: "off" });
     name.oninput = () => { form.name = name.value; update(); };
@@ -130,9 +131,10 @@ function openSheet(tab) {
     const consent = h("input", { type: "checkbox", checked: form.consent });
     consent.onchange = () => { form.consent = consent.checked; update(); };
     const who = form.name.trim() || "the avatar";
+    const fromPhotos = state.features?.avatar_photos !== false; // switched off in brand/features.json: Describe only
     dlg.replaceChildren(...[
       h("div", { class: "av-sheet-head" }, h("h2", { id: "av-sheet-title" }, "New avatar"),
-        h("div", { class: "seg", role: "group", "aria-label": "How to make it" }, [["describe", "Describe"], ["photos", "From photos"]].map(([k, label]) =>
+        fromPhotos && h("div", { class: "seg", role: "group", "aria-label": "How to make it" }, [["describe", "Describe"], ["photos", "From photos"]].map(([k, label]) =>
           h("button", { type: "button", class: form.from === k ? "on" : "", "aria-pressed": String(form.from === k),
             onclick: () => { form.from = k; render(); dlg.querySelector(`.seg button[aria-pressed="true"]`)?.focus(); } }, label)))),
       h("div", { class: "field" }, h("label", { for: "av-name" }, "Name"), name),
@@ -313,7 +315,7 @@ function empty() {
     title: "Make your first avatar",
     text: "Draw a person once — a portrait, a side view and a full body — then pick them in Image or Video and they keep the same face.",
     actions: [tile(DESCRIBE, "Describe a person", "Age, face, hair, eyes, marks. Best for fictional characters.", h("span", {}, "Describe… ", h("kbd", {}, "⌘N")), "describe"),
-      tile(CAMERA, "From photos", "1–4 photos of someone who agreed to it; you pick the person.", "Choose photos…", "photos")],
+      state.features?.avatar_photos !== false && tile(CAMERA, "From photos", "1–4 photos of someone who agreed to it; you pick the person.", "Choose photos…", "photos")],
     foot: ["Takes about 2 minutes on this Mac · Face lock needs FaceFusion ", ff ? "(installed)" : h("a", { href: "#models" }, "(install it in Models)")] });
   el.classList.add("av-empty");
   return el;
