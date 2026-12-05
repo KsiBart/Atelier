@@ -224,7 +224,8 @@ class Queue:
             if token not in self._undo:
                 raise KeyError(token)
             job_id, moved, whole = self._undo[token]
-            job = self.jobs.get(job_id) or whole
+            # a later trash may have taken the rest of the run: its token holds the Job
+            job = self.jobs.get(job_id) or whole or next((u[2] for u in self._undo.values() if u[0] == job_id and u[2]), None)
             if not job:
                 raise KeyError(job_id)
             if missing := [m[1] for m in moved if not m[2].exists()]:
@@ -240,7 +241,7 @@ class Queue:
                 del self._undo[token]
                 rank = {rel: n for n, rel in enumerate(self._order.get(job_id, []))}  # undos in any order: the run's own order
                 job.outputs.sort(key=lambda rel: rank.get(rel, len(rank)))
-                if whole:  # the whole run comes back
+                if job_id not in self.jobs:  # the run comes back to the history
                     self._deleted.discard(job_id)
                     self.jobs[job_id] = job
             finally:

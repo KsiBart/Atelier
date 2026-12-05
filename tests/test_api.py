@@ -1392,6 +1392,22 @@ def test_undo_after_the_run_is_deleted_is_a_404_and_a_video_takes_its_poster(mon
     assert job["id"] not in config.JOBS_FILE.read_text()
 
 
+def test_undoing_a_partial_trash_after_a_later_one_emptied_the_run(monkeypatch, tmp_path):
+    from atelier import jobs
+
+    trash = tmp_path / "Trash"
+    trash.mkdir()
+    monkeypatch.setattr(jobs, "to_trash", lambda p: Path(shutil.move(p, trash / p.name)))
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "eight", "count": 4}}).json()["id"])
+    t1 = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [0]}).json()["undo"]
+    t2 = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [0, 1, 2]}).json()
+    assert t2["job"] is None
+    r = client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": t1})
+    assert r.status_code == 200 and r.json()["outputs"] == job["outputs"][:1]
+    assert client.get(f"/api/jobs/{job['id']}").status_code == 200
+    assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": t2["undo"]}).json()["outputs"] == job["outputs"]
+
+
 def test_presets_refuse_non_finite_numbers_and_never_drop_a_bad_kind_list():
     from atelier import server
 
