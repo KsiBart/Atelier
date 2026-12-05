@@ -23,7 +23,7 @@ def host() -> str:
 
 def free_port(preferred: int = 7860) -> int:
     """The first free port from `preferred`: stable across launches, and a second copy of Atelier gets the next one."""
-    for port in range(preferred, preferred + 100):
+    for port in range(preferred, min(preferred + 100, 65536)):
         with socket.socket() as probe:
             if probe.connect_ex(("127.0.0.1", port)) == 0:  # another Atelier (or anything) is listening
                 continue
@@ -34,7 +34,7 @@ def free_port(preferred: int = 7860) -> int:
                 return port
             except OSError:
                 continue
-    raise RuntimeError("no free port between 7860 and 7959")
+    raise RuntimeError(f"no free port from {preferred}")
 
 
 def local_url(port: int) -> str:

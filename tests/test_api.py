@@ -1488,3 +1488,22 @@ def test_a_new_access_key_refreshes_the_bonjour_announcement(monkeypatch):
         assert len(announced) == 1
     finally:
         client.put("/api/settings", json={"access_key": None, "theme": None})
+
+
+def test_a_chosen_port_another_app_holds_on_loopback_is_not_shared_with_it(monkeypatch):
+    import socket
+
+    from atelier import app as entry
+
+    started = []
+    monkeypatch.setattr(entry, "_announce", lambda port: None)
+    monkeypatch.setattr(entry.uvicorn, "run", lambda *a, port, **k: started.append(port))
+    monkeypatch.setattr(entry.crashlog, "start", lambda version: None)
+    monkeypatch.setattr(sys, "argv", ["atelier", "--server"])
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        taken = other.getsockname()[1]
+        monkeypatch.setattr(config, "settings", lambda: dict(config.DEFAULT_SETTINGS, port=taken, share_on_network=False))  # chosen in Settings
+        entry.main()
+    assert started and started[0] != taken

@@ -55,8 +55,10 @@ def _announce(port: int):
 
 def main():
     crashlog.start(updates.current())
-    port = config.settings()["port"]
-    port = port or network.free_port()
+    chosen = config.settings()["port"]
+    port = network.free_port(chosen or 7860)  # a chosen port too: another app on 127.0.0.1 would get this Mac's own requests
+    if chosen and port != chosen:
+        crashlog.log.warning("port %s is taken by another app: using %s (Settings → Network shows the port in use)", chosen, port)
     if "--server" in sys.argv:
         _announce(port)
         uvicorn.run("atelier.server:app", host=network.host(), port=port)
