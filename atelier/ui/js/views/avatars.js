@@ -422,12 +422,13 @@ function openAvatar(id, { at = 0 } = {}) {
         draft ? pill("check", { label: "Needs your check", tone: "warn" }) : busy && job ? pill(job) : null),
       button("quiet", "", { icon: "close", title: "Close (esc)", cls: "av-view-x", onClick: close }));
     const meta = h("p", { class: "av-view-meta" }, draft ? "From your photos · not saved yet" : busy ? drawing(a, job)
-      : [used ? `Used in ${used} · ` : "Not used yet · ", h("button", { type: "button", class: "av-used", onclick: () => { close(); showPersonInGallery(a.id); } }, "Show in Gallery")]);
+      : used ? [`Used in ${used} · `, h("button", { type: "button", class: "av-used", onclick: () => { close(); showPersonInGallery(a.id); } }, "Show in Gallery")] : "Not used yet");
     const picked = photo && a.face_url && h("div", { class: "av-view-who" }, h("img", { src: a.face_url, alt: "" }),
       h("div", {}, h("b", {}, draft ? "The person you picked" : "From your photos"),
         h("small", {}, `${a.person_n ? `Person ${a.person_n} · ` : ""}found in ${src.filter((x) => x.person).length || 1} of your ${plural(src.length || 1, "photo")}`)));
     const scores = (a.likeness || []).filter((x) => x != null);
     const score = cur?.score ?? (scores.length ? Math.max(...scores) : null);
+    const room = MAX_PHOTOS - src.length; // photos the server still takes (avatars.MAX_REFS, all photos given count)
     const alike = photo && score != null && (() => {
       const w = inWords(score), alone = src.filter((x) => x.person).length < 2;
       return h("section", { class: "av-view-alike", "aria-label": "How alike" }, h("h3", {}, "How alike"),
@@ -435,9 +436,8 @@ function openAvatar(id, { at = 0 } = {}) {
         h("div", { class: "av-alike-bar", role: "img", "aria-label": `${w.word}, ${score.toFixed(2)} on a scale where 0.5 is the same person` },
           h("i", { style: `left:${Math.max(0, Math.min(100, score * 100))}%` })),
         h("div", { class: "av-alike-scale" }, h("span", {}, "Someone else"), h("span", {}, "0.5 · same person"), h("span", {}, "Identical")),
-        h("p", {}, `The cut-out is compared with the face you picked.${alone ? ` Only one photo shows ${a.name}: add 1–3 more of them for a steadier likeness.` : ""}`));
+        h("p", {}, `The cut-out is compared with the face you picked.${alone ? ` Only one photo shows ${a.name}${busy || room < 1 ? "." : `: add ${room > 1 ? `1–${Math.min(3, room)} more` : "one more"} of them for a steadier likeness.`}` : ""}`));
     })();
-    const room = MAX_PHOTOS - src.length;
     const input = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: () => addPhotos(a, input.files) });
     const more = photo && !busy && room > 0 && state.features?.avatar_photos !== false && h("section", { class: "av-view-add",
       ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("over"); }, ondragleave: (e) => e.currentTarget.classList.remove("over"),
