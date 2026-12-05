@@ -3,8 +3,9 @@
 // Mac… live in each row's ⋯. With nothing installed it opens on a starter set instead.
 
 import { api, brandName, jobsOf, state, subscribe } from "../store.js";
-import { button, confirmSheet, fmt, friendlyError, gbs, icon, ICONS, kindLabel, moreMenu, pill } from "../kit.js";
+import { button, confirmSheet, fmt, friendlyError, gbs, icon, ICONS, kindLabel, moreMenu, pill, waitingIndex } from "../kit.js";
 import { h, toast } from "../ui.js";
+import { heldModel, jobDetail, jobTitle } from "./monitor.js";
 
 const svg = (body) => `<svg viewBox="0 0 24 24" aria-hidden="true">${body}</svg>`;
 const ICON = {
@@ -28,6 +29,27 @@ const openUrl = (url) => h("a", { href: url, target: "_blank", rel: "noopener" }
 const ago = (t) => { const s = Date.now() / 1000 - t; return s < 60 ? "just now" : s < 3600 ? `${Math.round(s / 60)} min ago` : s < 86400 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} d ago`; };
 const minutes = (bytes, bps) => { const m = bytes / bps / 60; return m < 1.5 ? "about a minute" : m < 90 ? `about ${Math.round(m)} min` : `about ${Math.round(m / 60)} h`; };
 
+// Jobs that need a model: its own, or the image model an avatar step draws with
+const usesModel = (j, id) => j.model === id || j.params?.image_model === id;
+const active = (id) => [...state.jobs.values()].filter((j) => (j.state === "queued" || j.state === "running") && usesModel(j, id))
+  .sort((a, b) => (a.state === "running" ? 0 : waitingIndex(a)) - (b.state === "running" ? 0 : waitingIndex(b))); // running, then Waiting #1, #2…
+// "used 2 h ago", "used today", "used yesterday", "used 3 Dec", "never used"
+function usedText(id) {
+  const t = Math.max(0, ...[...state.jobs.values()].filter((j) => usesModel(j, id)).map((j) => j.finished || j.started || j.created));
+  if (!t) return "never used";
+  const s = Date.now() / 1000 - t, d = new Date(t * 1000), days = Math.round((new Date(new Date().toDateString()) - new Date(d.toDateString())) / 864e5);
+  if (s < 60) return "used just now";
+  if (s < 3600) return `used ${Math.round(s / 60)} min ago`;
+  if (s < 12 * 3600 && days === 0) return `used ${Math.round(s / 3600)} h ago`;
+  return days === 0 ? "used today" : days === 1 ? "used yesterday" : `used ${d.toLocaleDateString("en-GB", { day: "numeric", month: "short" })}`;
+}
+// The engine holding this model right now, with its memory (the model of the engine's latest job), else null
+function inMemory(m) {
+  const e = (state.system?.engines || []).find((x) => x.name === m.engine);
+  return e && heldModel(e.name)?.model === m.id ? e : null;
+}
+const memGb = (b) => `${b >= 10 * 2 ** 30 ? Math.round(b / 2 ** 30) : (b / 2 ** 30).toFixed(1)} GB`; // binary, as Monitor counts memory
+
 // Download speed: measured from the progress polls (remembered for the next estimate), else a typical 40 MB/s
 const speeds = new Map(); // model id -> {t, done, bps}
 const typicalBps = () => Number(localStorage.getItem("models-bps")) || 40e6;
@@ -42,6 +64,47 @@ function measure(m) {
     localStorage.setItem("models-bps", String(Math.round(last.bps)));
   }
   return last.bps || null;
+}
+
+// ---- downloads you can follow from anywhere (the sidebar card, the Models ring, the "<Model> is ready" toast) ----
+const batch = new Set(); // models downloading since the last time nothing downloaded: "Installing 3 · 40 of 49.9 GB"
+const ready = new Map(); // model id -> when it landed while the app was open: "Ready" on its row for 10 min
+const starterIds = new Set(); // picked in the first-run starter: "Ready · you came from the essentials"
+const READY_FOR = 600;
+const MAKE = { image: ["make images", "image"], video: ["make videos", "video"], faceswap: ["swap faces", "faceswap"],
+  upscale: ["upscale results", "image"], remove_background: ["remove backgrounds", "image"] };
+const SCREEN_NAME = { image: "Image", video: "Video", faceswap: "Face Swap" };
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
+const going = () => state.models.filter((m) => m.status.state === "downloading");
+const isReady = (m) => m.status.state === "installed" && Date.now() / 1000 - (ready.get(m.id) || 0) < READY_FOR;
+let before = null; // model id -> its last state
+subscribe((w) => {
+  if (w !== "models") return;
+  const was = before;
+  before = new Map(state.models.map((m) => [m.id, m.status.state]));
+  for (const m of state.models) if (m.status.state === "downloading") { measure(m); batch.add(m.id); } else speeds.delete(m.id);
+  if (!was) return; // the first list after launch: nothing landed just now
+  for (const m of state.models) {
+    if (m.status.state !== "installed" || !["downloading", "paused"].includes(was.get(m.id))) continue;
+    ready.set(m.id, Date.now() / 1000);
+    const [what, screen] = MAKE[m.kind] || ["use it", "models"], others = going().length;
+    toast(h("span", { class: "toast-model" }, h("span", { class: "toast-ok", html: CHECK }),
+      h("span", {}, h("b", {}, `${m.name} is ready.`), " ", h("span", { class: "muted" }, `You can ${what} now${others > 1 ? "; the others keep downloading" : others ? "; the other one keeps downloading" : ""}.`))),
+      false, SCREEN_NAME[screen] ? { label: `Open ${SCREEN_NAME[screen]}`, run: () => (location.hash = screen) } : null);
+  }
+  if (!state.models.some((m) => ["downloading", "paused"].includes(m.status.state))) batch.clear();
+});
+
+// The whole set in one line: what the sidebar card and the drive bar show. null when nothing downloads or waits paused.
+export function downloads() {
+  const now = going(), paused = state.models.filter((m) => m.status.state === "paused");
+  if (!now.length && !paused.length) return null;
+  const sum = (list, f) => list.reduce((a, m) => a + f(m), 0);
+  const size = (m) => m.status.total || m.size_gb * 1e9;
+  const set = state.models.filter((m) => batch.has(m.id) || m.status.state === "paused");
+  const done = sum(now, (m) => m.status.done || 0), total = sum(now, size), bps = sum(now, (m) => speeds.get(m.id)?.bps || 0);
+  return { n: now.length, paused: paused.length, frac: total ? done / total : 0, left: bps && total ? `${minutes(total - done, bps)} left` : "",
+    setN: set.length, setDone: sum(set, (m) => (m.status.state === "installed" ? size(m) : m.status.done || 0)), setTotal: sum(set, size) };
 }
 
 // What failed, in words, with the way out
@@ -100,22 +163,24 @@ export function modelsView() {
 
   // ---- the drive: what the models take, what is left -----------------------------------------------------------
   function diskBar() {
-    diskShown = JSON.stringify([disk?.free, state.models.map((m) => [m.status.state, Math.round((m.status.done || 0) / 1e9)])]);
-    const inst = installed(), used = inst.reduce((a, m) => a + m.size_gb * 1e9, 0);
-    const going = state.models.filter((m) => ["downloading", "paused"].includes(m.status.state)).reduce((a, m) => a + (m.status.done || 0), 0);
-    const all = disk ? used + going + disk.free : 0; // empty until the drive is known: never a "full" bar on first paint
+    diskShown = diskKey$();
+    const inst = installed(), used = inst.reduce((a, m) => a + m.size_gb * 1e9, 0), dl = downloads();
+    const fetched = state.models.filter((m) => ["downloading", "paused"].includes(m.status.state)).reduce((a, m) => a + (m.status.done || 0), 0);
+    const all = disk ? used + fetched + disk.free : 0; // empty until the drive is known: never a "full" bar on first paint
     return h("section", { class: "mdl-disk", "aria-label": "On this Mac" },
       h("b", {}, "On this Mac"),
-      h("span", { class: "mdl-muted" }, `${inst.length} of ${state.models.length} installed · ${gbs(used)} GB`),
+      h("span", { class: "mdl-muted" }, dl ? (dl.n ? `Installing ${dl.setN} · ${gbs(dl.setDone)} of ${gbs(dl.setTotal)} GB${dl.left ? ` · ${dl.left}` : ""}` : `${dl.paused} paused · ${inst.length} installed`) : `${inst.length} installed · ${gbs(used)} GB`),
       h("div", { class: "bar mdl-diskbar", role: "img", "aria-label": disk ? `Models use ${gbs(used)} GB, ${gbs(disk.free)} GB free` : "Models drive" },
-        h("i", { style: `width:${all ? (used / all) * 100 : 0}%` }), going > 0 && all > 0 && h("i", { class: "going", style: `width:${(going / all) * 100}%` })),
-      h("span", { class: "mdl-muted" }, disk ? `${gbs(disk.free)} GB free on ${disk.volume}` : ""),
-      button("secondary", "Show in Finder", { icon: ICON.folder, compact: true, title: "Open the models folder", onClick: () => api.open("models").catch((e) => toast(e.message, true)) }));
+        h("i", { style: `width:${all ? (used / all) * 100 : 0}%` }), fetched > 0 && all > 0 && h("i", { class: "going", style: `width:${(fetched / all) * 100}%` })),
+      h("span", { class: "mdl-muted" }, disk ? `Models folder · ${disk.volume} · ${gbs(disk.free)} GB free` : ""),
+      dl?.n ? button("secondary", "Pause all", { compact: true, title: "Pause every download; Resume goes on where it stopped",
+        onClick: () => Promise.all(going().filter((x) => x.repo).map((x) => api.pauseModel(x.id))).then(() => api.models()).catch((e) => toast(e.message, true)) })
+        : button("secondary", "Show in Finder", { icon: ICON.folder, compact: true, title: "Open the models folder", onClick: () => api.open("models").catch((e) => toast(e.message, true)) }));
   }
 
   // ---- one row per model ----------------------------------------------------------------------------------------
   function row(m) {
-    const s = m.status, st = s.state, update = st === "installed" && m.update;
+    const s = m.status, st = s.state, update = st === "installed" && m.update, mem = st === "installed" && inMemory(m);
     const size = `${gbs(m.size_gb * 1e9)} GB`;
     const run = (p) => p.then(() => api.models()).catch((e) => toast(e.message, true));
     const install = () => run(api.install(m.id));
@@ -124,17 +189,16 @@ export function modelsView() {
     const doneOf = s.total ? `${gbs(s.done)} of ${gbs(s.total)} GB` : "";
 
     if (st === "downloading") {
-      const bps = measure(m);
+      const bps = speeds.get(m.id)?.bps;
       status = pill("downloading", { tone: "warn", label: s.total ? `Downloading ${Math.round(frac * 100)}%` : "Preparing…" });
       bar = h("div", { class: "bar mdl-progress", role: "progressbar", "aria-label": `${m.name} download`, "aria-valuemin": 0, "aria-valuemax": 100, "aria-valuenow": Math.round(frac * 100) }, h("i", { style: `width:${frac * 100}%` }));
-      detail = s.stage || [doneOf, bps && `${(bps / 1e6).toFixed(0)} MB/s`, bps && s.total && `${minutes(s.total - s.done, bps)} left`, "you can keep working"].filter(Boolean).join(" · ");
+      detail = s.stage || [doneOf, bps && `${(bps / 1e6).toFixed(0)} MB/s`, bps && s.total && `${minutes(s.total - s.done, bps)} left`].filter(Boolean).join(" · ");
       if (m.repo) acts = [button("secondary", "Pause", { onClick: () => run(api.pauseModel(m.id)) }),
         button("quiet", "Cancel download", { onClick: () => run(api.cancelModel(m.id)) })];
     } else if (st === "paused") {
       status = pill("paused", { tone: "neutral", label: s.total ? `Paused ${Math.round(frac * 100)}%` : "Paused" });
       bar = h("div", { class: "bar mdl-progress paused", "aria-hidden": "true" }, h("i", { style: `width:${frac * 100}%` }));
       detail = `${doneOf} downloaded · resume any time`;
-      sizeText = doneOf || size;
       acts = [button("secondary", "Resume", { onClick: install }), button("quiet", "Cancel download", { onClick: () => run(api.cancelModel(m.id)) })];
     } else if (st === "gated") {
       status = pill("gated", { tone: "warn", label: "Needs access" });
@@ -144,14 +208,18 @@ export function modelsView() {
       const err = downloadError(m);
       status = pill("error", { tone: "err", label: "Download stopped" });
       detail = h("span", { class: "mdl-err" }, err.text);
-      if (s.total) sizeText = doneOf;
       acts = [button("secondary", "Resume", { onClick: install }), err.full && h("a", { class: "bt bt-quiet", href: "#settings" }, "Change folder…")];
     } else if (update) {
       status = pill("update", { tone: "ok", label: "Update ready" });
       detail = h("span", {}, "The publisher updated these weights · ", h("a", { class: "mdl-link", href: update.url, target: "_blank", rel: "noopener" }, "What changed ↗"));
       acts = [button("secondary", "Update", { onClick: install }), button("quiet", "Later", { onClick: () => run(api.laterModel(m.id)) })];
-    } else if (st === "installed") {
-      status = pill("installed", { tone: "ok", label: "Installed" });
+    } else if (st === "installed" && isReady(m)) { // landed a moment ago: say so, with the screen it unlocks
+      const screen = (MAKE[m.kind] || [])[1];
+      status = pill("ready", { tone: "ok", label: "Ready" });
+      detail = starterIds.has(m.id) ? "Ready · you came from the essentials" : m.description;
+      if (SCREEN_NAME[screen]) acts = [button("secondary", `Open ${SCREEN_NAME[screen]}`, { compact: true, onClick: () => (location.hash = screen) })];
+    } else if (st === "installed") { // the normal state: no word, only what needs a look (in memory)
+      status = mem ? pill("memory", { tone: "run", label: `In memory · ${memGb(mem.memory || 0)}` }) : "";
       detail = m.description;
       if (from?.id === m.id) {
         const last = jobsOf().find((j) => j.model === m.id);
@@ -166,6 +234,7 @@ export function modelsView() {
     }
 
     const more = moreMenu(() => [
+      mem && { label: "Unload from memory", kbd: mem.memory ? `frees ${memGb(mem.memory)}` : "", run: () => api.unloadEngine(mem.name).then(() => toast(`${m.name} unloaded from memory`)).catch((e) => toast(`Couldn't unload ${m.name}: ${e.message}`, true)) },
       (st === "gated" || st === "error") && { label: "Try again", run: install },
       { label: "Show in Finder", run: () => api.revealModel(m.id).catch((e) => toast(e.message, true)) },
       m.license_url && { label: "Licence ↗", run: () => openUrl(m.license_url) },
@@ -177,7 +246,7 @@ export function modelsView() {
     const el = h("div", { class: `mdl-row${from?.id === m.id ? " sel" : ""}`, "data-id": m.id, role: "listitem", "aria-label": m.name },
       thumb(m.id),
       h("div", { class: "mdl-main" }, h("h3", {}, m.name), bar, h("p", {}, detail)),
-      h("span", { class: "mdl-uses", title: "Used by" }, USED_BY[m.id] || kindLabel(m.kind)),
+      h("span", { class: "mdl-uses" }, h("b", {}, USED_BY[m.id] || kindLabel(m.kind)), st === "installed" && h("span", {}, isReady(m) ? "just installed" : usedText(m.id))),
       h("span", { class: "mdl-size" }, sizeText),
       h("span", { class: "mdl-state" }, status),
       h("div", { class: "mdl-acts" }, acts.filter(Boolean), more));
@@ -187,12 +256,22 @@ export function modelsView() {
 
   async function removeModel(m) {
     const size = `${gbs(m.size_gb * 1e9)} GB`;
-    const ok = await confirmSheet({ title: `Remove ${m.name} from this Mac?`, ok: "Remove from Mac",
+    const jobs = active(m.id); // waiting or running jobs that need it: named and stopped on purpose, not left to fail later
+    const n = jobs.length, them = n === 1 ? "It" : "They";
+    const extra = n > 0 && [
+      h("p", { class: "mdl-sheet-jobs-head" }, h("b", {}, `${n} ${n === 1 ? "job uses" : "jobs use"} it.`), ` ${them} will be stopped.`),
+      h("ul", { class: "mdl-sheet-jobs" }, jobs.map((j) => h("li", {}, h("span", {}, [jobTitle(j), jobDetail(j)].filter(Boolean).join(" · ")),
+        h("span", { class: "mdl-muted" }, j.state === "running" ? "Running" : `Waiting #${waitingIndex(j)}`))))];
+    const ok = await confirmSheet({ title: `Remove ${m.name} from this Mac?`, ok: n ? `Remove and stop ${n} ${n === 1 ? "job" : "jobs"}` : "Remove from Mac", extra,
       text: `This deletes its ${size} of weights. ${(USED_BY[m.id] || kindLabel(m.kind)).replace(", ", " and ")} will need it installed again, a ${size} download. Your results stay.` });
     if (!ok) return;
     try {
+      if (n) {
+        await Promise.all(jobs.map((j) => api.cancel(j.id).catch(() => {})));
+        for (let t = 0; t < 40 && active(m.id).length; t++) await new Promise((r) => setTimeout(r, 250)); // a running one stops at its next step
+      }
       const r = await api.removeModel(m.id);
-      toast(r.freed >= 1e7 ? `${m.name} removed · ${gbs(r.freed)} GB freed` : `${m.name} removed`);
+      toast(`${m.name} removed${r.freed >= 1e7 ? ` · ${gbs(r.freed)} GB freed` : ""}${n ? ` · ${n} ${n === 1 ? "job" : "jobs"} stopped` : ""}`);
       refreshDisk();
     } catch (e) { toast(e.message, true); }
   }
@@ -205,6 +284,7 @@ export function modelsView() {
     const go = button("primary", "Install", { icon: "download", onClick: async () => {
       go.disabled = true;
       for (const [id] of pick.filter(([i]) => checked.has(i))) {
+        starterIds.add(id);
         try { await api.install(id); } catch (e) { toast(e.message, true); break; }
       }
       go.disabled = false;
@@ -260,6 +340,7 @@ export function modelsView() {
   let shown = "";
   const rows = new Map(); // model id -> {key, el}
   let diskShown = "";
+  const diskKey$ = () => JSON.stringify([disk?.free, state.models.map((m) => [m.status.state, Math.round((m.status.done || 0) / 1e8)]), downloads()?.left]);
   function render() {
     const key = state.models.map((m) => m.status.state).join();
     if (key !== diskKey) { diskKey = key; if (disk) refreshDisk(); } // a model landed or left: the drive changed
@@ -275,7 +356,8 @@ export function modelsView() {
     }
     // The list's layout is rebuilt only when it changes; otherwise only the rows (and the drive) whose content changed are
     // swapped, so an open ⋯ menu keeps its button and a progress tick leaves the other rows alone.
-    const rowKey = (m) => JSON.stringify([m.status, m.update, disk?.free, m.status.state === "downloading" && speeds.get(m.id)?.bps]);
+    const rowKey = (m) => JSON.stringify([m.status, m.update, disk?.free, m.status.state === "downloading" && speeds.get(m.id)?.bps,
+      m.status.state === "installed" && [inMemory(m)?.memory, usedText(m.id), isReady(m)]]);
     const news$ = news();
     const layout = `list:${state.models.map((m) => m.id).join()}:${news$?.textContent || ""}`;
     if (shown !== layout) {
@@ -289,7 +371,7 @@ export function modelsView() {
             h("div", { class: "mdl-list", role: "list" }, list.map((m) => { const el = row(m); rows.set(m.id, { key: rowKey(m), el }); return el; })));
         }).filter(Boolean), news$ || "");
     } else {
-      const dk = JSON.stringify([disk?.free, state.models.map((m) => [m.status.state, Math.round((m.status.done || 0) / 1e9)])]);
+      const dk = diskKey$();
       if (dk !== diskShown) {
         const had = active?.closest?.(".mdl-disk");
         body.querySelector(".mdl-disk")?.replaceWith(diskBar());
@@ -308,11 +390,15 @@ export function modelsView() {
       const ctl = body.querySelector(`.mdl-row[data-id="${row$.dataset.id}"]`)?.querySelectorAll("button, a") || [];
       (ctl[at] || ctl[ctl.length - 1])?.focus();
     }
+    requestAnimationFrame(() => { // the actions column is as wide as the widest row's buttons, no wider (all rows line up)
+      const w = Math.max(28, ...[...body.querySelectorAll(".mdl-row .mdl-acts")].map((a) => a.offsetWidth));
+      body.style.setProperty("--mdl-acts", `${Math.ceil(w)}px`);
+    });
     if (from && !ringed) { ringed = true; body.querySelector(".mdl-row.sel")?.scrollIntoView({ block: "center" }); }
   }
 
   const off = subscribe((w) => {
-    if (w === "models" || w === "updates" || (w === "system" && shown.startsWith("first:"))) render();
+    if (w === "models" || w === "updates" || w === "system" || w === "jobs") render(); // system, jobs: In memory and "used 2 h ago"
     if (w === "updates") renderCheck();
   });
   const tick = setInterval(() => { renderCheck(); if (state.models.some((m) => m.status.state === "downloading")) refreshDisk(); }, 15000);
