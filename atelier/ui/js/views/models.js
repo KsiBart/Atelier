@@ -59,7 +59,7 @@ function downloadError(m) {
 document.addEventListener("click", (e) => {
   const a = e.target.closest?.('a[href="#models"]');
   const screen = location.hash.slice(1);
-  if (!a || screen === "models") return;
+  if (!a || screen === "models" || a.closest("nav")) return; // the sidebar is plain navigation, not "you came from"
   const text = `${a.textContent} ${a.closest(".card, .missing-model, label")?.textContent || ""}`;
   const kind = { faceswap: "faceswap", avatars: "faceswap", video: "video" }[screen] || "image";
   const m = state.models.find((x) => text.includes(x.name.split(" ")[0]) && x.status.state !== "installed")
@@ -306,7 +306,10 @@ export function modelsView() {
         rows.set(m.id, { key: rowKey(m), el });
       }
     }
-    if (row$) body.querySelector(`.mdl-row[data-id="${row$.dataset.id}"]`)?.querySelectorAll("button, a")[at]?.focus();
+    if (row$ && !row$.isConnected) { // the row now has fewer controls (Remove, Cancel): focus its last one, the ⋯
+      const ctl = body.querySelector(`.mdl-row[data-id="${row$.dataset.id}"]`)?.querySelectorAll("button, a") || [];
+      (ctl[at] || ctl[ctl.length - 1])?.focus();
+    }
     if (from && !ringed) { ringed = true; body.querySelector(".mdl-row.sel")?.scrollIntoView({ block: "center" }); }
   }
 
