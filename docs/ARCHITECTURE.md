@@ -95,7 +95,7 @@ Three places, all shown and changeable in **Settings**:
 | | `video_cpu_offload` | `engines/ltx_video.py` (diffusers model CPU offload) |
 | | `face_swap_execution`, `face_swap_model` | `engines/facefusion.py` CLI flags |
 | | `parallel_jobs` (1–3) | `jobs.py` workers |
-| App | `theme`, `start_view`, `monitor_layout` | UI (`store.js`, `app.js`, `views/pages.js`) |
+| App | `theme`, `start_view` | UI (`store.js`, `app.js`) |
 | | `port` | `app.py` at start (0 = first free from 7860) |
 | Network | `share_on_network` | `app.py` / `network.py` at start: bind address and Bonjour |
 | | `access_key` | `server.LanGuard`, read per request |

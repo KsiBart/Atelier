@@ -105,7 +105,6 @@ DEFAULT_SETTINGS = {
     # app
     "theme": "system",  # system | dark | light
     "start_view": "image",
-    "monitor_layout": "graphs",  # graphs | dashboard
     "port": 0,  # 0 = the first free port from 7860 (restart)
     # network: off = this Mac only. On = also reachable on the Wi-Fi (the iOS app); restart
     "share_on_network": False,
@@ -129,7 +128,6 @@ CHOICES = {
     ],  # fmt: skip
     "theme": ["system", "dark", "light"],
     "start_view": ["image", "video", "faceswap", "gallery", "monitor"],
-    "monitor_layout": ["graphs", "dashboard"],
 }
 RESTART_KEYS = {"models_dir", "data_dir", "port", "share_on_network"}
 

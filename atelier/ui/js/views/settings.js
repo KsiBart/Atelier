@@ -184,7 +184,6 @@ function sectionBody(id) {
     case "appearance": return [h("div", { class: "card" },
       row("Appearance", "Theme: dark, light, or follow macOS.", segmented("theme")),
       row("Open on", "The screen the app shows when it starts.", select("start_view")),
-      row("Monitor layout", "Graphs of the last 3 minutes, or a dashboard of gauges.", segmented("monitor_layout")),
       row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as the built-in prompts.json.",
         h("button", { class: "btn", onclick: () => api.open("prompts") }, "Show file")))];
     case "updates": return [updatesCard(), h("div", { class: "card" }, h("h3", {}, "About"),
