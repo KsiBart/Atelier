@@ -76,11 +76,14 @@ class Engine:
 
 
 def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool = True, log: Path | None = None, stage: str = "",
-         execution: str | None = None, every_frame: bool = False) -> None:
+         execution: str | None = None, every_frame: bool = False, threads: int | None = None) -> None:
     """Put the face of `sources` (several pictures of one person are averaged) onto `target`, written to `out`.
     progress(fraction, stage); raises when FaceFusion fails or finds nothing to do (no face, content filter).
-    If a model fails to load on Core ML, runs once more on the CPU: FaceFusion 3.9 could not load hyperswap on Core ML
-    for videos on 2026-12-04 (images were fine), while the CPU swapped 97 frames in 12 s.
+    If a model fails to load on Core ML, drops broken Core ML cache entries and runs once more with one thread, then on
+    the CPU. Why: on a video FaceFusion's 8 frame threads all compile the swapper for Core ML at once into the same cache;
+    one reads the others' half-written model, fails, and the exit leaves that entry broken, so every later video failed
+    (2026-12-04, every swapper model). One thread compiles it cleanly; after that 8 threads load it from the cache.
+    Measured 2026-12-05 on an M5 Ultra, 97 frames at 1280x704, hyperswap_1a: Core ML 4.9 s, first run 19 s, CPU 14.5 s.
     every_frame: swap the largest face in every frame. FaceFusion's default only swaps faces like the first frame's, and a
     generated face that drifted (an avatar video after she turned away and back) no longer matched and was left as is."""
     execution = execution or config.settings()["face_swap_execution"]
@@ -94,6 +97,7 @@ def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool =
         "--processors", *processors,
         "--face-swapper-model", config.settings()["face_swap_model"],
         "--execution-providers", *dict.fromkeys([execution, "cpu"]),
+        *(["--execution-thread-count", str(threads)] if threads else []),
         *(["--face-selector-mode", "one"] if every_frame else []),
         "--output-video-quality", "90",
         "--log-level", "info",
@@ -102,7 +106,7 @@ def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool =
     progress(0, stage)
     log = log or config.LOGS / f"facefusion-{out.stem}.log"
     model_failed = False
-    with subprocess.Popen(cmd, cwd=DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc, open(log, "a" if execution == "cpu" else "w") as f:
+    with subprocess.Popen(cmd, cwd=DIR, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1) as proc, open(log, "a" if execution == "cpu" or threads else "w") as f:
         try:
             for line in _lines(proc.stdout):
                 f.write(line + "\n")
@@ -113,9 +117,20 @@ def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool =
             proc.kill()
             raise
     if proc.returncode != 0 and model_failed and execution != "cpu":
-        return swap(sources, target, out, progress, enhance, log, stage, execution="cpu", every_frame=every_frame)
+        if threads:  # Core ML failed with one thread too
+            return swap(sources, target, out, progress, enhance, log, stage, execution="cpu", every_frame=every_frame)
+        _drop_broken_cache()
+        return swap(sources, target, out, progress, enhance, log, stage, execution, every_frame, threads=1)
     if proc.returncode != 0 or not out.exists():
         raise RuntimeError(f"FaceFusion failed (exit {proc.returncode}). See {log}")
+
+
+def _drop_broken_cache() -> None:
+    """Remove Core ML cache entries (.caches/<onnxruntime>/<model hash>/<partition>) without a compiled model, left by a
+    compile that was cut off: onnxruntime then fails to load that model on every run until the entry is gone."""
+    for part in list((DIR / ".caches").glob("*/*/*/")):
+        if part.is_dir() and not any(part.glob("compiled_model.mlmodelc")) and not any(part.glob("model/compiled_model.mlmodelc")):
+            shutil.rmtree(part.parent, ignore_errors=True)
 
 
 def _lines(stream):

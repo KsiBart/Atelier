@@ -173,6 +173,24 @@ def test_swap_retries_on_cpu_when_core_ml_cannot_load(monkeypatch, tmp_path):
     assert out.read_text() == "ok\n" and "failed" in (tmp_path / "log").read_text()
 
 
+def test_swap_drops_a_broken_core_ml_cache_and_retries_with_one_thread(monkeypatch, tmp_path):
+    fake = tmp_path / "ff.sh"  # stands in for FaceFusion: Core ML fails with its 8 frame threads, works with one
+    fake.write_text('#!/bin/sh\necho "$*" >> calls\ncase "$*" in *"thread-count 1"*) ;; *"providers coreml"*) echo "loading model hyperswap_1a_256 failed"; exit 1;; esac\n'
+                    'while [ "$1" != "--output-path" ]; do shift; done; echo ok > "$2"\n')
+    fake.chmod(0o755)
+    monkeypatch.setattr(facefusion, "PYTHON", fake)
+    monkeypatch.setattr(facefusion, "DIR", tmp_path)
+    cache = tmp_path / ".caches/1.31.0"
+    (cache / "111/0_dynamic_mlprogram/model/tmp").mkdir(parents=True)  # a compile that was cut off
+    (cache / "222/0_dynamic_mlprogram/model/compiled_model.mlmodelc").mkdir(parents=True)
+    (cache / "333/0_dynamic_nn/compiled_model.mlmodelc").mkdir(parents=True)
+    out = tmp_path / "out.mp4"
+    facefusion.swap([tmp_path / "a.png"], tmp_path / "t.mp4", out, lambda *a: None, log=tmp_path / "log", execution="coreml")
+    calls = (tmp_path / "calls").read_text().splitlines()
+    assert out.read_text() == "ok\n" and len(calls) == 2 and "coreml" in calls[1] and "thread-count 1" in calls[1]
+    assert sorted(p.name for p in cache.iterdir()) == ["222", "333"]
+
+
 def test_photo_avatar_must_show_exactly_one_face(monkeypatch):
     faces = {}
 
