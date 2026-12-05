@@ -23,7 +23,8 @@ from .engines import memory
 
 LOW_MEMORY = 32 * memory.GB  # below this much room, a helper on this Mac and a video model may not both fit
 MAX_PROMPT = 4000  # characters the owner's prompt may have
-WORDS = {"image": 160, "video": 150}  # longest answer kept (Qwen-Image follows long prompts; LTX-2.5 wants under 200 words)
+WORDS = {"image": 160, "video": 150}  # the length asked for (Qwen-Image follows long prompts; LTX-2.5 wants under 200 words)
+KEEP = {k: n + 40 for k, n in WORDS.items()}  # the longest kept: a small overrun must not cut the last section (a clip's sound)
 
 _RULES = """
 - Keep the subject, the action, the setting, the style and every detail the user named. Add no people, animals, text,
@@ -174,8 +175,8 @@ def clean(text: str, kind: str) -> str:
     text = re.sub(r"^\s*[-*•]\s+", "", text, flags=re.M)  # list bullets
     text = " ".join(text.split()).strip().strip('"“”').strip()
     words = text.split()
-    if len(words) > WORDS[kind]:  # shortcut: counts words, not the model's tokens; good enough for both text encoders
-        cut = " ".join(words[: WORDS[kind]])
+    if len(words) > KEEP[kind]:  # shortcut: counts words, not the model's tokens; good enough for both text encoders
+        cut = " ".join(words[: KEEP[kind]])
         end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "), cut.rfind("."))
         text = cut[: end + 1] if end > len(cut) // 2 else cut
     return text

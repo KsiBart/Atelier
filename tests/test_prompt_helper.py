@@ -159,7 +159,7 @@ def test_empty_and_noisy_answers(helper):
     Fake.answer = '<think>hmm</think>Here is the enhanced prompt:\n"A cat asleep. Rain outside."'
     assert enhance().json()["enhanced"] == "A cat asleep. Rain outside."
     Fake.answer = "Word. " * 400
-    assert len(enhance().json()["enhanced"].split()) <= prompt_helper.WORDS["video"]
+    assert len(enhance().json()["enhanced"].split()) <= prompt_helper.KEEP["video"] < 200  # LTX-2.5 wants under 200 words
 
 
 def test_remote_address_warns_and_bad_settings_are_refused(helper):
@@ -242,3 +242,8 @@ def test_markdown_labels_bullets_notes_and_a_sure_preamble_are_dropped():
         == "A red bicycle leaning on a stone wall"
     assert prompt_helper.clean('Sure! Here\'s an improved version of your prompt:\n\n"A red bicycle against a stone wall, warm light."', "image") \
         == "A red bicycle against a stone wall, warm light."
+
+
+def test_a_small_overrun_keeps_the_clips_sound():
+    text = " ".join(["The boat rocks gently."] * 37) + " We hear lapping water and a distant gull."  # 156 words
+    assert "hear" in prompt_helper.clean(text, "video")
