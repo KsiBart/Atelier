@@ -64,13 +64,16 @@ class HelperError(Exception):
 
 
 def is_local(address: str) -> bool:
+    """On this Mac: localhost, a loopback address or one of this Mac's own addresses (its LAN address too)."""
     host = urllib.parse.urlsplit(address).hostname or ""
     if host == "localhost":
         return True
     try:
-        return ipaddress.ip_address(host).is_loopback
+        ip = ipaddress.ip_address(host)
     except ValueError:
         return False
+    own = {a.address.split("%")[0] for addrs in psutil.net_if_addrs().values() for a in addrs}
+    return ip.is_loopback or str(ip) in own
 
 
 def check_address(value: str) -> str:

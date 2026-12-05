@@ -821,6 +821,7 @@ def _settings_payload():
         "overridden": config.overridden(),
         "can_pick_folder": pick_folder is not None,
         "can_save": save_dialog is not None,
+        "helper_local": prompt_helper.is_local(values["prompt_helper_url"]),  # this Mac's own LAN address counts
         "network": {"sharing": _STARTED_WITH["share_on_network"], "url": network.local_url(listen_port) if listen_port else None,
                     "port": listen_port},  # the port in use (also with port 0 = automatic)
     }

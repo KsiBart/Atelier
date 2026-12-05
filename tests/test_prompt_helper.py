@@ -163,8 +163,8 @@ def test_empty_and_noisy_answers(helper):
 
 
 def test_remote_address_warns_and_bad_settings_are_refused(helper):
-    assert not prompt_helper.is_local("http://192.168.0.242:47832/v1") and prompt_helper.is_local("http://localhost:1/v1")
-    assert "Remote" in prompt_helper._warnings("http://192.168.0.242:47832/v1")[0]
+    assert not prompt_helper.is_local("http://192.0.2.10:47832/v1") and prompt_helper.is_local("http://localhost:1/v1")
+    assert "Remote" in prompt_helper._warnings("http://192.0.2.10:47832/v1")[0]
     for bad in ({"prompt_helper_url": "ftp://x"}, {"prompt_helper_url": "127.0.0.1:47831"}, {"prompt_helper_timeout": 0}):
         assert client.put("/api/settings", json=bad).status_code == 400
 
@@ -247,3 +247,16 @@ def test_markdown_labels_bullets_notes_and_a_sure_preamble_are_dropped():
 def test_a_small_overrun_keeps_the_clips_sound():
     text = " ".join(["The boat rocks gently."] * 37) + " We hear lapping water and a distant gull."  # 156 words
     assert "hear" in prompt_helper.clean(text, "video")
+
+
+def test_this_macs_own_lan_address_is_local(monkeypatch):
+    import psutil
+
+    nic = type("Addr", (), {"address": "192.168.0.242"})
+    monkeypatch.setattr(psutil, "net_if_addrs", lambda: {"en0": [nic]})
+    assert prompt_helper.is_local("http://192.168.0.242:47832/v1") and not prompt_helper.is_local("http://192.168.0.243:1/v1")
+    config.save_settings({"prompt_helper_url": "http://192.168.0.242:47832/v1"})
+    try:
+        assert client.get("/api/settings").json()["helper_local"]
+    finally:
+        config.save_settings({"prompt_helper_url": None})

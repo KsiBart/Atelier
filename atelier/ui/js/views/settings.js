@@ -214,7 +214,6 @@ function networkBody(rerender) {
 // Test connection (GET /api/prompts/helper: models loaded, no model loaded, or nothing answers), the model, the wait,
 // and memory, which matters only for a helper on this Mac.
 let helper = null, testing = false; // the last test's answer; a test in flight
-const LOCAL = /^(localhost|127(?:\.\d+){3}|\[::1\])$/i; // as prompt_helper.is_local
 const hostOf = (url) => { try { return new URL(url).hostname; } catch { return ""; } };
 const TESTED = { ok: ["Connected", "ok"], no_model: ["No model loaded", "warn"], unreachable: ["Unreachable", "err"], timeout: ["Timed out", "err"], error: ["Error", "err"] };
 async function testHelper(rerender) {
@@ -226,7 +225,7 @@ async function testHelper(rerender) {
 }
 
 function helperBody(rerender) {
-  const v = state.settings.values, host = hostOf(v.prompt_helper_url), local = LOCAL.test(host);
+  const v = state.settings.values, host = hostOf(v.prompt_helper_url), local = state.settings.helper_local; // prompt_helper.is_local: this Mac's LAN address too
   const address = h("input", { type: "text", class: "set-field set-url", value: v.prompt_helper_url, spellcheck: false, autocomplete: "off",
     "aria-label": "Prompt helper address", "data-fk": "prompt_helper_url" });
   const saveAddress = async () => {
