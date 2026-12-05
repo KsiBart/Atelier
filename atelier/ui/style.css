@@ -666,3 +666,32 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .sheet h2 { margin: 0 0 6px; font-size: 16px; line-height: 22px; }
 .sheet p { margin: 0 0 18px; color: var(--muted); }
 .sheet-acts { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ── Image screen (ux2 board 1-*) ── */
+.studio-image .result-caption { display: flex; gap: 16px; }
+.studio-image .result-caption b { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.studio-image .result-caption .cap-meta { flex: none; }
+.result-caption .cap-meta::before { content: " · "; }
+.studio-image .result-caption .cap-meta::before { content: none; }
+.studio-image .result-acts { flex-wrap: nowrap; gap: 6px; }
+.studio-image .result-acts .bt svg { color: var(--muted); }
+.studio-image .result-acts .bt[aria-expanded="true"] svg { color: var(--accent); }
+.bar-sep { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--border); }
+.bt.has-caret { gap: 6px; }
+.bt.has-caret > .ic:last-child svg { width: 12px; height: 12px; }
+.menu-item svg { width: 16px; height: 16px; flex: none; color: var(--muted); }
+.menu-item:hover svg, .menu-item:focus-visible svg { color: inherit; }
+.menu-item.danger svg { color: var(--err); }
+.drop.drop-line { min-height: 46px; border-radius: 10px; }
+.drop.drop-line > div { display: flex; align-items: baseline; gap: 6px; padding: 0 12px; font-size: 13px; white-space: nowrap; }
+.drop.drop-line small { margin: 0; }
+.drop.drop-line img, .drop.drop-line video { max-height: 160px; }
+.count-row { display: flex; align-items: center; gap: 12px; }
+.count-label { font-size: 12px; line-height: 16px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.count-row .chips { flex-wrap: nowrap; }
+.count-row .chip { display: inline-flex; align-items: center; justify-content: center; min-width: 34px; min-height: 28px; }
+.adv-toggle { margin-left: auto; min-height: 28px; padding: 0 4px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 600 13px var(--font); cursor: pointer; }
+.adv-toggle::before { content: "▸ "; }
+.adv-toggle[aria-expanded="true"]::before { content: "▾ "; }
+.adv-toggle:hover { color: var(--text); }
+.controls .advanced { display: flex; flex-direction: column; gap: 16px; }

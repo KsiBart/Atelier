@@ -2,7 +2,7 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, errorCard, kindLabel, pill, resultToolbar, rovingFocus, statusLine, trashResult } from "../kit.js";
+import { button, errorCard, icon, kindLabel, modelName, openMenu, pill, resultToolbar, rovingFocus, statusLine, trashResult } from "../kit.js";
 import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { extendButton } from "./extend.js";
@@ -76,24 +76,39 @@ export function useButtons(job, index = 0, onGo) {
 function resultActions(screen, job, index, onReuse) {
   const video = isVideo(job.outputs[index] || "");
   const a = {
-    up2: { label: "Upscale ×2", title: "Upscale to twice the size, adding detail", run: upscale(job, index, 2) },
-    up4: { label: "Upscale ×4", title: "Upscale to four times the size (long side at most 4096 px)", run: upscale(job, index, 4) },
-    bg: { label: "Remove background", title: "Keep the subject, make the background transparent (a new PNG)", run: removeBg(job, index) },
-    animate: { label: "Animate in Video", title: "Start a video from this image", run: handoff("video", job, index) },
-    edit: { label: "Edit in Image", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", run: handoff("edit", job, index) },
-    refine: { label: "Refine in Image", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", run: handoff("image", job, index) },
-    swap: state.features?.face_swap !== false && { label: screen === "faceswap" ? "Use as the next target" : "Use in Face Swap", title: "Use as the face swap target", run: handoff("faceswap", job, index) },
-    reuse: onReuse && { label: "Reuse settings", title: "Put this result's prompt and settings back on the left", run: () => onReuse(job) },
-    finder: { label: "Show in Finder", run: () => api.reveal(job.id).catch((e) => toast(e.message, true)) },
-    copy: job.params.prompt && { label: "Copy prompt", run: () => navigator.clipboard.writeText(plainPrompt(job.params)).then(() => toast("Prompt copied"), (e) => toast(e.message, true)) },
+    up2: { label: "Upscale ×2", icon: "upscale", title: "Upscale to twice the size, adding detail", run: upscale(job, index, 2) },
+    up4: { label: "Upscale ×4", icon: "upscale", title: "Upscale to four times the size (long side at most 4096 px)", run: upscale(job, index, 4) },
+    bg: { label: "Remove background", icon: "cutout", title: "Keep the subject, make the background transparent (a new PNG)", run: removeBg(job, index) },
+    animate: { label: "Animate in Video", icon: "animate", title: "Start a video from this image", run: handoff("video", job, index) },
+    edit: { label: "Edit in Image", icon: "edit", title: "Change one thing by instruction (\"at night\", \"add a hat\"): the rest of the picture stays as it is", run: handoff("edit", job, index) },
+    refine: { label: "Refine in Image", icon: "refine", title: "Image to image: redraw the whole picture from its prompt, loosely keeping its layout and colours", run: handoff("image", job, index) },
+    swap: state.features?.face_swap !== false && { label: screen === "faceswap" ? "Use as the next target" : "Use in Face Swap", icon: "swap", title: "Use as the face swap target", run: handoff("faceswap", job, index) },
+    reuse: onReuse && { label: "Reuse settings", icon: "reuse", title: "Put this result's prompt and settings back on the left", run: () => onReuse(job) },
+    finder: { label: "Show in Finder", icon: "finder", run: () => api.reveal(job.id).catch((e) => toast(e.message, true)) },
+    copy: job.params.prompt && { label: "Copy prompt", icon: "copy", run: () => navigator.clipboard.writeText(plainPrompt(job.params)).then(() => toast("Prompt copied"), (e) => toast(e.message, true)) },
   };
   if (video) return screen === "faceswap" ? { buttons: [a.swap], more: [a.finder, a.reuse] } : { buttons: [a.reuse, a.swap], more: [a.finder, a.copy] };
   const [extend, pop] = extendButton(job, index);
   if (screen === "faceswap")
     return { buttons: [a.animate, a.edit], after: [pop],
       more: [a.up2, a.up4, a.bg, { label: "Extend…", run: () => extend.click() }, a.refine, "-", a.finder, a.swap, a.reuse] };
-  return { buttons: [a.up2, a.bg, extend, a.edit, a.animate], after: [pop], more: [a.up4, a.refine, a.swap, "-", a.copy, a.reuse, a.finder] };
+  // Image (board 1-result-toolbar): change this picture | make something new, ⋯ with shortcuts, Download last
+  const up = button("secondary", "Upscale", { icon: "upscale", title: "Upscale ×2 or ×4", attrs: { "aria-haspopup": "menu", "aria-expanded": "false" } });
+  up.append(icon("chevron"));
+  up.classList.add("has-caret");
+  let upMenu = null;
+  up.onclick = (e) => { e.stopPropagation(); if (up.getAttribute("aria-expanded") === "true") upMenu?.close(true); else upMenu = openMenu(up, [a.up2, a.up4]); };
+  const p = job.params, seed = typeof p.seed === "number" && !p.extend ? p.seed + nth(job.outputs[index] || "") : null;
+  return { buttons: [up, a.bg, extend, h("span", { class: "bar-sep", "aria-hidden": "true" }), { ...a.edit, label: "Edit…" }, a.animate],
+    after: [pop],
+    more: [{ ...a.refine, kbd: "⌘R" }, a.swap, "-", a.copy && { ...a.copy, kbd: "⇧⌘C" }, { ...a.finder, kbd: "⌥⌘R" }, a.reuse && { ...a.reuse, kbd: "⌘↑" }],
+    caption: [plainPrompt(p), modelName(job.model), p.width && p.height && `${p.width}×${p.height}`, seed != null && `seed ${seed}`, duration(job)].filter(Boolean) };
 }
+// output n of a run is saved as <job id>-n.png (engines.output_path): its seed is the run's seed + n
+const nth = (path) => Number(/-(\d+)\.\w+$/.exec(path)?.[1] || 0);
+// "⇧⌘C" for a key press, to run the ⋯ item that shows that shortcut
+const KEYS = { ArrowUp: "↑", ArrowDown: "↓", Backspace: "⌫", Enter: "↩" };
+const combo = (e) => `${e.shiftKey ? "⇧" : ""}${e.altKey ? "⌥" : ""}${e.metaKey ? "⌘" : ""}${KEYS[e.code] || e.code.replace(/^Key|^Digit/, "")}`;
 
 const dismissed = new Set(); // failed jobs whose error card was closed, for this window
 const RETRY_DROP = ["identity", "face_lock_note", "extend_note", "duration", "favourite"]; // written by the run, not settings
@@ -163,6 +178,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
     if (e.key === "ArrowLeft") flip(-1);
     if (e.key === "ArrowRight") flip(1);
     if (e.key === "Backspace" && e.metaKey && tools?.job && !["running", "queued"].includes(tools.job.state)) { e.preventDefault(); trashResult(tools.job, tools.index); }
+    const it = e.metaKey && tools?.more?.find((x) => x?.kbd && x.kbd === combo(e));
+    if (it) { e.preventDefault(); it.run(); }
   };
   document.addEventListener("keydown", keys);
   const previewUrl = (job) => `/api/jobs/${job.id}/preview?s=${encodeURIComponent(job.stage || "")}`;
@@ -204,7 +221,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
         const el = resultToolbar(sel, { index: at, ...acts,
           trash: { run: () => trashResult(sel, at), disabled: busy, title: busy ? "Wait for the run to finish" : null } });
         shown.els[0].oncontextmenu = (e) => { e.preventDefault(); el.querySelector("[aria-haspopup=menu]").openAt(e.clientX, e.clientY); };
-        tools = { key: toolKey, el, job: sel, index: at };
+        tools = { key: toolKey, el, job: sel, index: at, more: acts.more };
       }
     } else {
       const [title, text] = EMPTY[kind];
@@ -248,7 +265,6 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
           j.id === sel?.id && h("span", { class: "check", "aria-label": "Shown" }),
           !busy && h("span", { class: "badge meta" }, `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
           badge(j),
-          j.kind === "remove_background" && h("span", { class: "badge" }, "Background removed"),
           j.outputs.length > 1 && (busy ? h("span", { class: "count" }, j.outputs.length)
             : h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${j.outputs.length} · Compare`)),
           busy && h("span", { class: "live" }, pct(j.progress)))];
@@ -280,7 +296,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
   const tick = setInterval(render, 60000); // the strip's "2 min" ages move on
   if (opened) onReuse?.(opened);
   if (input) { onInput?.(input); toast("Result added as input"); }
-  const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, bar, strip));
+  const root = h("div", { class: `studio studio-${kind}` }, controls, h("section", { class: "canvas" }, stage, bar, strip));
   root.cleanup = () => { off(); cleanup?.(); clearInterval(tick); document.removeEventListener("keydown", keys); };
   return root;
 }
@@ -288,7 +304,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
 // The strip's label for a result: Edited, or the avatar in it with its likeness (face match 0-1, >0.5 = same person)
 export function badge(j) {
   const p = j.params, team = teamOf(p);
-  if (!team.length) return p.edit_image ? h("span", { class: "badge" }, "Edited") : p.extend ? h("span", { class: "badge", title: p.prompt || "" }, "Extended") : null;
+  if (!team.length) return p.edit_image ? h("span", { class: "badge" }, "Edited") : p.extend ? h("span", { class: "badge", title: p.prompt || "" }, "Extended")
+    : j.kind === "upscale" ? h("span", { class: "badge" }, `Upscaled ×${p.scale_used || p.scale || 2}`) : j.kind === "remove_background" ? h("span", { class: "badge" }, "No background") : null;
   // each avatar with its lowest likeness over the run's outputs: "Mira 0.86 · Tomas 0.81"
   const low = (id) => Math.min(...(j.outputs.length ? j.outputs : [0]).map((_, i) => likeness(p, i)[id]).filter((x) => x != null));
   return h("span", { class: "badge", title: "Face match with each avatar (above 0.5: the same person)" },

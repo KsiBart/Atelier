@@ -7,8 +7,9 @@
 //       primary: at most one per view, card or sheet. danger: red text, never filled.
 //   makeRow(btn, reason) -> <div>          the Make button with its one-line reason under it;
 //       row.setReason(text, disabled): "Install a video model first" (disabled) or "One job is running · this one joins the queue".
-//   icon(name) -> <span>                    ICONS: more, download, trash, stop, queue, alert, close, plus, image, video, face
-//   moreMenu(items, opts) -> <button>      the ⋯ icon button ("More"). items: [{label, run, kbd, title, disabled, danger, href}]
+//   icon(name) -> <span>                    ICONS: more, download, trash, stop, queue, alert, close, plus, image, video, face,
+//       upscale, cutout, extend, edit, animate, refine, swap, copy, finder, reuse, info, chevron
+//   moreMenu(items, opts) -> <button>      the ⋯ icon button ("More"). items: [{label, icon, run, kbd, title, disabled, danger, href}]
 //       or "-" for a separator, or a function returning that list (read when it opens). opts {trash, remove, compact, label}:
 //       trash: run | {run, disabled, title} adds "Move to Trash ⌘⌫" last, separated, red (files; follow with trashResult's
 //       Undo toast); remove: {label: "Delete Mira…" | "Remove from Mac…", run, confirm: {title, text, ok}} for things that
@@ -46,6 +47,19 @@ export const ICONS = {
   image: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m4 17 5-4.5 4 3 3-2.5 4 4"/><circle cx="16" cy="8.5" r="1.6"/>'),
   video: svg('<rect x="2.5" y="6" width="13" height="12" rx="3"/><path d="M15.5 10.5 21 7.5v9l-5.5-3"/>'),
   face: svg('<circle cx="12" cy="9" r="4"/><path d="M4.5 20c1.2-3.6 4-5.6 7.5-5.6s6.3 2 7.5 5.6"/>'),
+  // result actions (the Image boards): change this picture / make something new
+  upscale: svg('<path d="M4 14v6h6M20 10V4h-6M4 20l7-7M20 4l-7 7"/>'),
+  cutout: svg('<path d="M12 3a5 5 0 0 1 5 5c0 3-2 5-2 7H9c0-2-2-4-2-7a5 5 0 0 1 5-5zM9 19h6M10 22h4"/>'),
+  extend: svg('<rect x="7" y="7" width="10" height="10" rx="1.5"/><path d="M3 9V3h6M21 15v6h-6M3 15v6h6M21 9V3h-6"/>'),
+  edit: svg('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13.5 6.5 4 4"/>'),
+  animate: svg('<path d="M7 5v14l11-7z"/>'),
+  refine: svg('<path d="M12 3v3M12 18v3M3 12h3M18 12h3M6 6l2 2M16 16l2 2M6 18l2-2M16 8l2-2"/><circle cx="12" cy="12" r="3"/>'),
+  swap: svg('<circle cx="9" cy="9" r="3"/><circle cx="16" cy="9" r="3"/><path d="M3 19c1-3 3.5-4.5 6-4.5s5 1.5 6 4.5M14 14.6c2.4 0 4.5 1.4 5.5 4.4"/>'),
+  copy: svg('<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/>'),
+  finder: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M12 4v16M8 9v1M16 9v1M8 15c2 1.5 6 1.5 8 0"/>'),
+  reuse: svg('<path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/>'),
+  info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
+  chevron: svg('<path d="m6 9 6 6 6-6"/>'),
 };
 
 export const icon = (name) => h("span", { class: "ic", "aria-hidden": "true", style: "display:contents", html: ICONS[name] || name });
@@ -94,7 +108,7 @@ export function openMenu(anchor, items, at = null) {
   for (const it of list) {
     if (it === "-") { menu.append(h("div", { class: "menu-sep", role: "separator" })); continue; }
     const el = h("button", { type: "button", role: "menuitem", class: `menu-item${it.danger ? " danger" : ""}`, title: it.title || null, disabled: !!it.disabled },
-      h("span", {}, it.label), it.kbd && h("kbd", {}, it.kbd));
+      it.icon && icon(it.icon), h("span", {}, it.label), it.kbd && h("kbd", {}, it.kbd));
     el.onclick = (e) => { e.stopPropagation(); close(true); if (it.href) location.hash = it.href.replace(/^#/, ""); else it.run?.(e); };
     menu.append(el);
   }
@@ -133,7 +147,7 @@ export function moreMenu(items, { trash, remove, compact, label = "More" } = {})
   const all = () => {
     const list = typeof items === "function" ? items() : items || [];
     const t = typeof trash === "function" ? { run: trash } : trash;
-    const last = t ? { label: "Move to Trash", kbd: "⌘⌫", danger: true, run: t.run, disabled: t.disabled, title: t.title }
+    const last = t ? { label: "Move to Trash", icon: "trash", kbd: "⌘⌫", danger: true, run: t.run, disabled: t.disabled, title: t.title }
       : remove ? { label: remove.label, danger: true, run: async () => {
         if (!remove.confirm || await confirmSheet({ danger: true, ...remove.confirm })) remove.run();
       } } : null;
@@ -184,7 +198,7 @@ export function resultToolbar(job, { index = 0, buttons = [], more = [], trash, 
   const more$ = moreMenu(more, { trash });
   const dl = downloadButton(job, { index, cls: "bt bt-secondary bt-icon" });
   return h("div", { class: "result-bar", role: "group", "aria-label": "Result" },
-    h("p", { class: "result-caption", title: job.params?.prompt || null }, first && h("b", {}, first), rest.length ? ` · ${rest.join(" · ")}` : ""),
+    h("p", { class: "result-caption", title: job.params?.prompt || null }, first && h("b", {}, first), rest.length ? h("span", { class: "cap-meta" }, rest.join(" · ")) : ""),
     h("div", { class: "result-acts" },
       buttons.filter(Boolean).map((b) => b instanceof Node ? b : button("secondary", b.label, { icon: b.icon, title: b.title, onClick: b.run })),
       more$, h("span", { class: "grow" }), dl, after));
