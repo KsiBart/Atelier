@@ -278,9 +278,9 @@ function avatarCard(a) {
     acts = [canDraw(a) && button("secondary", stop ? "Draw again" : "Try again", { icon: REDO, compact: true, onClick: () => drawAgain(a) }),
       button("danger", "Remove", { compact: true, title: `Remove ${a.name}: nothing was drawn`, onClick: () => api.deleteAvatar(a.id).catch(fail) })];
   } else {
-    const lock = a.has_embedding ? "face lock" : h("span", { class: "av-nolock", title: ffInstalled()
+    const lock = state.features?.face_lock === false ? null : a.has_embedding ? "face lock" : h("span", { class: "av-nolock", title: ffInstalled()
       ? "No clear face found in the pictures: likeness can't be measured or locked." : "Install FaceFusion (Models) to lock the face and measure the likeness." }, "no face lock");
-    meta = [usage(a), " · ", lock];
+    meta = [usage(a), lock && " · ", lock];
     acts = [button("secondary", "New image", { icon: "image", compact: true, onClick: () => useAvatarInImage(a.id) }),
       button("secondary", "New video", { icon: "video", compact: true, onClick: () => useAvatarInVideo(a.id) })];
     side = moreMenu(() => [
