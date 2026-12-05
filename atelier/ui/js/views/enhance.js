@@ -70,7 +70,10 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
     const before = get(), text = now.enhanced;
     close(false);
     set(text);
-    toast("Enhanced prompt in the box", false, { label: "Undo", run: () => set(before) });
+    toast("Enhanced prompt in the box", false, { label: "Undo", run: () => {
+      if (get() === text) set(before);
+      else toast("You edited the prompt since, so Undo left it as it is", true); // never throw away what was typed after Use
+    } });
   };
 
   async function run() {
