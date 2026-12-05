@@ -2,6 +2,7 @@
 
 import { activeJob, api, brandName, jobsOf, queued, state, subscribe } from "../store.js";
 import { deleteButton, downloadButton, duration, gb, h, isVideo, media, pct, toast } from "../ui.js";
+import { openCompare } from "./compare.js";
 import { badge, openInStudio } from "./studio.js";
 
 const GALLERY_CHIPS = { "": "All", image: "Images", video: "Videos", faceswap: "Face swaps", fav: "Favourites" };
@@ -47,7 +48,8 @@ export function galleryView() {
       video && h("span", { class: "play", html: PLAY_ICON }),
       video && length && h("span", { class: "len" }, clock(length)),
       p.avatar || p.avatars || p.edit_image || p.extend ? badge(j) : j.kind !== "image" && j.kind !== "video" && h("span", { class: "badge" }, { faceswap: "Face swap", avatar: "Avatar references", upscale: `Upscaled ×${p.scale_used || p.scale}`, remove_background: "Background removed" }[j.kind]),
-      n > 1 && h("span", { class: "count" }, n),
+      n > 1 && (video ? h("span", { class: "count" }, n)
+        : h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${n} · Compare`)),
       fav, downloadButton(j, { index: all }), deleteButton(j, { index: all, title: n > 1 ? `Delete all ${n} images from the app and the disk` : undefined }));
   };
   let shown; // what the grid shows: a running job's progress ticks leave it alone (they rebuilt every tile, videos too)
