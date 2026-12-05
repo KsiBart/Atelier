@@ -57,6 +57,7 @@ export const api = {
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
   prompts: (fresh = false) => (fresh || !promptsCache ? (promptsCache = call("GET", "/api/prompts").catch((e) => { promptsCache = null; throw e; })) : promptsCache),
   savePreset: (body) => call("POST", "/api/prompts/presets", body),
+  promptHelper: () => call("GET", "/api/prompts/helper"),
   deletePreset: (kind, label) => call("DELETE", `/api/prompts/presets?kind=${kind}&label=${encodeURIComponent(label)}`),
   useSample: (file) => call("POST", `/api/samples/${encodeURIComponent(file)}`),
   upload: (file) => call("PUT", `/api/uploads/${encodeURIComponent(file.name)}`, file, true),

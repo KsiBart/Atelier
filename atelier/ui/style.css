@@ -764,6 +764,9 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .set-field { height: 30px; padding: 0 10px; font-size: 13px; border-radius: 8px; background: var(--panel-2); border: 1px solid var(--border); }
 .set-row .ctl .set-field { width: 150px; flex: none; }
 .set-row .ctl .set-key { letter-spacing: .08em; }
+.set-row .ctl .set-url { width: 100%; flex: 1; }
+.set-row .ctl > .pill { flex: none; }
+.set-remote b { font-weight: 650; }
 .set-row .ctl .set-key:focus { letter-spacing: 0; }
 .set-row .ctl .set-port { width: 84px; }
 .set-field:disabled { color: var(--muted); }

@@ -2,7 +2,7 @@
 
 import { api, brandName, state, subscribe } from "../store.js";
 import { h, toast } from "../ui.js";
-import { button } from "../kit.js";
+import { button, pill } from "../kit.js";
 
 const LABELS = {
   bf16: "Full", 8: "8-bit", 4: "4-bit", coreml: "Neural Engine", cpu: "CPU",
@@ -210,6 +210,65 @@ function networkBody(rerender) {
     ...hfGroup(rerender)];
 }
 
+// Prompt helper (prompt_helper.py, board "Proposed v2 · Prompt helper"): off by default; an OpenAI-style server's address,
+// Test connection (GET /api/prompts/helper: models loaded, no model loaded, or nothing answers), the model, the wait,
+// and memory, which matters only for a helper on this Mac.
+let helper = null, testing = false; // the last test's answer; a test in flight
+const LOCAL = /^(localhost|127(?:\.\d+){3}|\[::1\])$/i; // as prompt_helper.is_local
+const hostOf = (url) => { try { return new URL(url).hostname; } catch { return ""; } };
+const TESTED = { ok: ["Connected", "ok"], no_model: ["No model loaded", "warn"], unreachable: ["Unreachable", "err"], timeout: ["Timed out", "err"], error: ["Error", "err"] };
+async function testHelper(rerender) {
+  testing = true;
+  rerender();
+  try { helper = await api.promptHelper(); } catch (e) { helper = { state: "error", message: e.message, models: [] }; }
+  testing = false;
+  rerender();
+}
+
+function helperBody(rerender) {
+  const v = state.settings.values, host = hostOf(v.prompt_helper_url), local = LOCAL.test(host);
+  const address = h("input", { type: "text", class: "set-field set-url", value: v.prompt_helper_url, spellcheck: false, autocomplete: "off",
+    "aria-label": "Prompt helper address", "data-fk": "prompt_helper_url" });
+  const saveAddress = async () => {
+    const a = address.value.trim();
+    if (a === v.prompt_helper_url) return;
+    await save({ prompt_helper_url: a });
+    if (state.settings.values.prompt_helper_url === a.replace(/\/+$/, "")) testHelper(rerender); // a new address: test it
+  };
+  address.onkeydown = (e) => { if (e.key === "Enter") address.blur(); if (e.key === "Escape") { address.value = v.prompt_helper_url; address.blur(); } };
+  address.onblur = saveAddress;
+  const [word, tone] = testing ? ["Testing…", "run"] : TESTED[helper?.state] || [];
+  const models = helper?.models || [];
+  const pick = h("select", { "aria-label": "Prompt helper model", "data-fk": "prompt_helper_model", disabled: !models.length && !v.prompt_helper_model },
+    !models.length && !v.prompt_helper_model ? h("option", { value: "" }, "No models loaded")
+      : [h("option", { value: "", selected: !v.prompt_helper_model }, models[0] ? `First loaded (${models[0]})` : "First loaded"),
+        ...[...new Set([...models, v.prompt_helper_model].filter(Boolean))].map((m) => h("option", { value: m, selected: m === v.prompt_helper_model },
+          models.includes(m) ? m : `${m} (not loaded)`))]);
+  pick.onchange = () => save({ prompt_helper_model: pick.value });
+  // memory: the server's check (prompt_helper.LOW_MEMORY after memory.RESERVE), from the live Monitor numbers
+  const sys = state.system, GB = 2 ** 30;
+  const free = sys ? sys.ram_total - sys.ram_used : null;
+  const enough = free != null && free - Math.max(16 * GB, sys.ram_total * 0.1) >= 32 * GB;
+  return [
+    ...group(null, row("Enhance prompts", "Adds an Enhance button by the prompt on Image and Video. Off until you turn it on.", toggle("prompt_helper", "Enhance prompts"))),
+    ...group("Server",
+      row("Address", "Any OpenAI-style server, such as Strata. 127.0.0.1 means this Mac.", address),
+      !local && host && fullRow(h("div", { class: "banner set-remote", role: "note" }, h("span", {}, h("b", {}, "Remote address. "),
+        `Prompts you enhance will be sent to ${host}, another computer. Nothing else leaves this Mac. Use 127.0.0.1 to keep everything here.`))),
+      row("Connection", testing ? "Asking the helper…" : helper?.message || "Not tested yet.",
+        word && pill(null, { label: word, tone }),
+        button("secondary", "Test connection", { disabled: testing, onClick: () => testHelper(rerender), attrs: { "data-fk": "helper-test" } })),
+      row("Model", "The models the server has loaded right now.", pick),
+      row("Wait for an answer", "Large models think longer.",
+        segmented("prompt_helper_timeout", "Wait for an answer", [30, 60, 120], { text: (s) => (s < 120 ? `${s} s` : `${s / 60} min`) }))),
+    ...group("Memory", local
+      ? row(free == null ? "Memory" : `${Math.round(free / GB)} GB free of ${Math.round(sys.ram_total / GB)} GB`,
+        "A helper on this Mac shares memory with the image and video models. Enhance warns when less than 32 GB is free; it never loads or closes the helper's model.",
+        free != null && pill(null, { label: enough ? "Enough" : "Low", tone: enough ? "ok" : "warn" }))
+      : row("Not checked", `A remote helper uses the memory of ${host || "its own computer"}, not this Mac's.`)),
+  ];
+}
+
 // "today at 11:14", "yesterday at 09:02", "3 Dec at 18:40"
 function whenText(sec) {
   const d = new Date(sec * 1000), now = new Date();
@@ -275,10 +334,13 @@ const SECTIONS = [
   ["storage", "Storage", () => "Where models and your results live."],
   ["performance", "Performance", (s) => `${s.tier.chip} · ${s.tier.ram_gb} GB unified memory. Settings marked Auto are picked for this Mac.`],
   ["network", "Network", () => `Use ${brandName()} from your iPhone on the same Wi-Fi.`],
+  ["helper", "Prompt helper", () => "A language model rewrites your prompt for a cleaner picture or clip. You always see both versions."],
   ["appearance", "Appearance", () => "How the app looks and where it opens."],
   ["about", "About", () => "Version, updates and help."],
 ];
 let section = "storage"; // the section shown, kept while the app runs
+// Opens Settings at one section ("helper" from the Enhance card's Open Settings)
+export const openSettings = (id) => { section = id; location.hash = "settings"; };
 let whyOpen = false; // "Why up to 3 on this Mac" stays open across re-renders
 const SEARCH_ICON = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>';
 
@@ -310,6 +372,7 @@ function sectionBody(id, rerender) {
       ];
     }
     case "network": return networkBody(rerender);
+    case "helper": return helperBody(rerender);
     case "appearance": return group(null,
       row("Theme", "Dark, light, or follow macOS.", segmented("theme", "Theme")),
       row("Open on", "The screen the app shows when it starts.", select("start_view", "Open on")),
@@ -345,6 +408,7 @@ export function settingsView() {
     panes.forEach((el, k) => (el.hidden = k !== id));
     links.forEach((a, k) => { a.classList.toggle("on", k === id); a.toggleAttribute("aria-current", k === id); });
     body.scrollTop = 0;
+    if (id === "helper" && !helper && !testing) testHelper(rerender); // tested when first shown: it asks the helper server
   };
   const badges = () => {
     const n = state.updates?.app?.available ? 1 : 0;
