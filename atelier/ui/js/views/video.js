@@ -1,5 +1,5 @@
 import { dropZone, h, slider } from "../ui.js";
-import { aspectOf, avatarPicker, fit, generate, modelPicker, promptExamples, restore, studio, teamNames } from "./studio.js";
+import { aspectOf, avatarPicker, fit, generate, goLabel, modelPicker, promptChips, recentPanel, restore, studio, teamNames } from "./studio.js";
 import { teamOf } from "../store.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
@@ -9,8 +9,18 @@ const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
 
 export function videoView() {
-  const go = h("button", { class: "btn primary" }, "Generate video");
+  const go = h("button", { class: "btn primary" });
+  goLabel(go, "Generate video");
   const controls = h("div", { class: "controls" });
+  const reuse = (job) => {
+    restore(form, { ...job.params, avatars: teamOf(job.params), model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
+    if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
+    const img = form.image;
+    if (img && !form.aspect) aspectOf(img).then((a) => { if (form.image === img) { form.aspect = a; build(); } }, () => {});
+    build();
+  };
+  const recent = recentPanel("video", form, SIZES, { reuse, rebuild: () => build(),
+    settings: () => ({ width: form.width, height: form.height, seconds: form.seconds, fps: form.fps, fast: form.fast }) });
   const build = () => {
     const av = form.avatars?.length ? teamNames(form.avatars) : "";
     const prompt = h("textarea", { placeholder: av ? `Where ${av} ${form.avatars.length > 1 ? "are" : "is"} and what happens: "${form.avatars.length > 1 ? "they walk along the shore at sunset, talking" : "walks along the shore at sunset, waves, wind"}"…` : "Describe the scene, the motion and the camera. Mention sounds and speech too." }, form.prompt);
@@ -35,7 +45,7 @@ export function videoView() {
       h("p", { class: "sub" }, av && !form.image ? `${av} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Realistic short clips with sound, from text or a start image."),
       modelPicker("video", Object.assign(form, { onModel: build })),
       avatarPicker(form, build),
-      h("div", { class: "field" }, h("label", {}, "Prompt", promptExamples("video", form, SIZES, build), h("output", {}, "⌘↩ to generate")), prompt),
+      h("div", { class: "field" }, h("label", {}, "Prompt"), prompt, promptChips("video", form, SIZES, build, { style: false })),
       h("div", { class: "field" }, h("label", {}, "Start image (optional)"),
         dropZone({ label: "Animate an image", value: form.image, onChange: pickImage, examples: "start" })),
       h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
@@ -47,7 +57,8 @@ export function videoView() {
         h("div", { class: "field" }, h("label", {}, "Negative prompt"), neg),
         slider("Frame rate", form, "fps", { min: 12, max: 30, fmt: (v) => `${v} fps` }),
         h("div", { class: "field" }, h("label", {}, "Seed"), seed))),
-      h("div", { class: "sticky-go" }, go),
+      h("div", { class: "go-row" }, go),
+      recent,
     ].filter(Boolean));
   };
   go.onclick = () => {
@@ -58,13 +69,8 @@ export function videoView() {
   };
   build();
   return studio("video", controls, {
-    onReuse: (job) => {
-      restore(form, { ...job.params, avatars: teamOf(job.params), model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
-      if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
-      const img = form.image;
-      if (img && !form.aspect) aspectOf(img).then((a) => { if (form.image === img) { form.aspect = a; build(); } }, () => {});
-      build();
-    },
+    onReuse: reuse,
+    cleanup: recent.cleanup,
     onInput: (p) => {  // a start image from another screen keeps its own shape
       Object.assign(form, { image: p.image, aspect: p.aspect });
       original();

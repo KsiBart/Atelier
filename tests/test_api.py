@@ -483,6 +483,34 @@ def test_example_prompts_merge_yours_first_and_survive_a_broken_file():
         server.USER_PROMPTS.unlink()
 
 
+def test_style_chips_have_suffixes():
+    styles = client.get("/api/prompts").json()["styles"]
+    assert [s["label"] for s in styles] == ["Cinematic", "Studio", "Film", "Illustration"]
+    assert all(s["suffix"].startswith(", ") and len(s["suffix"]) > 20 for s in styles)  # appended to the prompt as is
+
+
+def test_presets_save_replace_delete_and_keep_your_file():
+    from atelier import server
+
+    server.USER_PROMPTS.write_text('{"image": [{"label": "Mine", "prompt": "my cat"}]}')
+    try:
+        body = {"kind": "image", "label": "Poster", "prompt": "a poster", "params": {"width": 880, "height": 1184, "style": "Film"}}
+        assert client.post("/api/prompts/presets", json=body).status_code == 200
+        assert client.post("/api/prompts/presets", json=body | {"prompt": "a better poster"}).status_code == 200  # same label: replaced
+        got = client.get("/api/prompts").json()
+        assert [(p["label"], p["prompt"]) for p in got["presets"]["image"]] == [("Poster", "a better poster")]
+        assert got["presets"]["video"] == [] and got["image"][0]["label"] == "Mine"  # your examples stay
+        for bad in ({"kind": "faceswap"}, {"label": ""}, {"prompt": " "}, {"params": {"_refs": 1}}, {"params": {"x": [1]}}):
+            assert client.post("/api/prompts/presets", json=body | bad).status_code == 400
+        assert client.delete("/api/prompts/presets", params={"kind": "image", "label": "Poster"}).status_code == 200
+        assert client.delete("/api/prompts/presets", params={"kind": "image", "label": "Poster"}).status_code == 404
+        server.USER_PROMPTS.write_text("{broken")
+        assert client.post("/api/prompts/presets", json=body).status_code == 409  # never overwrites a file with a typo
+        assert server.USER_PROMPTS.read_text() == "{broken"
+    finally:
+        server.USER_PROMPTS.unlink()
+
+
 def test_an_engine_always_runs_on_the_same_thread():
     import threading
 

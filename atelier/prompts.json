@@ -1,5 +1,12 @@
 {
   "_about": "Example prompts offered in the Examples menu of each screen. Add your own in prompts.json in the settings folder (~/Library/Application Support/<app name>) with the same shape: they are listed first. params may set any of the screen's settings (width, height, count, steps, seconds, fast, ...). Keep people fictional.",
+  "_styles": "Style chips under the Image prompt: one at a time, its suffix is appended to the prompt sent (the prompt box keeps your text). Tested 2026-12-05 on Qwen-Image 2.1 Turbo (seed 42, a fox in snow and a cafe street): each gives its look and keeps the subject; Studio suits people and objects (it puts a scene in front of a plain backdrop). \"softbox\" was dropped from Studio: it drew the light into the picture.",
+  "styles": [
+    { "label": "Cinematic", "suffix": ", cinematic film still, anamorphic lens, dramatic lighting, shallow depth of field, rich colour grading" },
+    { "label": "Studio", "suffix": ", professional studio photography, soft diffused key light, clean uncluttered backdrop, crisp detail" },
+    { "label": "Film", "suffix": ", 35mm film photograph, Kodak Portra 400, visible film grain, warm faded colours, soft contrast" },
+    { "label": "Illustration", "suffix": ", flat vector illustration, bold simple shapes, limited colour palette, clean lines, poster art" }
+  ],
   "image": [
     {
       "label": "Cozy reading nook",

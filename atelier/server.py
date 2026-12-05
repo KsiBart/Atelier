@@ -25,7 +25,10 @@ REST
   POST   /api/samples/{file}         copy an example input (ui/assets/samples, listed in index.json) to uploads -> {"name"}
   GET    /api/system                 monitor snapshot (the sampler's, at most 2 s old)
   GET    /api/prompts                example prompts per screen: yours (<settings folder>/prompts.json) first, then
-                                     the built-in atelier/prompts.json -> {image: [...], video: [...], user_file, error}
+                                     the built-in atelier/prompts.json -> {image: [...], video: [...], styles: [{label, suffix}],
+                                     presets: {image: [...], video: [...]} (yours), user_file, error}
+  POST   /api/prompts/presets        {kind, label, prompt, negative_prompt?, params} saves a preset in your prompts file
+                                     (same label: replaced); DELETE /api/prompts/presets?kind=&label= removes one
   GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
   POST   /api/pick-folder            native folder dialog (app window only) -> {"path"}
   POST   /api/open/{models|data|logs|prompts} reveal a folder (or your prompts file, created empty) in Finder
@@ -646,8 +649,64 @@ def prompts():
         mine = json.loads(USER_PROMPTS.read_text()) if USER_PROMPTS.exists() else {}
     except ValueError as e:  # a typo in the user's file must not hide the built-in examples
         mine, error = {}, f"{USER_PROMPTS.name}: {e}"
+    presets = mine.get("presets") if isinstance(mine, dict) and isinstance(mine.get("presets"), dict) else {}
     return {kind: _prompt_entries(mine, kind) + _prompt_entries(builtin, kind) for kind in ("image", "video")} | {
+        "styles": [{"label": e["label"], "suffix": e["suffix"]} for e in builtin.get("styles", [])],
+        "presets": {kind: _prompt_entries(presets, kind) for kind in ("image", "video")},
         "user_file": str(USER_PROMPTS), "error": error}
+
+
+def _user_prompts() -> dict:
+    """Your prompts file for a change; a broken file is refused rather than overwritten (your text stays)."""
+    try:
+        data = json.loads(USER_PROMPTS.read_text()) if USER_PROMPTS.exists() else {}
+    except ValueError as e:
+        raise HTTPException(409, f"{USER_PROMPTS.name} has an error, fix it first: {e}") from None
+    if not isinstance(data, dict):
+        raise HTTPException(409, f"{USER_PROMPTS.name} is not a JSON object")
+    return data
+
+
+def _write_user_prompts(data: dict) -> None:
+    tmp = USER_PROMPTS.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n")
+    tmp.replace(USER_PROMPTS)
+
+
+@app.post("/api/prompts/presets")
+def save_preset(body: dict):
+    """Save a screen's prompt and settings as a preset (a label you name) in your prompts file, under "presets"."""
+    kind, label, prompt, params = body.get("kind"), body.get("label"), body.get("prompt"), body.get("params") or {}
+    if kind not in ("image", "video"):
+        raise HTTPException(400, 'kind: "image" or "video"')
+    if not isinstance(label, str) or not 0 < len(label.strip()) <= 80:
+        raise HTTPException(400, "label: 1 to 80 characters")
+    if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > 4000:
+        raise HTTPException(400, "prompt: text, at most 4000 characters")
+    if not isinstance(params, dict) or len(params) > 30 or any(
+            not isinstance(k, str) or k.startswith("_") or not (v is None or isinstance(v, (str, int, float, bool))) or len(str(v)) > 200
+            for k, v in params.items()):
+        raise HTTPException(400, "params: an object of plain settings (text, numbers, true/false)")
+    data = _user_prompts()
+    presets = data.setdefault("presets", {})
+    if not isinstance(presets, dict):
+        raise HTTPException(409, f'"presets" in {USER_PROMPTS.name} is not an object')
+    entry = {"label": label.strip(), "prompt": prompt, "negative_prompt": str(body.get("negative_prompt") or ""), "params": params}
+    presets[kind] = [e for e in presets.get(kind) or [] if not (isinstance(e, dict) and e.get("label") == entry["label"])] + [entry]
+    _write_user_prompts(data)
+    return entry
+
+
+@app.delete("/api/prompts/presets")
+def delete_preset(kind: str, label: str):
+    data = _user_prompts()
+    presets = data.get("presets") if isinstance(data.get("presets"), dict) else {}
+    keep = [e for e in presets.get(kind) or [] if not (isinstance(e, dict) and e.get("label") == label)]
+    if len(keep) == len(presets.get(kind) or []):
+        raise HTTPException(404, "no such preset")
+    presets[kind] = keep
+    _write_user_prompts(data)
+    return {"ok": True}
 
 
 def _restart_soon():

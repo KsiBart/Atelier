@@ -303,3 +303,45 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 .people .person small { position: absolute; inset: auto 0 4px 0; font-size: 10px; color: #fff; text-shadow: 0 1px 2px #000; }
 .avatars .refs figure { margin: 0; position: relative; }
 .avatars .refs figcaption { position: absolute; left: 4px; bottom: 4px; font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: #000b; color: #fff; }
+
+/* Studio controls (r1, r2, i2): Style and Try chips under the prompt, Generate right under the settings, then
+   recent prompts and presets */
+.prompt-chips { display: flex; flex-direction: column; gap: 8px; margin-top: 3px; }
+.prompt-chips:empty { display: none; }
+.chip-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chip-row-label { font-size: 12px; color: var(--muted); margin-right: 2px; }
+.chip.sm { padding: 3px 10px; font-size: 12px; }
+.chip:hover { color: var(--text); }
+.chip:focus-visible, .link-btn:focus-visible, .recent-item:focus-visible, .preset-item button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.link-btn { border: 0; background: none; padding: 3px 2px; cursor: pointer; color: var(--accent); font-size: 12px; font-weight: 600; }
+.link-btn.muted { color: var(--muted); font-weight: 500; }
+.link-btn.muted:hover { color: var(--text); }
+.go-row .btn { width: 100%; }
+.btn.primary { gap: 10px; }
+.btn.primary kbd { font: 600 12px var(--font); background: rgba(255, 255, 255, .22); border-radius: 6px; padding: 2px 7px; }
+.recent { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--border); padding-top: 14px; }
+.recent-head { display: flex; justify-content: space-between; align-items: center; }
+.recent-head .label { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.recent-list { display: flex; flex-direction: column; gap: 8px; }
+.recent-item { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1px solid transparent; border-radius: 10px; background: var(--panel); cursor: pointer; text-align: left; }
+.recent-item:hover { border-color: var(--border); }
+.recent-thumb { flex: none; width: 34px; height: 34px; border-radius: 7px; overflow: hidden; background: var(--panel-2); }
+.recent-thumb img, .recent-thumb video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.recent-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.recent-text > span { font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.recent-text small { font-size: 11.5px; color: var(--muted); }
+.recent-icon { color: var(--muted); display: grid; }
+.recent-icon svg { width: 16px; height: 16px; }
+.recent .muted, .preset-menu .muted { color: var(--muted); }
+.recent .small, .preset-menu .small { font-size: 12px; margin: 0; }
+.preset-wrap { position: relative; }
+.preset-menu { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 5; width: 260px; display: flex; flex-direction: column; gap: 4px; padding: 8px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 16px 40px -12px #0008; }
+.preset-menu[hidden] { display: none; }
+.preset-item { display: flex; align-items: center; gap: 4px; }
+.preset-item button { border: 0; background: none; cursor: pointer; border-radius: 7px; padding: 6px 8px; text-align: left; }
+.preset-item button:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.preset-item button:hover { background: var(--panel-2); }
+.preset-item .x { color: var(--muted); }
+.preset-save { display: flex; gap: 6px; margin-top: 4px; }
+.preset-save input { padding: 6px 9px; }
+.preset-save .btn { padding: 6px 10px; }

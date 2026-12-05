@@ -98,7 +98,7 @@ export function restore(form, params, sizes = {}) {
   } else form.ratio = Object.keys(sizes).find((r) => sizes[r][0] === form.width && sizes[r][1] === form.height) || "";
 }
 
-export function studio(kind, controls, { onReuse, onInput } = {}) {
+export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
   toOpen = toUse = null;
@@ -211,7 +211,7 @@ export function studio(kind, controls, { onReuse, onInput } = {}) {
   if (opened) onReuse?.(opened);
   if (input) { onInput?.(input); toast("Result added as input"); }
   const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, strip));
-  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); };
+  root.cleanup = () => { off(); cleanup?.(); document.removeEventListener("keydown", keys); };
   return root;
 }
 
@@ -271,21 +271,90 @@ function progressCard(job, others = 0) {
     h("div", { class: `bar${load != null ? " load" : ""}` }, h("i", { style: `width:${pct(frac)}` })));
 }
 
-// "Examples…" menu above a prompt: picking one fills in its prompt and settings (atelier/prompts.json, then yours).
-export function promptExamples(kind, form, sizes, rebuild) {
-  const select = h("select", { class: "examples-select", title: "Fill in an example prompt" }, h("option", { value: "" }, "Examples…"));
+// Style chips (Image) and "Try" chips under a prompt. A style appends its tested suffix (atelier/prompts.json "styles")
+// to the prompt sent, one at a time; the prompt box keeps your own text. A Try chip fills in an example's prompt and
+// settings (atelier/prompts.json, then yours).
+let styles = []; // [{label, suffix}], once loaded
+let allExamples = false; // "More…" open, across rebuilds
+api.prompts().then((all) => (styles = all.styles || []), () => {});
+export const withStyle = (prompt, style) => prompt + (styles.find((s) => s.label === style)?.suffix || "");
+// A job's prompt without its style suffix (what you typed)
+export const plainPrompt = (p) => { const sfx = styles.find((s) => s.label === p.style)?.suffix; return sfx && p.prompt?.endsWith(sfx) ? p.prompt.slice(0, -sfx.length) : p.prompt || ""; };
+
+export function promptChips(kind, form, sizes, rebuild, { style = true, tries = true } = {}) {
+  const box = h("div", { class: "prompt-chips" });
   api.prompts().then((all) => {
     const list = all[kind] || [];
-    select.append(...list.map((e, i) => h("option", { value: i }, e.label)));
-    select.onchange = () => {
-      const e = list[select.value];
-      if (!e) return;
-      restore(form, { ...e.params, prompt: e.prompt, negative_prompt: e.negative_prompt }, sizes);
-      rebuild();
+    const row = (name, chips) => h("div", { class: "chip-row" }, h("span", { class: "chip-row-label" }, name), chips);
+    const styleChip = (s) => h("button", { class: `chip sm${form.style === s.label ? " on" : ""}`, "aria-pressed": String(form.style === s.label), title: `Adds “${s.suffix.slice(2)}”`,
+      onclick: () => { form.style = form.style === s.label ? "" : s.label; rebuild(); } }, s.label);
+    const shown = allExamples ? list : list.slice(0, 4);
+    box.replaceChildren(...[
+      style && styles.length && row("Style", styles.map(styleChip)),
+      tries && list.length && row("Try", [
+        ...shown.map((e) => h("button", { class: "chip sm", title: e.prompt, onclick: () => {
+          restore(form, { ...e.params, prompt: e.prompt, negative_prompt: e.negative_prompt, style: "" }, sizes);
+          rebuild();
+        } }, e.label)),
+        list.length > 4 && h("button", { class: "link-btn", "aria-expanded": String(allExamples), onclick: () => { allExamples = !allExamples; rebuild(); } }, allExamples ? "Fewer" : "More…")]),
+    ].filter(Boolean));
+    if (all.error) box.title = `Your prompts file has an error: ${all.error}`;
+  }, () => {});
+  return box;
+}
+
+// The Generate button's label, with its shortcut inside
+export const goLabel = (btn, text) => { btn.replaceChildren(text, h("kbd", { "aria-hidden": "true" }, "⌘↩")); btn.setAttribute("aria-keyshortcuts", "Meta+Enter"); };
+
+const ago = (t) => { const s = Date.now() / 1000 - t; return s < 60 ? "now" : s < 3600 ? `${(s / 60) | 0} min` : s < 86400 ? `${(s / 3600) | 0} h` : `${(s / 86400) | 0} d`; };
+export { ago };
+
+// Under Generate: your last prompts on this screen (click: its settings come back) and your saved presets.
+// `settings()` returns the screen's settings to save with a preset.
+export function recentPanel(kind, form, sizes, { reuse, rebuild, settings }) {
+  const list = h("div", { class: "recent-list" });
+  const menu = h("div", { class: "preset-menu", hidden: true, role: "menu" });
+  const toggle = h("button", { class: "link-btn muted", "aria-haspopup": "menu", "aria-expanded": "false", onclick: () => open(menu.hidden) }, "Presets ▾");
+  const open = (on) => { menu.hidden = !on; toggle.setAttribute("aria-expanded", String(on)); if (on) fillMenu(); };
+  const shape = (p) => Object.keys(sizes).find((r) => sizes[r][0] === p.width && sizes[r][1] === p.height) || (p.width ? `${p.width}×${p.height}` : "");
+  const fillMenu = async () => {
+    let presets = [];
+    try { presets = (await api.prompts(true)).presets?.[kind] || []; } catch {}
+    const name = h("input", { type: "text", placeholder: "Name this preset", maxlength: 80, "aria-label": "Preset name" });
+    const save = async () => {
+      if (!name.value.trim() || !form.prompt.trim()) return toast(form.prompt.trim() ? "Give the preset a name" : "Write a prompt first", true);
+      try { await api.savePreset({ kind, label: name.value.trim(), prompt: form.prompt, negative_prompt: form.negative_prompt, params: settings() }); toast(`Saved “${name.value.trim()}”`); fillMenu(); }
+      catch (e) { toast(e.message, true); }
     };
-    if (all.error) select.title = `Your prompts file has an error: ${all.error}`;
-  }).catch(() => select.remove());
-  return select;
+    name.onkeydown = (e) => { if (e.key === "Enter") save(); if (e.key === "Escape") open(false); };
+    menu.replaceChildren(
+      ...presets.map((e) => h("div", { class: "preset-item" },
+        h("button", { role: "menuitem", title: e.prompt, onclick: () => { restore(form, { style: "", ...e.params, prompt: e.prompt, negative_prompt: e.negative_prompt }, sizes); open(false); rebuild(); } }, e.label),
+        h("button", { class: "x", title: `Delete the preset “${e.label}”`, "aria-label": `Delete the preset ${e.label}`, onclick: async () => {
+          try { await api.deletePreset(kind, e.label); fillMenu(); } catch (err) { toast(err.message, true); } } }, "×"))),
+      presets.length ? h("p", { class: "muted small" }, "Save this screen's prompt and settings:") : h("p", { class: "muted small" }, "No presets yet. Save this screen's prompt and settings:"),
+      h("div", { class: "preset-save" }, name, h("button", { class: "btn", onclick: save }, "Save")));
+    setTimeout(() => name.focus());
+  };
+  const render = () => {
+    const seen = new Set();
+    const jobs = jobsOf(kind).filter((j) => j.kind === kind && j.outputs.length && j.params.prompt && !seen.has(plainPrompt(j.params)) && seen.add(plainPrompt(j.params))).slice(0, 3);
+    list.replaceChildren(...jobs.map((j) => {
+      const p = j.params;
+      return h("button", { class: "recent-item", title: `Use again: ${plainPrompt(p)}`, onclick: () => { reuse(j); } },
+        h("span", { class: "recent-thumb" }, media(j.outputs[0])),
+        h("span", { class: "recent-text" }, h("span", {}, plainPrompt(p)), h("small", {}, [p.style, kind === "video" && p.frames && `${Math.round((p.frames - 1) / p.fps)} s`, shape(p)].filter(Boolean).join(" · "))),
+        h("span", { class: "recent-icon", "aria-hidden": "true", html: '<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/><path d="M12 8v4l3 2"/></svg>' }));
+    }), ...(jobs.length ? [] : [h("p", { class: "muted small" }, "Your last prompts show here.")]));
+  };
+  const off = subscribe((w) => (w === "jobs" || w === "settings" || w === "avatars") && render());
+  const outside = (e) => { if (!menu.hidden && !root.contains(e.target)) open(false); };
+  document.addEventListener("click", outside);
+  render();
+  const root = h("div", { class: "recent" },
+    h("div", { class: "recent-head" }, h("span", { class: "label" }, "Recent prompts"), h("span", { class: "preset-wrap" }, toggle, menu)), list);
+  root.cleanup = () => { off(); document.removeEventListener("click", outside); };
+  return root;
 }
 
 // Model picker shared by the views. Shows only installed models and points to the Models screen otherwise.
@@ -306,7 +375,7 @@ export function modelPicker(kind, form) {
 }
 
 export async function generate(kind, form, params, button) {
-  const label = button.textContent;
+  const label = [...button.childNodes];
   button.disabled = true;
   button.textContent = "Adding to queue…"; // at once: the click always shows it landed, even while the Mac is busy
   try {
@@ -316,6 +385,6 @@ export async function generate(kind, form, params, button) {
   } catch (e) {
     toast(e.message, true);
   } finally {
-    setTimeout(() => { button.disabled = false; button.textContent = label; }, 400);
+    setTimeout(() => { button.disabled = false; button.replaceChildren(...label); }, 400);
   }
 }
