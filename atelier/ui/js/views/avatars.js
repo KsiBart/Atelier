@@ -363,6 +363,7 @@ function openAvatar(id, { at = 0 } = {}) {
   let shown = at, adding = false;
   const close = () => { off(); dlg.close(); dlg.remove(); const c = document.querySelector(`.av-card[data-id="${id}"] .av-open`); (c || (from?.isConnected ? from : null))?.focus(); };
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+  dlg.closeView = close; // leaving Avatars (back, a shortcut) closes it too
   const step = (d) => {
     const list = state.avatars.filter((x) => x.state !== "creating" || x.urls.length);
     const i = list.findIndex((x) => x.id === id);
@@ -525,6 +526,6 @@ export function avatarsView() {
   openHere = root;
   if (pending) { const tab = pending; pending = null; queueMicrotask(() => root.isConnected && openSheet(tab)); }
   if (pendingOpen) { const id = pendingOpen; pendingOpen = null; queueMicrotask(() => root.isConnected && (state.avatars.find((x) => x.id === id && x.urls.length) ? openAvatar(id) : cards.querySelector(`.av-card[data-id="${id}"] button`)?.focus())); }
-  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); document.querySelector("dialog.av-sheet")?.remove(); };
+  root.cleanup = () => { off(); document.removeEventListener("keydown", keys); document.querySelector("dialog.av-sheet")?.remove(); document.querySelector("dialog.av-view")?.closeView(); };
   return root;
 }
