@@ -58,7 +58,7 @@
 //       quiet: put it back after a re-render without a second announcement
 //   closeEsc(onClick, {title, cls}) -> <button>            "Close esc", top left of a full view (Quick Look, Compare, the avatar sheet)
 //   Colours (style.css :root): --keep #be185d (filled kept / favourite, white text --on-keep), --keep-ring #ec4899 (rings,
-//       icons only). Violet (--accent, --focus) is only focus and selection. Danger is red text (.bt-danger), never filled.
+//       icons only), --run (blue: Running pills, the nav spinner, a running tile). Violet (--accent, --focus) is only focus and selection. Danger is red text (.bt-danger), never filled.
 
 import { api, screenOf, state } from "./store.js";
 import { downloadButton, h, toast } from "./ui.js";
