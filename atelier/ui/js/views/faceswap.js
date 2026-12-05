@@ -1,6 +1,7 @@
 import { api, jobsOf, state, subscribe } from "../store.js";
-import { button, icon, makeRow, modelName } from "../kit.js";
-import { duration, h, isVideo, mediaUrl, toast } from "../ui.js";
+import { button, icon, kindLabel, makeRow, modelName, timeLeft } from "../kit.js";
+import { duration, h, isVideo, mediaUrl, pct, toast } from "../ui.js";
+import { openQueue } from "./queue.js";
 import { ago, generate, modelPicker, restore, studio } from "./studio.js";
 
 const form = { model: "facefusion", source: null, target: null, enhance: true };
@@ -11,6 +12,7 @@ let samples = []; // assets/samples/index.json: fictional people and scenes
 const loaded = fetch("assets/samples/index.json").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => (samples = list));
 
 const CHEVRONS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6-5 6 5 6M15 6l5 6-5 6"/></svg>';
+const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
 const SWAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
 
 const KB = 1024, MB = KB * KB;
@@ -201,6 +203,67 @@ function tile(j) {
     h("span", { class: "fs-cap" }, busy ? h("b", {}, when) : [h("b", {}, from), ` → ${into}`, h("br"), when])] };
 }
 
+// ---- running and waiting ---------------------------------------------------------------------------------------
+const swapName = (p) => `${p.source_name || "the face"} into ${p.target_name || `the ${kindOf(p.target || "").toLowerCase()}`}`;
+const ORD = ["1st", "2nd", "3rd"];
+const nth = (n) => ORD[n - 1] || `${n}th`;
+const stop = (job, act) => button("secondary", "Stop", { icon: "stop", compact: true, title: job.state === "queued" ? "Take this swap out of the queue" : "Stop this swap",
+  attrs: { "data-act": act }, onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) });
+
+// A waiting job's place in line (every screen's jobs) and the job just ahead of it
+// shortcut: orders by creation time, as the queue does until you reorder it in Queue; upgrade by reading /api/queue
+function place(job) {
+  const busy = [...state.jobs.values()].filter((j) => j.state === "running" || j.state === "queued")
+    .sort((a, b) => (b.state === "running") - (a.state === "running") || a.created - b.created);
+  const i = busy.findIndex((j) => j.id === job.id), ahead = busy.slice(0, Math.max(0, i));
+  const last = ahead.at(-1);
+  const of = last && last.state === "running" && (last.params?.count || 1) > 1 ? ` ${Math.min(last.outputs.length + 1, last.params.count)}/${last.params.count}` : "";
+  const engine = ahead.filter((j) => j.model === job.model); // it starts when the swap ahead of it is done
+  const left = engine.length === 1 && engine[0].state === "running" ? timeLeft(engine[0]).replace(/^~(.*) left$/, "starts in about $1") : "";
+  return { n: i + 1, after: last ? `after ${kindLabel(last.kind)}${of}` : "", left };
+}
+
+// The stage while a swap runs or waits: the target dimmed, face → target, the progress and Stop inside the picture
+const busyEls = new Map(); // job id -> {el, update}: kept across redraws so the pictures don't flicker
+function busy(job) {
+  let v = busyEls.get(job.id);
+  if (!v) {
+    const p = job.params, video = isVideo(p.target || "");
+    const pic = (cls) => video ? h("video", { class: cls, src: `${upload(p.target)}#t=0.1`, muted: true, playsinline: true, preload: "metadata" }) : h("img", { class: cls, src: upload(p.target), alt: "" });
+    const title = h("b", { class: "fs-busy-title" }), fill = h("i"), bar = h("div", { class: "fs-busy-bar" }, fill);
+    const left = h("span"), right = h("span"), slot = h("span", { style: "display:contents" });
+    const el = h("div", { class: "fs-busy", role: "status" }, pic("result fs-busy-bg"),
+      h("div", { class: "fs-busy-over" },
+        h("div", { class: "fs-busy-pair", "aria-hidden": "true" }, h("img", { class: "fs-busy-face", src: upload(p.source), alt: "" }), h("span", { html: ARROW }), pic("fs-busy-target")),
+        title, bar, h("div", { class: "fs-busy-meta" }, left, right), slot));
+    v = { el, update: (j) => {
+      const waiting = j.state === "queued", at = waiting ? place(j) : null;
+      title.textContent = `${waiting ? "Waiting to swap" : "Swapping"} ${swapName(j.params)}`;
+      bar.hidden = waiting;
+      fill.style.width = pct(j.progress || 0);
+      left.textContent = waiting ? [`${nth(at.n)} in line`, at.after].filter(Boolean).join(" · ") : j.stage || "Starting";
+      right.textContent = waiting ? at.left : timeLeft(j).replace(/^~/, "about ");
+      if (slot.dataset.state !== j.state) { slot.dataset.state = j.state; slot.replaceChildren(stop(j, "fs-stop")); }
+    } };
+    busyEls.set(job.id, v);
+  }
+  v.update(job);
+  return v.el;
+}
+
+// Under the picture: the next swap in line (or the one running while you look at an older result), never over it
+function line({ sel, running, waiting }) {
+  const onStage = sel && !sel.outputs.length && (sel.state === "running" || sel.state === "queued");
+  const job = onStage ? waiting.filter((j) => j.id !== sel.id).at(-1) : running;
+  if (!job) return null;
+  const at = job.state === "queued" ? place(job) : null;
+  const text = at ? [h("b", {}, `Next swap is ${nth(at.n)} in line`), h("span", { class: "fs-line-meta" }, [at.after, at.left].filter(Boolean).join(" · "))]
+    : [h("b", {}, `Swapping ${swapName(job.params)}`), h("span", { class: "fs-line-meta" }, [pct(job.progress || 0), timeLeft(job)].filter(Boolean).join(" · "))];
+  return h("div", { class: "fs-line", role: "status" }, h("i", { class: `fs-dot${at ? "" : " run"}`, "aria-hidden": "true" }), text, h("span", { class: "grow" }),
+    button("quiet", "Queue", { compact: true, title: "Open the queue: reorder or stop jobs", onClick: () => openQueue(), attrs: { "data-act": "fs-queue" } }),
+    stop(job, "fs-line-stop"));
+}
+
 // Before/after on a picture result: the target as it was under the result, a handle to drag (or arrow keys).
 // The canvas belongs to studio.js and redraws itself, so the result is wrapped again whenever it lands back on the stage.
 const wrapped = new WeakMap();
@@ -240,7 +303,7 @@ export function faceswapView() {
   const root = studio("faceswap", controls, {
     onReuse: (job) => { restore(form, job.params); remember(job.params); build(); },
     onInput: (p) => { form.target = p.target; build(); },
-    actions, tile,
+    actions, tile, busy, line,
   });
   root.classList.add("fs-studio");
   const stage = root.querySelector(".stage");

@@ -20,6 +20,7 @@
 //       actions {index, buttons: [element | {label, run, title, icon}], more: items, trash: run, after: [elements], caption,
 //       inline}: inline puts the caption (strings or elements) in the row, right before Download (Face Swap)
 //   statusText(job) / statusLine(job)       "Image 1 of 3 · step 14 of 30 · ~50 s left" (string / <span class="status-line">)
+//   timeLeft(job)                            "~50 s left" from the progress so far, or ""
 //   pill(state | job, opts) -> <span>       running / queued (opts.n: "Waiting #2") / done / cancelled ("Stopped") / error
 //       ("Failed"); any other word with opts.tone "ok" | "warn" | "err" | "run" | "neutral". A user stop is never red.
 //   card({media, name, meta, pill, primary, actions, more, trash, remove, selected, onOpen, cls}) -> <article>
@@ -196,7 +197,7 @@ export function resultToolbar(job, { index = 0, buttons = [], more = [], trash, 
 const isUserStop = (job) => job.state === "cancelled" || (job.state === "error" && /^Stopped\b/.test(job.error || ""));
 const loadingModel = (job) => /^Loading|\d+ of \d+ GB/.test(job.stage || "");
 
-function timeLeft(job) {
+export function timeLeft(job) {
   const p = job.progress || 0;
   if (job.state !== "running" || !job.started || p < 0.03 || p >= 1 || loadingModel(job)) return "";
   const left = ((Date.now() / 1000 - job.started) * (1 - p)) / p;

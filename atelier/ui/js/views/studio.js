@@ -131,8 +131,9 @@ export function restore(form, params, sizes = {}) {
 }
 
 // Options a screen may add: actions (its result toolbar, see resultActions); tile(job) -> {info: [nodes], label} for its
-// strip tiles (instead of the age · model badge).
-export function studio(kind, controls, { onReuse, onInput, cleanup, actions, tile } = {}) {
+// strip tiles (instead of the age · model badge); busy(job) -> the stage while the run shown has no result yet;
+// line({sel, running, active, waiting}) -> a slim line under the picture instead of the floating progress card.
+export function studio(kind, controls, { onReuse, onInput, cleanup, actions, tile, busy: busyStage, line } = {}) {
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
   toOpen = toUse = null;
@@ -181,7 +182,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, actions, til
     const running = active.find((j) => j.id === sel?.id) || active.at(-1) || waiting.at(-1);
     const n = slides(sel);
     const focused = document.activeElement;
-    const refocus = notes.contains(focused) ? focused.dataset.act : strip.contains(focused) ? focused.dataset.id : null;
+    const refocus = [notes, stage, bar].some((x) => x.contains(focused)) ? focused.dataset.act : strip.contains(focused) ? focused.dataset.id : null;
     stage.replaceChildren();
     let toolKey = null;
     if (live) {
@@ -208,6 +209,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, actions, til
         shown.els[0].oncontextmenu = (e) => { e.preventDefault(); el.querySelector("[aria-haspopup=menu]").openAt(e.clientX, e.clientY); };
         tools = { key: toolKey, el, job: sel, index: at };
       }
+    } else if (busyStage && mine && (sel.state === "running" || sel.state === "queued")) {
+      stage.append(busyStage(sel));
     } else {
       const [title, text] = EMPTY[kind];
       stage.append(h("div", { class: "empty" }, h("img", { src: "brand/logo.svg" }), h("h2", {}, title), h("p", {}, text)));
@@ -221,7 +224,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, actions, til
           : `${at + 1} / ${sel.outputs.length}${hasLive(sel) ? " · more rendering" : ""}`),
       ].filter(Boolean)); // Element.append would print false as text
     if (!toolKey) tools = null;
-    bar.replaceChildren(...(tools ? [tools.el] : []));
+    bar.replaceChildren(...[tools?.el, line?.({ sel, running, active, waiting })].filter(Boolean));
     // a failed run says why in a card that stays until closed (or the next run of this screen)
     const failed = jobs[0]?.state === "error" && !/^Stopped\b/.test(jobs[0].error || "") && !dismissed.has(jobs[0].id) ? jobs[0] : null;
     const close = (j) => () => { dismissed.add(j.id); render(); };
@@ -230,10 +233,10 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, actions, til
         const params = Object.fromEntries(Object.entries(failed.params).filter(([k]) => !RETRY_DROP.includes(k)));
         try { await api.submit(failed.kind, failed.model, params); close(failed)(); } catch (e) { toast(e.message, true); }
       } }),
-      running && progressCard(running, active.length + waiting.length - 1, waiting.length - waiting.indexOf(running)),
+      running && !line && progressCard(running, active.length + waiting.length - 1, waiting.length - waiting.indexOf(running)),
     ].filter(Boolean));
     stage.append(notes);
-    if (refocus && notes.querySelector(`[data-act="${refocus}"]`)) notes.querySelector(`[data-act="${refocus}"]`).focus();
+    if (refocus) [notes, stage, bar].map((x) => x.querySelector(`[data-act="${refocus}"]`)).find(Boolean)?.focus();
     strip.replaceChildren(
       ...jobs.slice(0, 40).flatMap((j) => {
         const busy = j.state === "running" || j.state === "queued";

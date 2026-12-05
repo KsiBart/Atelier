@@ -570,6 +570,29 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .fs-studio .strip .thumb .fs-face { position: absolute; left: 5px; top: 43px; width: 20px; height: 20px; border-radius: 50%; border: 1.5px solid var(--bg); object-fit: cover; }
 .fs-cap { font-size: 11px; line-height: 13px; color: var(--muted); white-space: nowrap; }
 .fs-cap b { color: var(--text); font-weight: 560; }
+/* a swap running or waiting: the target dimmed, face → target, progress and Stop inside the picture; the next one in a line under it */
+.fs-busy { position: relative; display: grid; }
+.fs-busy > .fs-busy-bg { grid-area: 1 / 1; filter: brightness(.45) saturate(.6) blur(1px); min-width: min(560px, 100cqw); min-height: 340px; object-fit: cover; }
+.fs-busy-over { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 14px; width: min(420px, 86%); margin: auto; color: #fff; text-align: center; }
+.fs-busy-pair { display: flex; align-items: center; gap: 12px; }
+.fs-busy-pair svg { width: 18px; height: 18px; }
+.fs-busy-face { width: 64px; height: 64px; border-radius: 50%; border: 2px solid #fff; object-fit: cover; }
+.fs-busy-target { width: 86px; height: 64px; border-radius: 10px; border: 2px solid #fff; object-fit: cover; }
+.fs-busy-title { font-size: 16px; line-height: 22px; text-shadow: 0 1px 8px #0008; }
+.fs-busy-bar { width: 100%; height: 6px; border-radius: 99px; background: #ffffff26; overflow: hidden; }
+.fs-busy-bar[hidden] { display: none; }
+.fs-busy-bar i { display: block; height: 100%; border-radius: 99px; background: var(--accent-grad); transition: width .4s; }
+.fs-busy-meta { display: flex; justify-content: space-between; gap: 12px; width: 100%; font-size: 12.5px; color: #ddd; font-variant-numeric: tabular-nums; }
+.fs-busy-meta span:only-child, .fs-busy-meta span:empty + span { margin: 0 auto; }
+.fs-busy .bt-secondary { background: #1a1a21; border-color: #ffffff2e; color: #fff; }
+.fs-line { display: flex; align-items: center; gap: 10px; margin: 0 28px 10px; padding: 8px 10px 8px 14px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; font-size: 13px; }
+.fs-line b { white-space: nowrap; }
+.fs-line .grow { flex: 1; }
+.fs-line-meta { min-width: 0; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.fs-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--warn); }
+.fs-dot.run { background: var(--accent); animation: pill-pulse 1.4s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .fs-dot.run { animation: none; } }
+.result-bar + .fs-line { margin-top: 4px; }
 .before-after { position: relative; display: grid; --pos: 50%; }
 .before-after > .result { grid-area: 1 / 1; }
 .before-after .before { grid-area: 1 / 1; width: 100%; height: 100%; object-fit: cover; border-radius: 12px; clip-path: inset(0 calc(100% - var(--pos)) 0 0); pointer-events: none; }
