@@ -1216,6 +1216,11 @@ nav a .nav-count:empty { display: none; }
 .studio-video .result-caption .cap-meta::before { content: none; }
 .studio-video .result-acts { flex: none; flex-wrap: nowrap; }
 .studio-video .result-acts .grow { display: none; }
+.studio-video .result-slot { container-type: inline-size; } /* 1280 px windows: Use in Face Swap shows its icon only, the caption keeps room */
+@container (max-width: 760px) {
+  .studio-video .bt-squeeze { width: 32px; padding: 0; }
+  .studio-video .bt-squeeze > span:not(.ic) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+}
 .strip-empty { align-self: flex-end; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
 /* R2 V1: a run that didn't finish keeps its tile and frame (a dark frame, its start image dimmed) with the card on it */
 .busy-frame > .stage-notes { left: 16px; right: 16px; bottom: 16px; width: auto; transform: none; }

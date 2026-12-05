@@ -366,7 +366,8 @@ export function videoView() {
     } catch (e) { toast(e.message, true); }
   };
   const clipActions = (job, index, a) => ({
-    buttons: [{ label: "Continue clip", icon: NEXT, title: "Start the next clip from this one's last frame; its prompt comes back for you to change", run: () => continueFrom(job, index, "last") }, a.reuse, a.swap],
+    buttons: [{ label: "Continue clip", icon: NEXT, title: "Start the next clip from this one's last frame; its prompt comes back for you to change", run: () => continueFrom(job, index, "last") }, a.reuse,
+      a.swap && button("secondary", a.swap.label, { icon: a.swap.icon, title: a.swap.title, onClick: a.swap.run, cls: "bt-squeeze" })], // icon only on a narrow canvas
     more: () => [
       { label: "Use this frame as start image", icon: FRAME, kbd: clock(playhead()), title: "The frame at the playhead becomes the start image", run: () => continueFrom(job, index, playhead()) },
       { label: "Continue from the last frame", icon: NEXT, run: () => continueFrom(job, index, "last") },
@@ -408,6 +409,7 @@ export function videoView() {
   function removeRun(job) {
     removing.add(job.id);
     root.render();
+    root.querySelector(".strip .thumb[tabindex='0']")?.focus(); // the button pressed has gone: the keyboard stays in the strip
     const timer = setTimeout(() => { if (removing.delete(job.id)) api.remove(job.id).catch((e) => toast(e.message, true)); }, 8200);
     toast("Run removed", false, { label: "Undo", run: () => { clearTimeout(timer); removing.delete(job.id); root.render(); } });
   }
