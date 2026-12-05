@@ -2,7 +2,7 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, errorCard, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
+import { button, didntFinish, errorCard, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
 import { newAvatar } from "./avatars.js";
 import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
@@ -334,6 +334,10 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
       const j = what.finished;
       if (j.outputs.length && (j.state === "done" || selected.id === j.id))  // land on the image that just finished
         selected = { id: j.id, i: selected.id === j.id ? j.outputs.length - 1 : 0, live: false };
+      else if (look.failed?.(j) && selected.id !== j.id) { // watching another clip: say so, its card is one click away
+        const { line, reason } = didntFinish(j);
+        toast(reason ? `${line}. ${reason}` : line, true, { label: "Show", run: () => { selected = { id: j.id, i: 0, live: false }; render(); } });
+      }
     }
     for (const j of jobsOf(kind))  // a run that starts: watch it at once (live preview, then each image), stop it early if you like
       if (j.state === "running" && !started.has(j.id)) {
