@@ -260,7 +260,7 @@ export function galleryView() {
     const row = (label, value) => value != null && value !== "" && value !== false && [h("dt", {}, label), h("dd", {}, value)];
     const link = (label, ic, run, kbd, danger) => h("button", { type: "button", class: `g-row${danger ? " danger" : ""}`, onclick: run },
       h("span", { style: "display:contents", html: ic }), h("span", {}, label), kbd && h("kbd", { class: "g-k" }, kbd));
-    pane.replaceChildren(head,
+    pane.replaceChildren(...[head, // native replaceChildren writes undefined/false as text: only nodes go in
       h("div", { class: "g-pv-wrap" },
         h("button", { type: "button", class: `g-pv${j.kind === "remove_background" ? " cutout" : ""}`, title: "Quick Look (Space)", "aria-label": "Quick Look", onclick: () => look(j, i) },
           video ? h("img", { src: `/api/jobs/${j.id}/poster?index=${i}`, alt: "" }) : media(out),
@@ -285,7 +285,7 @@ export function galleryView() {
         link("Reuse settings", I.reuse, () => openInStudio(j, 0)),
         link("Download", I.download, () => download(j), "⌘S"),
         link("Show in Finder", I.finder, () => reveal(j)),
-        link(n > 1 ? `Move ${noun(j)} to Trash` : "Move to Trash", I.trash, () => trashRun(j), "⌘⌫", true)));
+        link(n > 1 ? `Move ${noun(j)} to Trash` : "Move to Trash", I.trash, () => trashRun(j), "⌘⌫", true))].filter(Boolean));
   };
 
   // ---- the floating bar: words, not icons; Move to Trash set apart, red, and Undo in the toast ----
@@ -346,7 +346,7 @@ export function galleryView() {
       label, h("span", { style: "display:contents", html: I.x }));
     const all = [query && token(`“${query}”`, { q: "" }), kind && token(KINDS[kind], { kind: "" }), fav && token("Favourites", { fav: false }), model && token(modelName(model), { model: "" })].filter(Boolean);
     tokens.hidden = !all.length;
-    tokens.replaceChildren(...all, all.length && h("button", { type: "button", class: "g-link", onclick: clearAll }, "Clear all"));
+    tokens.replaceChildren(...all, ...(all.length ? [h("button", { type: "button", class: "g-link", onclick: clearAll }, "Clear all")] : []));
   };
   const nounOf = (k, n) => (n === 1 ? { "": "result", image: "image", video: "video", faceswap: "face swap" } : { "": "results", image: "images", video: "videos", faceswap: "face swaps" })[k];
   const noMatch = (all) => {
