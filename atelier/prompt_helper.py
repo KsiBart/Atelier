@@ -214,6 +214,8 @@ def enhance(kind: str, prompt: str) -> dict:
         text = data["choices"][0]["message"]["content"] or ""
     except (KeyError, IndexError, TypeError):
         text = ""
+    if isinstance(text, list):  # OpenAI content parts: [{"type": "text", "text": "..."}]
+        text = " ".join(p["text"] for p in text if isinstance(p, dict) and p.get("type") == "text" and isinstance(p.get("text"), str))
     enhanced = clean(str(text), kind)
     if not enhanced:
         raise HelperError(502, "empty", "The helper gave an empty answer. Try again.")

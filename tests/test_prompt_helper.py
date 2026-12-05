@@ -161,6 +161,8 @@ def test_empty_and_noisy_answers(helper):
     assert enhance().json()["state"] == "empty"
     Fake.answer = '<think>hmm</think>Here is the enhanced prompt:\n"A cat asleep. Rain outside."'
     assert enhance().json()["enhanced"] == "A cat asleep. Rain outside."
+    Fake.answer = [{"type": "text", "text": "A tabby cat on a sill."}, {"type": "image_url", "image_url": {}}]  # content parts
+    assert enhance().json()["enhanced"] == "A tabby cat on a sill."
     Fake.answer = "Word. " * 400
     assert len(enhance().json()["enhanced"].split()) <= prompt_helper.KEEP["video"] < 200  # LTX-2.5 wants under 200 words
 
