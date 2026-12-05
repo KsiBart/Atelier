@@ -407,7 +407,7 @@ export function withPeople(form, field) {
   if (!team.length) return field;
   return h("div", { class: "scene-well" },
     h("div", { class: "scene-tokens", "aria-label": `In this scene: ${teamNames(form.avatars)}` },
-      team.map((a) => h("span", { class: "token" }, h("img", { src: a.face_url || a.urls[0], alt: "" }), a.name))), field);
+      team.map((a) => h("span", { class: "token", title: a.name }, h("img", { src: a.face_url || a.urls[0], alt: "" }), h("span", {}, a.name)))), field);
 }
 
 // "Mira", "Mira and Tomas", "Mira, Tomas and Kofi"

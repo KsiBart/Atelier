@@ -1307,7 +1307,8 @@ dialog.av-sheet:not([open]) { display: none; }
 .scene-well:focus-within { border-color: var(--accent); }
 .scene-tokens { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 11px 0; }
 .scene-well textarea { border: 0; background: none; padding-top: 6px; }
-.token { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px 0 2px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--text); font-size: 13px; font-weight: 600; }
+.token { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px 0 2px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--text); font-size: 13px; font-weight: 600; max-width: 100%; white-space: nowrap; }
+.token span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .token img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; object-position: 50% 20%; }
 .av-acts .bt-quiet { padding: 0 6px; }
 .av-card.draft .av-acts { gap: 4px; }
