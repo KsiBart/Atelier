@@ -205,7 +205,7 @@ def save_settings(values: dict) -> dict:
         elif key == "port":
             value = int(value)
             if value and not 1024 <= value <= 65535:
-                raise ValueError("port: use 0 (automatic) or 1024-65535")
+                raise ValueError("Use a port from 1024 to 65535, or tick Automatic.")
         elif key == "parallel_jobs":
             value = int(value)
             if not 1 <= value <= 3:
@@ -213,14 +213,17 @@ def save_settings(values: dict) -> dict:
         elif key == "access_key":
             value = str(value).strip()
             if len(value) > 128 or not value.isprintable() or " " in value:
-                raise ValueError("access key: up to 128 characters, no spaces")
+                raise ValueError("The access key can have up to 128 characters and no spaces.")
         elif key.endswith("_dir") and value:
             path = Path(value).expanduser()
             if not path.is_absolute():
-                raise ValueError(f"{key}: use a full path")
-            path.mkdir(parents=True, exist_ok=True)  # raises if the drive is read-only or missing
+                raise ValueError("Use a full path, starting with / (for example /Volumes/Drive/Folder).")
+            try:
+                path.mkdir(parents=True, exist_ok=True)  # raises if the drive is read-only or missing
+            except OSError as e:  # shown as is in Settings: plain words, no "[Errno 13]"
+                raise ValueError(f"Can't create a folder at {path}: {(e.strerror or 'not allowed').lower()}.") from e
             if not os.access(path, os.W_OK):
-                raise ValueError(f"{key}: folder is not writable")
+                raise ValueError(f"Can't save to {path}: the folder is read-only.")
             value = str(path)
         clean[key] = value
     auto = DEFAULT_SETTINGS | TIER["recommended"]

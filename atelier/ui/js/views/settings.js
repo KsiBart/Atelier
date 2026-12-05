@@ -30,7 +30,7 @@ async function save(values) {
 const group = (title, ...rows) => [title && h("h3", { class: "set-gh" }, title), h("div", { class: "set-group" }, rows)];
 const row = (name, hint, ...ctl) =>
   h("div", { class: "set-row" }, h("div", {}, h("div", { class: "name" }, name), hint && h("div", { class: "hint" }, hint)), h("div", { class: "ctl" }, ctl));
-const fullRow = (...children) => h("div", { class: "set-row full sub" }, children);
+const fullRow = (...children) => h("div", { class: "set-row full set-sub" }, children);
 
 // Keys that follow this Mac unless the user changed them: a quiet "Auto" tag, or "Custom" with a full-size way back
 const autoKeys = () => [...Object.keys(state.settings.tier.recommended), "parallel_jobs"];
@@ -98,9 +98,10 @@ function folder(key, title, hint, what) {
   } else where.append(h("span", { class: "set-path-mid" }, s.paths[what]));
   // No folder dialog outside the app window: type the path instead
   const typePath = () => {
+    const shown = [...where.childNodes]; // put back when the path is left as it was
     const input = h("input", { type: "text", value: s.values[key] || f?.path || "", "aria-label": `${title} path`, spellcheck: false });
-    input.onkeydown = (e) => { if (e.key === "Enter") input.blur(); if (e.key === "Escape") { input.value = s.values[key] || f?.path || ""; input.blur(); } };
-    input.onblur = () => { const v = input.value.trim(); if (v && v !== (s.values[key] || f?.path)) save({ [key]: v }); else where.replaceWith(where); };
+    input.onkeydown = (e) => { if (e.key === "Enter") input.blur(); if (e.key === "Escape") { input.value = s.values[key] || f?.path || ""; input.blur(); document.querySelector(`[data-fk="change-${key}"]`)?.focus(); } };
+    input.onblur = () => { const v = input.value.trim(); if (v && v !== (s.values[key] || f?.path)) save({ [key]: v }); else where.replaceChildren(...shown); };
     where.replaceChildren(input);
     input.focus();
     input.select();
@@ -244,13 +245,15 @@ function aboutBody() {
     fullRow(h("div", { class: "set-notes" }, h("b", {}, "What's new"),
       lines.length ? h("ul", {}, lines.map((l) => h("li", {}, l))) : null,
       a.latest.url && h("a", { class: "set-link", href: a.latest.url, target: "_blank", rel: "noopener" }, "Full release notes ↗")))];
-  } else top = [row(h("span", { class: "set-big" }, `${name} ${a?.current ?? ""}`), a?.error ? `Could not check for updates: ${a.error}` : "Up to date.")];
+  } else top = [row(h("span", { class: "set-big" }, `${name} ${a?.current ?? ""}`), a?.error ? `${a.error.replace(/ \(\w+\)$/, "")}, so updates could not be checked. Try Check now when you are online.` : "Up to date.")];
   top[0].classList.add("set-hero");
   top[0].prepend(logo);
 
   const check = h("button", { class: "set-link", "data-fk": "check-now", onclick: async (e) => {
-    e.target.disabled = true; e.target.textContent = "Checking…";
-    await api.checkUpdates().catch((err) => toast(err.message, true));
+    const b = e.currentTarget;
+    b.disabled = true; b.textContent = "Checking…";
+    // a success re-renders the page; a failure puts the link back
+    await api.checkUpdates().catch((err) => { toast(err.message, true); b.disabled = false; b.textContent = "Check now"; b.focus(); });
   } }, "Check now");
   return [
     h("div", { class: "set-group" }, top),
@@ -290,7 +293,7 @@ function sectionBody(id, rerender) {
       const differs = autoKeys().filter(custom).length;
       return [
         differs > 0 && h("div", { class: "banner" }, h("span", {}, `${differs} setting${differs > 1 ? "s differ" : " differs"} from what is picked for this Mac.`),
-          button("secondary", "Use recommended", { onClick: () => save(Object.fromEntries(autoKeys().map((k) => [k, null]))) })),
+          button("secondary", "Use recommended", { attrs: { "data-fk": "use-recommended" }, onClick: () => save(Object.fromEntries(autoKeys().map((k) => [k, null]))) })),
         ...group("Memory",
           tuned("Keep models loaded", "The next job starts instantly. Off frees memory when you switch between image, video and face swap.", "keep_models_loaded", toggle("keep_models_loaded", "Keep models loaded")),
           tuned("Image model precision", "Full is best quality; 8-bit and 4-bit use less memory.", "image_precision", segmented("image_precision", "Image model precision")),
@@ -361,7 +364,7 @@ export function settingsView() {
   search.oninput = () => {
     const q = search.value.trim().toLowerCase();
     document.querySelectorAll(".set-row.hit").forEach((el) => el.classList.remove("hit"));
-    hits = q ? [...body.querySelectorAll(".set-row:not(.sub)")].filter((el) => el.textContent.toLowerCase().includes(q) || [...panes.values()].some((p) => p.contains(el) && p.getAttribute("aria-label").toLowerCase().includes(q))) : [];
+    hits = q ? [...body.querySelectorAll(".set-row:not(.set-sub)")].filter((el) => el.textContent.toLowerCase().includes(q) || [...panes.values()].some((p) => p.contains(el) && p.getAttribute("aria-label").toLowerCase().includes(q))) : [];
     at = 0;
     none.textContent = q && !hits.length ? "No setting matches." : q && hits.length > 1 ? `${hits.length} matches · Enter for the next` : "";
     jump();
@@ -371,7 +374,10 @@ export function settingsView() {
     const keep = body.scrollTop, fk = document.activeElement?.dataset?.fk;
     render();
     body.scrollTop = keep;
-    if (fk) body.querySelector(`[data-fk="${fk}"]`)?.focus(); // the control the user was on, re-built
+    // the control the user was on, re-built; a link that went away (Reset to Auto, Use default) hands focus to its row
+    const pane = () => body.querySelector(".settings-pane:not([hidden])");
+    if (fk) (body.querySelector(`[data-fk="${fk}"]`) ?? body.querySelector(`[data-fk="${fk.replace(/^reset-/, "").replace(/^(?:default|missing)-(models|data)(?:_dir)?$/, "change-$1_dir")}"]`)
+      ?? pane()?.querySelector("[data-fk]"))?.focus();
   };
   const off = subscribe((w) => {
     if (w === "settings") loadStorage();

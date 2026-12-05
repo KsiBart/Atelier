@@ -162,6 +162,9 @@ def test_settings_validate_and_flag_restart(tmp_path):
     assert client.put("/api/settings", json={"theme": "purple"}).status_code == 400
     assert client.put("/api/settings", json={"port": 80}).status_code == 400
     assert client.put("/api/settings", json={"models_dir": "relative/path"}).status_code == 400
+    (tmp_path / "file").write_text("")  # a folder can't be made inside a file: plain words, no "[Errno 20]"
+    bad = client.put("/api/settings", json={"data_dir": str(tmp_path / "file" / "d")}).json()["detail"]
+    assert bad.startswith("Can't create a folder at") and "Errno" not in bad
     r = client.put("/api/settings", json={"theme": "dark", "models_dir": str(tmp_path / "m"), "unknown": 1}).json()
     assert r["values"]["theme"] == "dark" and r["restart_needed"] and "unknown" not in r["values"]
     assert (tmp_path / "m").is_dir()

@@ -520,7 +520,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .set-row { display: grid; grid-template-columns: 1fr 290px; gap: 24px; align-items: center; padding: 13px 18px; border-top: 1px solid var(--border); }
 .set-row:first-child { border-top: 0; }
 .set-row.full { grid-template-columns: 1fr; gap: 0; }
-.set-row.sub { padding-top: 0; border-top: 0; }
+.set-row.set-sub { padding-top: 0; border-top: 0; }
 .set-row .name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 620; }
 .set-row .hint { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 18px; }
 .set-row .ctl { display: flex; gap: 8px; justify-content: flex-end; align-items: center; min-width: 0; }
@@ -538,7 +538,7 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .set-why > span { display: block; margin-top: 4px; }
 .set-err { color: var(--err); }
 .set-row .banner { margin-top: 12px; }
-.set-row.sub .banner { margin-top: 0; }
+.set-row.set-sub .banner { margin-top: 0; }
 /* Storage: a folder as a Finder location, what it holds and the space left on its drive */
 .set-folder-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 20px; }
 .set-folder-head .ctl { flex: none; }
