@@ -2,7 +2,14 @@
 
 REST
   GET    /api/models                 catalog with install state
-  POST   /api/models/{id}/install    start a download / install
+  POST   /api/models/{id}/install    start a download / install (or resume a paused one); 507 when the drive lacks the space
+  POST   /api/models/{id}/pause      stop a download, keeping its files; /install resumes it
+  POST   /api/models/{id}/cancel     stop a download and remove its files (an update keeps the installed weights)
+  DELETE /api/models/{id}            remove an installed model's weights from the Mac -> {freed: bytes}; 409 while it is
+                                     downloading or a waiting or running job uses it
+  POST   /api/models/{id}/reveal     show the model's folder in Finder
+  POST   /api/models/{id}/later      hide its "update ready" until the next check
+  GET    /api/models/disk            the models drive: {free, total, volume, installed_gb}
   GET    /api/jobs                   all jobs, newest first
   POST   /api/jobs                   {kind, model, params} -> job. An image job with params.edit_image (an upload)
                                      edits that photo: the prompt is the instruction, the rest of the photo is kept.
@@ -207,10 +214,65 @@ def list_models():
     return [models.status(m) for m in models.CATALOG]
 
 
+@app.get("/api/models/disk")
+def models_disk():
+    return models.disk()
+
+
 @app.post("/api/models/{model_id}/install")
 def install_model(model_id: str):
     model = _model(model_id)
+    if not models.is_installed(model) and (need := models.missing_bytes(model)) > (free := models.disk()["free"]):
+        raise HTTPException(507, models.disk_full_text(free, need))
     models.start_download(model)
+    return models.status(model)
+
+
+@app.post("/api/models/{model_id}/pause")
+def pause_model(model_id: str):
+    return _stop_download(model_id, cancel=False)
+
+
+@app.post("/api/models/{model_id}/cancel")
+def cancel_model(model_id: str):
+    return _stop_download(model_id, cancel=True)
+
+
+def _stop_download(model_id: str, cancel: bool):
+    model = _model(model_id)
+    try:
+        models.stop_download(model, cancel)
+    except ValueError as e:
+        raise HTTPException(409, str(e))
+    return models.status(model)
+
+
+@app.delete("/api/models/{model_id}")
+def remove_model(model_id: str):
+    model = _model(model_id)
+    if any(j.state in ("queued", "running") and model_id in (j.model, j.params.get("image_model")) for j in list(queue.jobs.values())):
+        raise HTTPException(409, f"{model.name} is in use by a waiting or running job; let it finish or stop it first")
+    if not any(j.state == "running" for j in list(queue.jobs.values())):
+        engines.unload_all()  # its weights leave memory before they leave the disk
+    try:
+        freed = models.remove(model)
+    except RuntimeError as e:
+        raise HTTPException(409, str(e))
+    return {"freed": freed, "model": models.status(model)}
+
+
+@app.post("/api/models/{model_id}/reveal")
+def reveal_model(model_id: str):
+    model = _model(model_id)
+    folder = models.repo_dir(model)
+    subprocess.run(["open", str(folder)] if folder.exists() else ["open", str(config.MODELS)])
+    return {"ok": True}
+
+
+@app.post("/api/models/{model_id}/later")
+def later_model(model_id: str):
+    model = _model(model_id)
+    models.later(model)
     return models.status(model)
 
 

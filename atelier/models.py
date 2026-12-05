@@ -6,7 +6,9 @@ Downloads go to config.HF_CACHE (the Atelier drive) and are tracked per model in
 
 import fnmatch
 import json
+import os
 import re
+import shutil
 import threading
 import time
 import urllib.request
@@ -40,7 +42,7 @@ CATALOG: list[Model] = [
         name="Qwen-Image 2.1",
         kind="image",
         engine="mlx_image",
-        description="Best open image model. Photoreal, sharp text, follows long prompts. Native MLX.",
+        description="Best quality. Photoreal, sharp text, follows long prompts.",
         repo="Qwen/Qwen-Image-2.1",
         size_gb=33.1,
         peak_gb=54,  # editing a photo; text to image ~46
@@ -52,7 +54,7 @@ CATALOG: list[Model] = [
         name="Qwen-Image 2.1 Turbo",
         kind="image",
         engine="mlx_image",
-        description="8-step version of Qwen-Image 2.1 for fast drafts.",
+        description="8 steps instead of 40: fast drafts, slightly less detail.",
         repo="Qwen/Qwen-Image-2.1-Turbo",
         size_gb=32.5,
         peak_gb=54,
@@ -64,7 +66,7 @@ CATALOG: list[Model] = [
         name="LTX-2.5",
         kind="video",
         engine="ltx_video",
-        description="Realistic short video with sound, from text or from a start image.",
+        description="Short realistic video with sound, from text or a start image.",
         repo="Lightricks/LTX-2.5-Diffusers",
         size_gb=62,
         peak_gb=72,
@@ -77,7 +79,7 @@ CATALOG: list[Model] = [
         name="SeedVR2 7B",
         kind="upscale",
         engine="mlx_upscale",
-        description="Upscaler for your results (×2, ×4): adds real detail instead of blurring. One step, native MLX.",
+        description="Upscale ×2 or ×4 with real added detail.",
         repo="numz/SeedVR2_comfyUI",  # ByteDance's SeedVR2 as safetensors, the files mflux loads (Apache 2.0)
         size_gb=17,
         peak_gb=37,
@@ -89,7 +91,7 @@ CATALOG: list[Model] = [
         name="BiRefNet",
         kind="remove_background",
         engine="birefnet",
-        description="Removes the background of your results: a transparent PNG at full size, hair included.",
+        description="Remove the background: transparent PNG, hair included.",
         repo="ZhengPeng7/BiRefNet",
         size_gb=0.44,
         peak_gb=10,  # 9.4 GB process footprint at peak, fp32 at 1024² (M5 Ultra)
@@ -101,7 +103,7 @@ CATALOG: list[Model] = [
         name="FaceFusion 3.9",
         kind="faceswap",
         engine="facefusion",
-        description="Face swap for images and video. Keeps FaceFusion's own content filter.",
+        description="Face swap in images and video; keeps FaceFusion's own content filter.",
         size_gb=2,
         peak_gb=4,
         license_url="https://github.com/facefusion/facefusion/blob/master/LICENSE.md",
@@ -135,14 +137,73 @@ def is_installed(model: Model) -> bool:
 
 _progress: dict[str, dict] = {}  # model id -> {"state", "done", "total", "error"}
 _lock = threading.Lock()
+_stops: dict[str, threading.Event] = {}  # model id -> set to pause or cancel its download
+_threads: dict[str, threading.Thread] = {}
+_cancel: set[str] = set()  # stopped downloads whose files go (Cancel download), the rest pause
+
+
+class _Stopped(Exception):
+    """Raised inside a download when the user pauses or cancels it."""
+
+
+def repo_dir(model: Model):
+    """The model's folder in the Hugging Face cache (FaceFusion: its engine folder)."""
+    if not model.repo:
+        return config.ENGINES / "facefusion"
+    return config.HF_CACHE / f"models--{model.repo.replace('/', '--')}"
+
+
+def _bytes_in(folder) -> int:
+    total = 0
+    for root, _, files in os.walk(folder):
+        for f in files:
+            try:
+                total += os.lstat(os.path.join(root, f)).st_size  # blobs, not the snapshot links to them
+            except OSError:
+                pass
+    return total
 
 
 def status(model: Model) -> dict:
     with _lock:
         p = dict(_progress.get(model.id, {}))
-    if is_installed(model) and p.get("state") != "downloading":  # an update in progress keeps showing its progress
+    if is_installed(model) and p.get("state") not in ("downloading", "paused"):  # an update in progress keeps showing its progress
         p = {"state": "installed"}
+    elif not p and model.repo and (done := _bytes_in(repo_dir(model) / "blobs")):  # stopped before the app quit: Resume goes on
+        p = {"state": "paused", "done": done, "total": int(model.size_gb * 1e9)}
     return asdict(model) | {"status": p or {"state": "available"}, "update": _updates.get("models", {}).get(model.id)}
+
+
+def _volume(path) -> str:
+    """'Macintosh HD', or the external drive's name."""
+    parts = path.resolve().parts
+    if len(parts) > 2 and parts[1] == "Volumes":
+        return parts[2]
+    try:
+        return next(v.name for v in os.scandir("/Volumes") if os.path.realpath(v.path) == "/")
+    except (OSError, StopIteration):
+        return "this Mac"
+
+
+def disk() -> dict:
+    """The models drive: free and total bytes, its name, and the GB the installed models take."""
+    path = config.MODELS
+    while not path.exists():
+        path = path.parent
+    usage = shutil.disk_usage(path)
+    return {"free": usage.free, "total": usage.total, "volume": _volume(path),
+            "installed_gb": round(sum(m.size_gb for m in CATALOG if is_installed(m)), 2)}
+
+
+def disk_full_text(free: int, need: int) -> str:
+    gb = lambda b: f"{b / 1e9:.0f}" if b >= 100e9 else f"{b / 1e9:.1f}".removesuffix(".0")  # noqa: E731
+    return f"The drive is full: {gb(free)} GB free, {gb(need)} GB needed. Free space or move the models folder."
+
+
+def missing_bytes(model: Model) -> int:
+    """Bytes still to download (a paused download has some already)."""
+    have = _bytes_in(repo_dir(model) / "blobs") if model.repo else 0
+    return max(0, int(model.size_gb * 1e9) - have)
 
 
 def plan_files(repo: str, ignore: tuple[str, ...]) -> tuple[list[tuple[str, int]], str]:
@@ -168,11 +229,28 @@ def _drop_old_revisions(repo: str, keep: str) -> None:
         cache.delete_revisions(*old).execute()
 
 
+def _progress_bar(stop: threading.Event):
+    """A silent progress bar for hf_hub_download that ends the transfer at once when `stop` is set."""
+    from huggingface_hub.utils import tqdm as hf_tqdm
+
+    class Bar(hf_tqdm):
+        def __init__(self, *a, **kw):
+            super().__init__(*a, **(kw | {"disable": True}))
+
+        def update(self, n=1):
+            if stop.is_set():
+                raise _Stopped
+            return super().update(n)
+
+    return Bar
+
+
 def _download(model: Model):
     def set_(**kw):
         with _lock:
             _progress[model.id] = _progress.get(model.id, {}) | kw
 
+    halt = _stops.setdefault(model.id, threading.Event())  # the user paused or cancelled
     try:
         if model.engine == "facefusion":
             from .engines.facefusion import install
@@ -186,12 +264,14 @@ def _download(model: Model):
             done = 0
             for name, size in files:
                 for attempt in range(1, RETRIES + 1):
+                    if halt.is_set():
+                        raise _Stopped
                     watch = threading.Thread(target=_watch_bytes, args=(model.repo, done, set_, stop := threading.Event()), daemon=True)
                     watch.start()
                     try:
-                        hf_hub_download(model.repo, name, revision=sha)  # resumes a partial file
+                        hf_hub_download(model.repo, name, revision=sha, tqdm_class=_progress_bar(halt))  # whole files stay
                         break
-                    except GatedRepoError:
+                    except (GatedRepoError, _Stopped):
                         raise
                     except Exception:  # a stalled (10 s without bytes) or dropped connection
                         if attempt == RETRIES:
@@ -207,10 +287,19 @@ def _download(model: Model):
             _drop_old_revisions(model.repo, sha)
             _updates.get("models", {}).pop(model.id, None)
         set_(state="installed")
+    except _Stopped:
+        if model.id in _cancel:
+            _discard(model)
+        else:
+            set_(state="paused", stage="")
     except GatedRepoError:
         set_(state="gated", error=f"Request access on {model.license_url}, then sign in under Settings → Hugging Face.")
     except Exception as e:  # shown in the Models screen; the user can retry
-        set_(state="error", error=str(e))
+        full = isinstance(e, OSError) and e.errno == 28  # ENOSPC
+        set_(state="error", error=disk_full_text(disk()["free"], missing_bytes(model)) if full else str(e))
+    finally:
+        halt.clear()
+        _cancel.discard(model.id)
 
 
 RETRIES, RETRY_WAIT = 4, 5  # tries per file; a retry resumes where the last one stopped
@@ -231,7 +320,60 @@ def start_download(model: Model) -> None:
         if _progress.get(model.id, {}).get("state") == "downloading":
             return
         _progress[model.id] = {"state": "downloading", "done": 0, "total": 0}
-    threading.Thread(target=_download, args=(model,), daemon=True, name=f"download-{model.id}").start()
+        _stops.setdefault(model.id, threading.Event()).clear()
+    t = _threads[model.id] = threading.Thread(target=_download, args=(model,), daemon=True, name=f"download-{model.id}")
+    t.start()
+
+
+def stop_download(model: Model, cancel: bool = False) -> None:
+    """Pause (keep the files, Resume goes on) or cancel (remove them) a download; waits a moment for it to stop.
+    Cancelling a paused download removes its files too."""
+    if not model.repo:
+        raise ValueError(f"{model.name} installs in one go and can't be paused")
+    with _lock:
+        state = _progress.get(model.id, {}).get("state")
+    if state == "downloading":
+        if cancel:
+            _cancel.add(model.id)
+        _stops.setdefault(model.id, threading.Event()).set()
+        if t := _threads.get(model.id):
+            t.join(10)
+    elif cancel:
+        _discard(model)
+
+
+def _discard(model: Model) -> None:
+    """A cancelled download's files go; an update keeps the installed weights."""
+    if not is_installed(model):
+        shutil.rmtree(repo_dir(model), ignore_errors=True)
+    elif have := installed_revision(model):
+        try:
+            _drop_old_revisions(model.repo, have)
+        except Exception:  # nothing of the new revision on disk yet
+            pass
+    with _lock:
+        _progress.pop(model.id, None)
+
+
+def remove(model: Model) -> int:
+    """Delete the model's weights from the Mac -> bytes freed. Not while it downloads."""
+    with _lock:
+        if _progress.get(model.id, {}).get("state") == "downloading":
+            raise RuntimeError(f"{model.name} is downloading; cancel the download first")
+    folder = repo_dir(model)
+    freed = _bytes_in(folder) if folder.exists() else 0
+    _marker(model).unlink(missing_ok=True)
+    shutil.rmtree(folder, ignore_errors=True)
+    with _lock:
+        _progress.pop(model.id, None)
+    _updates.get("models", {}).pop(model.id, None)
+    return freed
+
+
+def later(model: Model) -> None:
+    """Hide a model's update until the next check finds it again."""
+    if _updates.get("models", {}).pop(model.id, None) is not None:
+        UPDATES_FILE.write_text(json.dumps(_updates, indent=2))
 
 
 # --- update checks ---------------------------------------------------------------------------------------

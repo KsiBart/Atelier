@@ -25,6 +25,12 @@ async function call(method, path, body, raw = false) {
 export const api = {
   models: async () => { state.models = await call("GET", "/api/models"); emit("models"); },
   install: (id) => call("POST", `/api/models/${id}/install`).then(() => api.models()),
+  pauseModel: (id) => call("POST", `/api/models/${id}/pause`),
+  cancelModel: (id) => call("POST", `/api/models/${id}/cancel`),
+  laterModel: (id) => call("POST", `/api/models/${id}/later`).then(() => api.updates()),
+  removeModel: (id) => call("DELETE", `/api/models/${id}`).then(async (r) => { await api.models(); return r; }),
+  revealModel: (id) => call("POST", `/api/models/${id}/reveal`),
+  modelsDisk: () => call("GET", "/api/models/disk"),
   // the full list from the server; also after the live connection drops, so nothing stays at a stale status
   jobs: async () => setJobs(await call("GET", "/api/jobs")),
   submit: async (kind, model, params) => {
