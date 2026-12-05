@@ -385,7 +385,7 @@ def _lock_one(team_: list[dict], f: Path, step, progress, enhance: bool, notes: 
                 continue
             at = pair([x["embedding"] for x in faces], team_).get(a["id"])
             if at is None:
-                notes.append(f"Face lock: {a['name']} was not found in the picture")
+                notes.append(f"Face not locked · {a['name']} was not found in the picture")
                 continue
             out = f.with_name(f"{f.stem}.lock{k}{f.suffix}")
             step("facefusion", "facefusion", {"_sources": [str(r) for r in refs(a)], "_target": str(work), "_out": str(out),
@@ -398,7 +398,7 @@ def _lock_one(team_: list[dict], f: Path, step, progress, enhance: bool, notes: 
             work.replace(f)
     except Exception as e:  # not Cancelled: a lock that fails keeps the result as generated, and says so
         f.unlink(missing_ok=True)
-        notes.append(f"Face lock skipped: {e}")
+        notes.append(f"Face not locked · {facefusion.lock_reason(e)}")
     finally:
         for left in f.parent.glob(f"{f.stem}.lock*{f.suffix}"):
             left.unlink(missing_ok=True)

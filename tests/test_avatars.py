@@ -192,16 +192,44 @@ def test_lan_may_use_avatars_but_nothing_else_new():
 
 def test_failed_lock_keeps_the_result(monkeypatch):
     def swap(*a, **kw):
-        raise RuntimeError("FaceFusion failed (exit 1)")
+        raise RuntimeError(facefusion.stop_reason(3, False))
 
     monkeypatch.setattr(facefusion, "is_installed", lambda: True)
     monkeypatch.setattr(facefusion, "swap", swap)
-    monkeypatch.setattr(avatars, "embed", lambda files: [])
+    monkeypatch.setattr(avatars, "embed", lambda files, every_face=False: [])
     a = client.post("/api/avatars", json={"name": "NoLock", "photos": [png()]}).json()["avatar"]
     done = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1",
                                                "params": {"prompt": "in a park", "avatar": a["id"]}}).json()["id"])
     assert done["state"] == "done" and (config.OUTPUTS / done["outputs"][0]).read_bytes() == b"png"
-    assert done["params"]["face_lock_note"].startswith("Face lock skipped")
+    assert done["params"]["face_lock_note"] == "Face not locked · FaceFusion's content check stopped it"
+
+
+def _fake_facefusion(monkeypatch, tmp_path, body):
+    fake = tmp_path / "ff.sh"
+    fake.write_text("#!/bin/sh\n" + body)
+    fake.chmod(0o755)
+    monkeypatch.setattr(facefusion, "PYTHON", fake)
+    monkeypatch.setattr(facefusion, "DIR", tmp_path)
+
+
+@pytest.mark.parametrize(("body", "said"), [
+    ('echo "[FACEFUSION.CORE] processing step 1 of 1"; exit 3\n', "FaceFusion's content check stopped this swap. Nothing was saved"),
+    ('echo "[FACEFUSION.CORE] processing step 1 of 1"\n', "FaceFusion's content check stopped this swap"),  # exit 0, no output
+    ('echo "[FACEFUSION.PROCESSORS.FACE_SWAPPER] no source face detected!"; exit 1\n', "No face found in the face photo"),
+    ("exit 1\n", "FaceFusion stopped before it finished"),
+])
+def test_a_facefusion_stop_says_why_in_plain_words(monkeypatch, tmp_path, body, said):
+    _fake_facefusion(monkeypatch, tmp_path, body)
+    with pytest.raises(RuntimeError) as e:
+        facefusion.swap([tmp_path / "a.png"], tmp_path / "t.png", tmp_path / "out.png", lambda *a: None, enhance=False, log=tmp_path / "log")
+    assert str(e.value).startswith(said)
+    assert "exit" not in str(e.value) and str(tmp_path) not in str(e.value)  # never an exit code or a log path
+
+
+def test_lock_reason_is_short_and_plain():
+    assert facefusion.lock_reason(RuntimeError(facefusion.stop_reason(0, True))) == "no face found"
+    assert facefusion.lock_reason(RuntimeError("Not enough memory for FaceFusion")) == "not enough memory"
+    assert facefusion.lock_reason(RuntimeError("Traceback ...")) == "FaceFusion stopped before it finished"
 
 
 def test_swap_retries_on_cpu_when_core_ml_cannot_load(monkeypatch, tmp_path):
