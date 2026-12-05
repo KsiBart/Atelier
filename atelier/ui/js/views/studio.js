@@ -276,10 +276,12 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
     // out of memory with the full image model: the same job on Turbo, when it is installed
     const lighter = (j) => j.model === "qwen-image-2.1" && /memory/i.test(j.error || "") && state.models.find((m) => m.id === "qwen-image-2.1-turbo")?.status.state === "installed"
       ? [button("secondary", "Use Turbo", { compact: true, title: "Run the same job on Qwen-Image 2.1 Turbo: less memory, faster", onClick: retry(j, "qwen-image-2.1-turbo") })] : [];
+    // waiting: every screen's queued jobs but the one on this card, the same count as the sidebar's "n waiting ›"
+    const others = running && [...state.jobs.values()].filter((j) => j.state === "queued" && j.id !== running.id).length;
     notes.replaceChildren(...[
       failed && errorCard(failed, { onDismiss: close(failed), onRetry: retry(failed), extra: lighter(failed) }),
-      running && !line && (look.progress?.(running, { others: active.length + waiting.length - 1, position: waiting.length - waiting.indexOf(running) })
-        || progressCard(running, active.length + waiting.length - 1, waiting.length - waiting.indexOf(running))),
+      running && !line && (look.progress?.(running, { others, position: waiting.length - waiting.indexOf(running) })
+        || progressCard(running, others, waiting.length - waiting.indexOf(running))),
     ].filter(Boolean));
     stage.append(notes);
     if (refocus) [notes, stage, bar].map((x) => x.querySelector(`[data-act="${refocus}"]`)).find(Boolean)?.focus();
@@ -419,7 +421,7 @@ const loading = (job) => { const m = /(\d+) of (\d+) GB/.exec(job.stage || ""); 
 function progressCard(job, others = 0, position = 1) {
   const load = job.state === "running" ? loading(job) : null;
   const frac = load ?? job.progress;
-  const info = [job.state === "running" && load == null && pct(job.progress), job.state === "running" && duration(job), others > 0 && `${others} waiting`].filter(Boolean).join(" · ");
+  const info = [job.state === "running" && load == null && pct(job.progress), job.state === "running" && duration(job), others > 0 && `${others} waiting in Queue`].filter(Boolean).join(" · ");
   return h("div", { class: "progress-card" },
     h("div", { class: "top" },
       pill(job, { n: position }), statusLine(job), info && h("span", { class: "info" }, info),
