@@ -598,6 +598,14 @@ def test_face_check_counts_faces_in_an_upload(monkeypatch):
     assert client.get(f"/api/uploads/{other}/faces").json() == {"checked": False}
 
 
+def test_a_face_check_that_times_out_is_not_checked(monkeypatch):
+    def slow(*a, **k):
+        raise avatars.subprocess.TimeoutExpired(a[0], k["timeout"])
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(avatars.subprocess, "run", slow)
+    assert client.get(f"/api/uploads/{png('slow.png')}/faces").json() == {"checked": False}  # not a 500
+
+
 def test_a_video_face_check_counts_frames_with_a_face(monkeypatch):
     name = client.put("/api/uploads/clip.mp4", content=b"not really a video").json()["name"]
     monkeypatch.setattr(facefusion, "is_installed", lambda: True)

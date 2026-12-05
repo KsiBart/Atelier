@@ -285,8 +285,12 @@ def embed(files: list[Path], every_face: bool = False) -> list[dict]:
     every_face: also "all" (every face, largest first, with its box) / "frames_all" for videos."""
     if not files or not facefusion.is_installed():
         return []
-    run = subprocess.run([str(facefusion.PYTHON), str(EMBED), *(["--all"] if every_face else []), *map(str, files)], cwd=facefusion.DIR, capture_output=True,
-                         text=True, timeout=600, env=os.environ | {"OMP_NUM_THREADS": "4"})
+    try:
+        run = subprocess.run([str(facefusion.PYTHON), str(EMBED), *(["--all"] if every_face else []), *map(str, files)], cwd=facefusion.DIR,
+                             capture_output=True, text=True, timeout=600, env=os.environ | {"OMP_NUM_THREADS": "4"})
+    except subprocess.TimeoutExpired as e:  # run() has killed it: nothing measured, like a failed run
+        (config.LOGS / "face-embed.log").write_text(f"timed out after {e.timeout} s\n{e.stdout or ''}{e.stderr or ''}")
+        return []
     if run.returncode:
         (config.LOGS / "face-embed.log").write_text(run.stdout + run.stderr)
         return []

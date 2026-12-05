@@ -133,8 +133,8 @@ function used(key) {
   const seen = new Set(), out = [];
   for (const j of jobsOf("faceswap")) {
     const up = j.params[key], label = stem(j.params[`${key}_name`]) || (key === "source" ? "Your face" : `Your ${kindOf(up || "").toLowerCase()}`);
-    const id = j.params[`${key}_name`] ? label : up; // one tile per picture: an example used twice is still one
-    if (!up || seen.has(id) || out.length >= 4) continue;
+    const id = isExample(label) ? label : up; // one tile per picture: an example used twice is still one, two own "IMG_0001" are two
+    if (!up || j.state === "error" || seen.has(id) || out.length >= 8) continue; // a failed swap's input may be why it failed; 8: CSS shows 4, spares for gone uploads
     seen.add(id);
     out.push({ up, label });
   }
@@ -143,7 +143,7 @@ function used(key) {
 function recentRows() {
   const row = (title, key) => {
     const list = used(key);
-    return list.length > 0 && h("div", { class: "fs-ex-row", role: "group", "aria-label": `Recent ${title.toLowerCase()}` },
+    return list.length > 0 && h("div", { class: "fs-ex-row recent", role: "group", "aria-label": `Recent ${title.toLowerCase()}` },
       h("span", { class: "fs-ex-k", "aria-hidden": "true" }, title),
       list.map(({ up, label }) => {
         const on = form[key] === up || (nameOf(form[key]) === label && isExample(label));

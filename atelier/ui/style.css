@@ -923,6 +923,7 @@ nav a.downloading::after { content: ""; position: absolute; right: 12px; top: 50
 .fs-swap:disabled { opacity: .5; cursor: not-allowed; }
 .fs-examples { display: grid; gap: 8px; }
 .fs-ex-row { display: flex; gap: 8px; align-items: flex-start; }
+.fs-ex-row.recent .fs-ex:nth-of-type(n+5) { display: none; } /* 4 shown; the next steps in when one's upload is gone */
 .fs-ex-k { flex: none; width: 52px; padding-top: 12px; font-size: 11.5px; color: var(--muted); }
 .fs-ex { display: grid; gap: 3px; justify-items: center; width: 58px; padding: 0; border: 0; border-radius: 9px; background: none; color: var(--muted); font: 10.5px/12px var(--font); text-align: center; cursor: pointer; }
 .fs-ex img { width: 44px; height: 44px; border-radius: 9px; object-fit: cover; border: 1px solid var(--border); display: block; }
