@@ -110,8 +110,7 @@ async function useSample(x, key) {
 }
 
 // Examples in two labelled rows, each picture with its caption
-function examples() {
-  if (!samples.length) return null;
+function exampleRows() {
   const row = (title, use, key) => {
     const list = samples.filter((x) => x.use.includes(use));
     return list.length > 0 && h("div", { class: "fs-ex-row", role: "group", "aria-label": `Example ${title.toLowerCase()}` },
@@ -123,7 +122,51 @@ function examples() {
           h("img", { src: `assets/samples/${x.file}`, alt: "", loading: "lazy" }), h("span", {}, x.label));
       }));
   };
-  return h("div", { class: "fs-examples" }, h("div", { class: "fs-sec" }, "Examples · fictional people"), row("Faces", "face", "source"), row("Scenes", "target", "target"));
+  return [row("Faces", "face", "source"), row("Scenes", "target", "target")];
+}
+
+// Recent (R2 F3): the last distinct faces and targets of your swaps whose uploads are still there, newest first, 4 each.
+// No new storage: they come from the jobs. Shown once you have swapped a picture of your own; the examples then fold.
+const isExample = (label) => samples.some((x) => x.label === label);
+const own = () => jobsOf("faceswap").some((j) => j.state === "done" && [j.params.source_name, j.params.target_name].some((n) => !isExample(n)));
+function used(key) {
+  const seen = new Set(), out = [];
+  for (const j of jobsOf("faceswap")) {
+    const up = j.params[key], label = stem(j.params[`${key}_name`]) || (key === "source" ? "Your face" : `Your ${kindOf(up || "").toLowerCase()}`);
+    const id = j.params[`${key}_name`] ? label : up; // one tile per picture: an example used twice is still one
+    if (!up || seen.has(id) || out.length >= 4) continue;
+    seen.add(id);
+    out.push({ up, label });
+  }
+  return out;
+}
+function recentRows() {
+  const row = (title, key) => {
+    const list = used(key);
+    return list.length > 0 && h("div", { class: "fs-ex-row", role: "group", "aria-label": `Recent ${title.toLowerCase()}` },
+      h("span", { class: "fs-ex-k", "aria-hidden": "true" }, title),
+      list.map(({ up, label }) => {
+        const on = form[key] === up || (nameOf(form[key]) === label && isExample(label));
+        const pic = isVideo(up) ? h("video", { src: `${upload(up)}#t=0.1`, muted: true, playsinline: true, preload: "metadata" }) : h("img", { src: upload(up), alt: "", loading: "lazy" });
+        const b = h("button", { type: "button", class: `fs-ex${key === "source" ? " round" : ""}${on ? " on" : ""}`, "aria-pressed": String(on), "data-k": `re-${key}-${up}`,
+          title: `Use ${label} as the ${key === "source" ? "face" : "target"} again`,
+          onclick: () => { names[up] = { label, sample: samples.find((x) => x.label === label)?.file }; form[key] = up; build(); } }, pic, h("span", {}, label));
+        pic.onerror = () => b.remove(); // its upload is gone
+        return b;
+      }));
+  };
+  return [row("Faces", "source"), row("Targets", "target")];
+}
+
+let foldOpen = false; // the folded examples, opened for this window
+function examples() {
+  if (!samples.length) return null;
+  if (!own()) return h("div", { class: "fs-examples" }, h("div", { class: "fs-sec" }, "Examples · fictional people"), exampleRows());
+  const fold = h("button", { type: "button", class: "fs-fold", "aria-expanded": String(foldOpen), "data-k": "fold",
+    onclick: () => { foldOpen = !foldOpen; build(); } }, icon("chevron"), "Examples · fictional people");
+  return h("div", { class: "fs-examples" },
+    h("div", { class: "fs-sec fs-sec-row" }, h("span", {}, "Recent"), h("span", { class: "fs-sec-note" }, "from your swaps")),
+    recentRows(), fold, foldOpen && exampleRows());
 }
 
 const installed = () => state.models.find((m) => m.id === form.model)?.status.state === "installed";
@@ -396,9 +439,10 @@ export function faceswapView() {
   const watch = new MutationObserver(() => beforeAfter(stage));
   watch.observe(stage, { childList: true });
   beforeAfter(stage);
-  let was = setup();
+  let was = setup(), mine = own();
   const off = subscribe((what) => {
     if (what === "models" && setup() !== was) { was = setup(); build(); }
+    else if (what === "jobs" && own() !== mine) { mine = own(); build(); } // the first swap of your own: Recent, examples fold
     else if (what === "jobs" || what === "models") reason();
   });
   const keys = (e) => { // ⌘↩ swaps from anywhere on this screen; ⌘C and ⌥⌘R act on the result shown
