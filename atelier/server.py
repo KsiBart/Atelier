@@ -404,13 +404,13 @@ def _check_extend(kind, params: dict) -> None:
 
 
 @app.get("/api/jobs/{job_id}")
-async def get_job(job_id: str, wait: float = 0):
+async def get_job(job_id: str, request: Request, wait: float = 0):
     end = time.time() + min(max(wait, 0), 600)
     while (job := queue.jobs.get(job_id)) and job.state in ("queued", "running") and time.time() < end:
         await asyncio.sleep(0.25)
     if not job:
         raise HTTPException(404, "no such job")
-    return asdict(job) | {"files": [str(config.OUTPUTS / rel) for rel in job.outputs]}
+    return _here_only(request, asdict(job) | {"files": [str(config.OUTPUTS / rel) for rel in job.outputs]})
 
 
 @app.get("/api/jobs/{job_id}/preview")
@@ -675,23 +675,23 @@ def _draw(a: dict, body: dict) -> dict:
 
 
 @app.get("/api/avatars")
-def list_avatars():
+def list_avatars(request: Request):
     for a in avatars.listing():
         if a["state"] == "creating":
             _avatar(a["id"])  # settles one whose job was stopped
         elif not a.get("checked"):
             avatars.check_old(avatars.get(a["id"]))  # saved before faces were counted: once per avatar
-    return avatars.listing()
+    return _here_only(request, avatars.listing())
 
 
 @app.get("/api/avatars/{avatar_id}")
-def get_avatar(avatar_id: str):
-    return avatars.public(_avatar(avatar_id))
+def get_avatar(avatar_id: str, request: Request):
+    return _here_only(request, avatars.public(_avatar(avatar_id)))
 
 
 @app.post("/api/avatars")
 async def create_avatar(request: Request):
-    return await asyncio.to_thread(_create_avatar, await _body(request))
+    return _here_only(request, await asyncio.to_thread(_create_avatar, await _body(request)))
 
 
 def _create_avatar(body: dict) -> dict:
@@ -728,7 +728,7 @@ def _create_avatar(body: dict) -> dict:
 
 @app.post("/api/avatars/detect")
 async def detect_people(request: Request):
-    return await asyncio.to_thread(_detect_people, await _body(request))
+    return _here_only(request, await asyncio.to_thread(_detect_people, await _body(request)))
 
 
 def _detect_people(body: dict) -> dict:
@@ -739,17 +739,17 @@ def _detect_people(body: dict) -> dict:
 
 
 @app.post("/api/avatars/{avatar_id}/accept")
-def accept_avatar(avatar_id: str):
+def accept_avatar(avatar_id: str, request: Request):
     _avatar(avatar_id)
     try:
-        return avatars.public(avatars.accept(avatar_id))
+        return _here_only(request, avatars.public(avatars.accept(avatar_id)))
     except ValueError as e:
         raise HTTPException(409, str(e)) from None
 
 
 @app.patch("/api/avatars/{avatar_id}")
 async def patch_avatar(avatar_id: str, request: Request):
-    return await asyncio.to_thread(_patch_avatar, avatar_id, await _body(request))
+    return _here_only(request, await asyncio.to_thread(_patch_avatar, avatar_id, await _body(request)))
 
 
 def _patch_avatar(avatar_id: str, body: dict) -> dict:
@@ -783,7 +783,7 @@ async def draw_avatar(avatar_id: str, request: Request):
         a = avatars.update(avatar_id, description=str(body["description"]).strip()[:2000])
     if not a["description"] and a.get("source") != "photos":  # one from photos is drawn from them again
         raise HTTPException(400, "describe the person first")
-    return _draw(a, body)
+    return _here_only(request, _draw(a, body))
 
 
 _deleting = threading.Lock()  # check and delete in one go: parallel deletes of one avatar get one 200, then 404s
@@ -800,12 +800,12 @@ def delete_avatar(avatar_id: str):
 
 
 @app.get("/api/system")
-def system():
+def system(request: Request):
     # the sampler's snapshot of the last second: one ioreg call per second however many devices ask (it took
     # up to 1.4 s each while a model loaded)
     if history and time.time() - history[-1]["at"] < 3:  # the sampler takes up to ~1.5 s plus its 1 s sleep
-        return {k: v for k, v in history[-1].items() if k not in ("type", "at")}
-    return monitor.snapshot()
+        return _here_only(request, {k: v for k, v in history[-1].items() if k not in ("type", "at")})
+    return _here_only(request, monitor.snapshot())
 
 
 _STARTED_WITH = config.settings()  # restart-only settings take effect from these values until the app restarts
@@ -961,6 +961,20 @@ def prompts(request: Request):
 
 def _local(request: Request) -> bool:
     return (request.client.host if request.client else "") in LOOPBACK
+
+
+_PATHS = {"files", "file", "home", "models_dir"}  # absolute paths: with the default data folder they name the Mac's user
+
+
+def _here_only(request: Request, data):
+    """The paths stay with agents on this Mac; other devices get the rest (as /api/prompts' user_file)."""
+    if _local(request):
+        return data
+    if isinstance(data, list):
+        return [_here_only(request, x) for x in data]
+    if isinstance(data, dict):
+        return {k: _here_only(request, v) for k, v in data.items() if k not in _PATHS}
+    return data
 
 
 def _user_prompts() -> dict:

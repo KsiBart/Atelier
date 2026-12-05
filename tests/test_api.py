@@ -471,6 +471,27 @@ def server_queue():
     return server.queue
 
 
+def test_other_devices_get_no_absolute_paths():
+    import io
+
+    from PIL import Image
+
+    phone = TestClient(app, client=("192.168.1.20", 50000))
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "paths"}}).json()["id"])
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 80)).save(buf, "PNG")
+    photo = client.put("/api/uploads/p.png", content=buf.getvalue()).json()["name"]
+    a = client.post("/api/avatars", json={"name": "Paths", "photos": [photo]}).json()["avatar"]
+    assert a["files"] and client.get(f"/api/jobs/{job['id']}").json()["files"] and "home" in client.get("/api/system").json()
+    client.put("/api/settings", json={"share_on_network": True})
+    try:
+        seen = json.dumps([phone.get(f"/api/jobs/{job['id']}").json(), phone.get("/api/avatars").json(), phone.get(f"/api/avatars/{a['id']}").json(),
+                           phone.patch(f"/api/avatars/{a['id']}", json={"name": "Paths 2"}).json(), phone.get("/api/system").json()])
+    finally:
+        client.put("/api/settings", json={"share_on_network": None})
+    assert str(config.HOME) not in seen and '"files"' not in seen and '"home"' not in seen
+
+
 def test_other_devices_only_when_shared_only_allowed_routes_and_with_the_key():
     phone = TestClient(app, client=("192.168.1.20", 50000))
     body = {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "from the phone"}}
