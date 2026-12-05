@@ -201,6 +201,10 @@ def save_settings(values: dict) -> dict:
             reset.add(key)
             continue
         default = DEFAULT_SETTINGS[key]
+        if isinstance(value, (list, dict)) or (not isinstance(default, bool) and isinstance(value, bool)) or value != value or value in (float("inf"), float("-inf")):
+            raise ValueError(f"{key}: not a value this setting takes")  # a list, an object, true for a number or a path, NaN or infinity
+        if key.endswith("_dir") and value and not isinstance(value, str):
+            raise ValueError(f"{key}: a folder path")
         if key in CHOICES and value not in CHOICES[key]:
             raise ValueError(f"{key}: must be one of {', '.join(CHOICES[key])}")
         if isinstance(default, bool):

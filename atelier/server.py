@@ -811,7 +811,7 @@ def get_settings():
 @app.put("/api/settings")
 async def put_settings(request: Request):
     try:
-        config.save_settings(await request.json())
+        config.save_settings(await _body(request))
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
     return _settings_payload()
