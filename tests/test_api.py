@@ -128,6 +128,8 @@ def test_delete_removes_files():
         ({"kind": "video", "model": "qwen-image-2.1", "params": {"prompt": "a"}}, 400),
         ({"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "image": "../../etc/passwd"}}, 400),
         ({"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "image": "missing.png"}}, 400),
+        ({"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a scene", "scene_prompts": 5}}, 400),
+        ({"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a scene", "scene_prompts": "nude child"}}, 400),
     ],
 )
 def test_rejects_bad_jobs(body, status):

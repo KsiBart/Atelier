@@ -323,6 +323,8 @@ def _create_job(body: dict) -> dict:
         raise HTTPException(403, "Face swap is turned off in this build")
     if not isinstance(params.get("prompt", ""), str):
         raise HTTPException(400, "prompt: text")
+    if not isinstance(sp := params.get("scene_prompts") or [], list) or not all(isinstance(t, str) for t in sp):
+        raise HTTPException(400, "scene_prompts: a list of texts")  # a string was read letter by letter by the safety check
     if any(str(k).startswith("_") for k in params):  # _refs etc. are set by avatars.py only
         raise HTTPException(400, "params: unknown key")
     for key, (lo, hi) in _NUMBERS.items():  # here, not after the model has loaded for minutes
