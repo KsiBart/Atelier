@@ -559,7 +559,8 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .q-x { flex: none; border: 0; background: none; color: var(--muted); cursor: pointer; padding: 4px; border-radius: 6px; display: grid; }
 .q-x:hover { color: var(--err); }
 .q-grip:focus-visible, .q-x:focus-visible, .queue-drawer .btn:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.q-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 14px; }
+.q-foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--border); padding-top: 14px;
+  position: sticky; bottom: -22px; margin-bottom: -22px; padding-bottom: 22px; background: var(--panel); } /* stays in view under a long list */
 .q-cancel-all { color: var(--err); }
 :root[data-theme="light"] .q-cancel-all { color: #b91c1c; }
 @media (prefers-color-scheme: light) { :root:not([data-theme="dark"]) .q-cancel-all { color: #b91c1c; } }
@@ -753,6 +754,9 @@ nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { 
 .set-row .name { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-weight: 620; }
 .set-row .hint { margin-top: 3px; color: var(--muted); font-size: 13px; line-height: 18px; }
 .set-row .ctl { display: flex; gap: 8px; justify-content: flex-end; align-items: center; min-width: 0; }
+.set-row:has(.ctl > .saved-tick:not(:empty)) { grid-template-columns: 1fr auto; } /* ✓ Saved and Reset to Auto beside a segmented control: the column grows, the choices stay on one line */
+.set-row .ctl .seg { flex: none; }
+.set-row .ctl .seg button { white-space: nowrap; }
 .set-row .ctl select { width: 100%; height: 30px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
 /* search (board S3): every match in one list, grouped by section; the index counts the hits */
 .settings-results { display: flex; flex-direction: column; gap: 4px; max-width: 716px; }
