@@ -24,6 +24,8 @@ The product is **DeNoir Studio**. Its name, logo, bundle id and folder names com
 
 ## Rules
 
+- Every change to what a screen looks like or how it behaves also updates the design canvas (Claude Design artifact 0a2927e9-91cf-4daf-a283-08ee24ec000a, backup ~/Documents/atelier-design): the matching "Current ·" boards are recaptured with tools/mac-capture/ (owner, 2026-12-05: "everything need to be up-to-date"). Only one agent publishes to the canvas at a time; when another is publishing, leave a note in ~/Documents/atelier-design/PENDING-CANVAS.md instead.
+
 - **Keep layers apart.** UI → `server.py` (HTTP) → `jobs.py` → `engines/*`. Engines never import the server; the UI never assumes an engine.
 - **One engine per file**, loaded lazily through `engines.ENGINES`. A heavy import (torch, mlx) belongs inside the engine module, never at the top of `server.py`, `jobs.py` or `models.py`.
 - **Models are data.** New models are `Model(...)` entries in `atelier/models.py`, not new code paths, unless they need a new engine.
