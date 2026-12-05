@@ -48,6 +48,8 @@ class Engine:
         src = config.UPLOADS / p["image"]
         with Image.open(src) as im:
             w, h = im.size
+            transparent = im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info
+            alpha = im.convert("RGBA").getchannel("A") if transparent else None  # SeedVR2 works on RGB: put it back after
         progress(0.05, "Loading the upscaler")
         cap_mlx()  # before loading and before every job (engines/memory.py)
         if self._model is None:
@@ -61,7 +63,11 @@ class Engine:
         progress(0.3, f"Upscaling ×{round(f, 2):g} to about {int(w * f)}×{int(h * f)}")  # the model rounds the size a little
         result = self._model.generate_image(seed=random.randrange(2**31), image_path=str(src), resolution=ScaleFactor(f))
         out = output_path(job, "png")
-        result.image.save(out)
+        image = result.image
+        if alpha is not None:  # a Remove background result: without this its removed background comes back
+            image = image.convert("RGB")
+            image.putalpha(alpha.resize(image.size, Image.LANCZOS))
+        image.save(out)
         job.params["scale_used"] = round(f, 2)
         progress(1.0, "Done")
         return [out]

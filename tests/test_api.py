@@ -1522,3 +1522,29 @@ def test_a_chosen_port_another_app_holds_on_loopback_is_not_shared_with_it(monke
         monkeypatch.setattr(config, "settings", lambda: dict(config.DEFAULT_SETTINGS, port=taken, share_on_network=False))  # chosen in Settings
         entry.main()
     assert started and started[0] != taken
+
+
+def test_upscaling_a_transparent_picture_keeps_its_transparency(monkeypatch):
+    pytest.importorskip("mflux")
+    from PIL import Image
+
+    from atelier.engines import mlx_upscale
+
+    class Fake:
+        def __init__(self, **kw):
+            pass
+
+        def generate_image(self, seed, image_path, resolution):  # like SeedVR2: RGB, the hidden colours come back
+            with Image.open(image_path) as im:
+                return types.SimpleNamespace(image=im.convert("RGB").resize((im.width * 2, im.height * 2)))
+
+    monkeypatch.setattr(mlx_upscale, "SeedVR2", Fake)
+    monkeypatch.setattr(mlx_upscale, "cap_mlx", lambda: None)
+    monkeypatch.setattr(mlx_upscale, "release_mlx", lambda: None)
+    cut = Image.new("RGBA", (40, 30), (200, 207, 213, 0))
+    cut.paste((255, 0, 0, 255), (10, 10, 30, 20))
+    cut.save(config.UPLOADS / "cutout.png")
+    job = types.SimpleNamespace(id="upalpha", params={"image": "cutout.png", "scale": 2}, outputs=[])
+    out = mlx_upscale.Engine().run(job, models.BY_ID["seedvr2-7b"], lambda f, s="": None)[0]
+    with Image.open(out) as im:
+        assert im.mode == "RGBA" and im.size == (80, 60) and im.getpixel((2, 2))[3] == 0 and im.getpixel((40, 30))[3] == 255
