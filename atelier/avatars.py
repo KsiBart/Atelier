@@ -36,7 +36,7 @@ EMBED = Path(__file__).parent / "engines/face_embed.py"
 MAX_REFS = 4  # each picture is drawn from one of them in turn (portraits only); all feed the face lock and the likeness
 PORTRAIT = 0.15  # a reference is drawn from when its face is at least this share of its height (not a full-body shot)
 NAME = re.compile(r"[0-9a-f]{12}")
-_lock = threading.Lock()
+_lock = threading.RLock()  # re-entrant: a PATCH holds it across update() and set_refs()
 
 # The prompts measured in docs/AVATARS.md. {scene} is the user's prompt.
 FRONT = ("Studio headshot photo of {desc}. Facing the camera, neutral expression, plain light grey background, soft even "
@@ -137,7 +137,7 @@ def public(a: dict) -> dict:
 def _save(a: dict) -> dict:
     d = _path(a["id"])
     d.mkdir(exist_ok=True)
-    tmp = d / "avatar.json.tmp"
+    tmp = d / f"avatar.json.{uuid.uuid4().hex[:8]}.tmp"  # one per save: parallel saves never rename each other's file
     tmp.write_text(json.dumps(a, indent=1))
     tmp.replace(d / "avatar.json")
     return a

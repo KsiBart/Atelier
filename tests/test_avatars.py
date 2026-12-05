@@ -464,3 +464,22 @@ def test_an_avatar_from_an_html_named_picture_is_not_served_as_a_page():
     r = client.get(a["urls"][0])
     assert r.status_code == 200 and "html" not in r.headers["content-type"]
     assert r.headers["content-security-policy"] == "sandbox" and r.headers["x-content-type-options"] == "nosniff"
+
+
+def test_parallel_patches_with_photos_leave_one_set_of_refs(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi.testclient import TestClient
+
+    a = client.post("/api/avatars", json={"name": "Race", "photos": [png()]}).json()["avatar"]
+    ups = [png() for _ in range(5)]
+    real = avatars._portraits
+    monkeypatch.setattr(avatars, "_portraits", lambda *x: (__import__("time").sleep(0.02), real(*x))[1])  # widen the race
+    loose = TestClient(server.app, raise_server_exceptions=False)
+    body = lambda i: {"name": f"R{i}", **({"photos": [ups[i // 4]]} if i % 4 == 0 else {})}
+    with ThreadPoolExecutor(10) as pool:
+        codes = list(pool.map(lambda i: loose.patch(f"/api/avatars/{a['id']}", json=body(i)).status_code, range(20)))
+    assert codes == [200] * 20
+    rec = client.get(f"/api/avatars/{a['id']}").json()
+    on_disk = sorted(p.name for p in (avatars.DIR / a["id"]).glob("ref-*"))
+    assert on_disk == sorted(rec["refs"]) and not list((avatars.DIR / a["id"]).glob("*.tmp"))

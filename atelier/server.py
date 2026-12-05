@@ -762,9 +762,10 @@ def _patch_avatar(avatar_id: str, body: dict) -> dict:
     desc = body.get("description")
     if safety.blocked(body.get("name") or a["name"], a["description"] if desc is None else desc):  # the record as it will be
         raise HTTPException(400, safety.REFUSAL)
-    a = avatars.update(avatar_id, name=_name(body, required=False), description=None if desc is None else str(desc).strip()[:2000])
-    if photos:
-        a = avatars.set_refs(a, photos, found)
+    with avatars._lock:  # read, replace the refs and save as one: parallel PATCHes left orphan refs and lost updates
+        a = avatars.update(avatar_id, name=_name(body, required=False), description=None if desc is None else str(desc).strip()[:2000])
+        if photos:
+            a = avatars.set_refs(a, photos, found)
     return avatars.public(a)
 
 
