@@ -323,10 +323,12 @@ def _create_job(body: dict) -> dict:
             raise HTTPException(400, "avatars: for image and video jobs, without extend")
         if params.get("image") and body.get("kind") == "image":
             raise HTTPException(400, "avatars: not with image to image (a photo to edit goes in edit_image)")
-        for i in ids:
-            a = _avatar(i)
+        team = [_avatar(i) for i in ids]
+        for a in team:
             if a["state"] != "ready" or not a["refs"]:
                 raise HTTPException(409, f"{a['name']} is not ready yet")
+        if safety.blocked(params.get("prompt"), *(t for a in team for t in (a["name"], a["description"]))):  # the model gets them together
+            raise HTTPException(400, safety.REFUSAL)
         if body.get("kind") == "video" and not params.get("image"):
             try:
                 avatars.start_model(params)
@@ -734,7 +736,7 @@ def _patch_avatar(avatar_id: str, body: dict) -> dict:
     except ValueError as e:
         raise HTTPException(400, str(e)) from None
     desc = body.get("description")
-    if safety.blocked(body.get("name"), desc):
+    if safety.blocked(body.get("name") or a["name"], a["description"] if desc is None else desc):  # the record as it will be
         raise HTTPException(400, safety.REFUSAL)
     a = avatars.update(avatar_id, name=_name(body, required=False), description=None if desc is None else str(desc).strip()[:2000])
     if photos:
@@ -749,7 +751,7 @@ async def draw_avatar(avatar_id: str, request: Request):
     if a["state"] == "creating":
         raise HTTPException(409, "already being drawn")
     if body.get("description"):
-        if safety.blocked(body["description"]):
+        if safety.blocked(a["name"], body["description"]):
             raise HTTPException(400, safety.REFUSAL)
         a = avatars.update(avatar_id, description=str(body["description"]).strip()[:2000])
     if not a["description"] and a.get("source") != "photos":  # one from photos is drawn from them again

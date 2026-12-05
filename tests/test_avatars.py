@@ -400,3 +400,17 @@ def test_swap_with_enhance_runs_on_the_cpu(monkeypatch, tmp_path):
     with_enhance, without = (tmp_path / "calls").read_text().splitlines()
     assert "--execution-providers cpu" in with_enhance and "face_enhancer" in with_enhance
     assert "--execution-providers coreml cpu" in without
+
+
+def test_minors_block_reads_the_avatars_name_and_description_and_the_record_after_a_patch():
+    from atelier import safety
+
+    robin = client.post("/api/avatars", json={"name": "Robin", "description": "a teenager with short hair", "photos": [png()]}).json()["avatar"]
+    teen = client.post("/api/avatars", json={"name": "teen", "photos": [png()]}).json()["avatar"]
+    for params in ({"avatar": robin["id"]}, {"avatars": [teen["id"], robin["id"]]}):
+        r = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "nsfw photo", **params}})
+        assert r.status_code == 400 and r.json()["detail"] == safety.REFUSAL
+    sailor = client.post("/api/avatars", json={"name": "Sam", "photos": [png()]}).json()["avatar"]
+    assert client.patch(f"/api/avatars/{sailor['id']}", json={"description": "a teen sailor"}).status_code == 200
+    assert client.patch(f"/api/avatars/{sailor['id']}", json={"name": "nsfw"}).status_code == 400
+    assert client.get(f"/api/avatars/{sailor['id']}").json()["name"] == "Sam"
