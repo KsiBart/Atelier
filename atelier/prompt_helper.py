@@ -168,8 +168,10 @@ def clean(text: str, kind: str) -> str:
     text = re.sub(r"<think>.*?(</think>|$)", "", text, flags=re.S | re.I)
     text = re.sub(r"^.*</think>", "", text, flags=re.S | re.I)  # Qwen thinking templates put <think> in the prompt: only </think> comes
     text = re.sub(r"^```\w*|```$", "", text.strip()).strip()
-    text = re.sub(r"^(here is|here's)[^:\n]*:\s*", "", text, flags=re.I)
-    text = re.sub(r"^\**(enhanced |improved |rewritten )?prompt\**\s*:\s*", "", text, flags=re.I)
+    text = re.sub(r"^((sure|okay|ok|certainly|of course)\b[!.,]?\s*)?(here is|here's)[^:\n]*:\s*", "", text, flags=re.I)
+    text = re.sub(r"^\**(enhanced |improved |rewritten )?prompt\**\s*:\s*\**\s*", "", text, flags=re.I)  # **Prompt:** too
+    text = re.sub(r"\n\s*[*_]*notes?[*_]*\s*:.*$", "", text, flags=re.S | re.I)  # a notes section after the prompt
+    text = re.sub(r"^\s*[-*•]\s+", "", text, flags=re.M)  # list bullets
     text = " ".join(text.split()).strip().strip('"“”').strip()
     words = text.split()
     if len(words) > WORDS[kind]:  # shortcut: counts words, not the model's tokens; good enough for both text encoders

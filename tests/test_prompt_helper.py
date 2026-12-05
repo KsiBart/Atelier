@@ -58,10 +58,13 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             if Fake.broken == "partial":
                 return self.wfile.write(b'{"choices": [{"message": {"content": "A red')
-            for _ in range(40):
-                self.wfile.write(b" ")
-                self.wfile.flush()
-                time.sleep(0.25)
+            try:
+                for _ in range(40):
+                    self.wfile.write(b" ")
+                    self.wfile.flush()
+                    time.sleep(0.25)
+            except OSError:  # the app gave up on it, as it should
+                pass
             return
         if Fake.chat_error:
             return self._send(*Fake.chat_error)
@@ -232,3 +235,10 @@ def test_the_wait_setting_is_a_deadline_for_the_whole_answer(helper):
 def test_reasoning_with_only_a_closing_tag_is_dropped():
     text = "Okay, the user wants a bicycle. Let me think.\n</think>\n\nA red bicycle by a mossy stone wall."
     assert prompt_helper.clean(text, "image") == "A red bicycle by a mossy stone wall."
+
+
+def test_markdown_labels_bullets_notes_and_a_sure_preamble_are_dropped():
+    assert prompt_helper.clean("**Enhanced Prompt:**\n\n- A red bicycle\n- leaning on a stone wall\n\n*Notes:* I added light.", "image") \
+        == "A red bicycle leaning on a stone wall"
+    assert prompt_helper.clean('Sure! Here\'s an improved version of your prompt:\n\n"A red bicycle against a stone wall, warm light."', "image") \
+        == "A red bicycle against a stone wall, warm light."
