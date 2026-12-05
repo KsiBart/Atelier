@@ -35,7 +35,7 @@ const DOWNLOAD_ICON = '<svg viewBox="0 0 24 24" width="16" height="16" fill="non
 
 // Saves a result where the user picks (Downloads first). In a plain browser (--server) it is a normal download.
 export function downloadButton(job, { label = "", cls = "dl", index = 0 } = {}) { // index null: every image of the run
-  return h("button", { class: cls, title: "Download", html: DOWNLOAD_ICON + (label ? `<span>${label}</span>` : ""), onclick: async (e) => {
+  return h("button", { class: cls, title: "Download", "aria-label": label ? null : "Download", html: DOWNLOAD_ICON + (label ? `<span>${label}</span>` : ""), onclick: async (e) => {
     e.stopPropagation();
     if (!state.settings?.can_save) return h("a", { href: mediaUrl(job.outputs[index ?? 0]), download: "" }).click();
     try {
