@@ -1,5 +1,7 @@
 # Trademark clearance search: "DeNoir Studio" / "DeNoir"
 
+> **Decision 2026-12-05: no trademark filing.** The owner decided not to file in the EU or elsewhere. The search below is kept for reference.
+
 Searched 2026-12-05. Product: a local AI image and video generation app for macOS and iPhone, sold in the EU (owner in Poland) and maybe the US. Relevant classes: 9 (downloadable software), 42 (SaaS, software design), maybe 41.
 
 > **This is not legal advice.** It is a knock-out search of public sources only. Get a clearance opinion from a trademark attorney (EU/PL rzecznik patentowy; a US attorney is mandatory anyway for a foreign applicant at the USPTO) before filing or launching.
