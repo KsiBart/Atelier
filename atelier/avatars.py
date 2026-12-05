@@ -51,10 +51,11 @@ VIEWS = [
 
 # Unless the prompt says otherwise, each picture gets its own expression and head angle: told to keep the face
 # "exactly" as in the reference, Qwen-Image copied its expression and angle into every scene (2026-12-05).
-EXPRESSIONS = ["a warm smile", "laughing", "a relaxed, calm look", "a thoughtful look", "a slight smile", "a focused, serious look",
-               "a playful grin", "a surprised look"]
-ANGLES = ["head turned slightly to the left", "head turned slightly to the right", "seen in three-quarter view",
-          "looking off to the side", "looking at the camera", "head tilted slightly"]
+EXPRESSIONS = ["a serious look, mouth closed", "laughing out loud, mouth open", "surprised, eyebrows raised, mouth slightly open",
+               "a thoughtful look, eyes looking down", "a calm, neutral face, lips together", "talking, mid-sentence",
+               "eyes closed, relaxed", "focused, slight frown"]  # distinct on purpose: four kinds of smile all came out as her photo's smile
+ANGLES = ["face in profile", "three-quarter view, face turned away to the side", "looking back over the shoulder",
+          "looking up and away from the camera", "head tilted to one side", "looking straight at the camera"]
 SAYS_EXPRESSION = re.compile(r"smil|laugh|grin|frown|cry|tear|sad|angry|anger|serious|neutral|surpris|expression|scream|shout|"
                              r"pout|wink|happy|upset|calm|scared|afraid|shock|bored|tired|sleep|yawn|kiss", re.I)
 SAYS_ANGLE = re.compile(r"look|facing|profile|turn|behind|side view|three-quarter|tilt|gaz|glanc|over (?:his|her|their) shoulder", re.I)
@@ -63,16 +64,17 @@ SAYS_ANGLE = re.compile(r"look|facing|profile|turn|behind|side view|three-quarte
 def vary(scene: str, rng: random.Random) -> str:
     """The scene, plus a random expression and head angle where it names none."""
     scene = scene.strip().rstrip(".")
-    add = ([] if SAYS_EXPRESSION.search(scene) else [rng.choice(EXPRESSIONS)]) + ([] if SAYS_ANGLE.search(scene) else [rng.choice(ANGLES)])
-    return ", ".join([scene, *add])
+    add = ([] if SAYS_EXPRESSION.search(scene) else [f"Expression: {rng.choice(EXPRESSIONS)}"]) + \
+          ([] if SAYS_ANGLE.search(scene) else [f"Pose: {rng.choice(ANGLES)}"])
+    return ". ".join([scene, *add])
 
 
 def scene_prompt(scene: str) -> str:
     """Image 1 is one of the avatar's references. Only one: with three, Qwen-Image drew two or three copies of the person
     in most scenes (docs/AVATARS.md). Expression, angle, clothes and background are freed explicitly, or they come along."""
-    return (f"A photo of the person from image 1, {scene.strip().rstrip('.')}. Keep the identity from image 1: face shape, "
-            "features, skin and hair. Their expression, head angle, pose, clothing and background follow this description, "
-            "not image 1. Unless the description names clothing, plain everyday clothes, not those in image 1. No hat or other "
+    return (f"A photo of the person from image 1, {scene.strip().rstrip('.')}. The expression and head angle are new, not "
+            "the ones in image 1. Keep the identity from image 1: face shape, features, skin and hair. Their pose, clothing "
+            "and background follow this description, not image 1. Unless the description names clothing, plain everyday clothes, not those in image 1. No hat or other "
             "headwear unless the description names one. One person. Realistic photograph.")
 
 

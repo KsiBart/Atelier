@@ -190,6 +190,24 @@ contact sheet `build/avatars/variety.jpg`): likeness 0.91 → **0.82** mean (min
 ArcFace marks smiles and turned heads down, and the face lock still lifts any face below 0.75), and the faces' mutual
 similarity 0.95 → **0.81**: the old row is one frontal stare eight times, the new one laughs, smiles and turns.
 
+### Stronger variety (2026-12-05, measured on two real people)
+
+The first word lists (four kinds of smile, "head turned slightly") came out as each photo's own expression: one person
+smiled in 7 of 8 pictures, the other laughed or smiled exactly as in whichever photo was drawn from. Now `vary()` picks
+from eight distinct expressions (serious, laughing, surprised, looking down, neutral, mid-sentence, eyes closed, slight
+frown) and strong angles (profile, turned away, over the shoulder, looking up and away), written as "Expression: … Pose:
+…", and the prompt says they are new, not image 1's. Same seeds, Turbo, 8 scenes each (expressions from FaceFusion's
+68 landmarks: mouth gap and corners):
+
+| | Person 1: expressions | likeness | Person 2: expressions | likeness |
+|---|---|---|---|---|
+| Before | 7 smiles, 1 neutral | 0.81 | 4 smiles, 3 laughs, 1 neutral | 0.81 |
+| **Now** | 6 neutral/serious/surprised, 1 laugh, 1 smile | 0.69 | 5 neutral/serious, 3 laughs | 0.73 |
+
+ArcFace marks changed expressions and turned heads down (lowest 0.47–0.56: profile and over the shoulder); on the
+contact sheet both still read as themselves, and the face lock lifts any face below 0.75. A prompt that names an
+expression or angle ("smiling at the camera") gets exactly that, with no random one added.
+
 ## Avatars from real photos (2026-12-05): the person's own head, not a redrawn portrait
 
 Measured on two real photos of one consenting person (a close-up in a big straw hat, and a half-body shot with a
