@@ -1423,10 +1423,10 @@ nav a .nav-count:empty { display: none; }
 .busy-shape svg { width: 20px; height: 20px; }
 .thumb.pending span small { display: block; font-size: 10.5px; font-weight: 500; text-align: center; }
 .vline { display: flex; align-items: center; gap: 12px; margin: 0 28px 10px; padding: 8px 10px 8px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); }
-.vline p { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); display: flex; overflow: hidden; white-space: pre; font-variant-numeric: tabular-nums; } /* one line: the prompt gives way first */
+.vline p { flex: 1; min-width: 0; margin: 0; font-size: 13px; line-height: 18px; color: var(--muted); display: flex; flex-wrap: wrap; overflow: hidden; white-space: pre; font-variant-numeric: tabular-nums; } /* one line: the prompt gives way first */
 .vline { container-type: inline-size; }
-.vline-q { min-width: 0; flex-shrink: 1000; overflow: hidden; text-overflow: ellipsis; } /* gives way long before the tail */
-.vline-t { flex: none; max-width: 100%; white-space: normal; } /* full width while the prompt (shrink 1000) gives way; wider than the line, it wraps instead of being cut ("in under a minu", 2026-12-05) */
+.vline-q { flex: 1 1 0; min-width: 0; max-width: max-content; overflow: hidden; text-overflow: ellipsis; } /* takes only the room the head and tail leave */
+.vline-t { flex: none; max-width: 100%; white-space: pre-wrap; } /* head and tail never cut: when they do not fit on one line the tail wraps below (with "Next video · Waiting #1" the 1280 line cut "in under a minu", 2026-12-05) */
 @container (max-width: 660px) { .vline-q { display: none; } } /* too narrow for a useful bit of the prompt: none, not a lone "." */
 @container (max-width: 560px) { .vline p { display: block; white-space: normal; } } /* near the 1024 px minimum: "Starts after…" wraps, never cut (the prompt is hidden, so it stays short) */
 .vline b { color: var(--text); font-weight: 600; }
