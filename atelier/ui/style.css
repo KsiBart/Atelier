@@ -742,7 +742,8 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-pick.add:hover .av-pick-f { border-color: var(--accent); color: var(--text); }
 .av-lock { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; padding: 8px 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; cursor: pointer; }
 .av-lock a { color: var(--accent); font-size: 12.5px; }
-.av-lock-t { display: inline-flex; align-items: center; gap: 7px; }
+.av-lock-t { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.av-lock a { text-align: right; }
 .av-tip { display: inline-grid; color: var(--muted); cursor: help; }
 .av-tip svg { width: 15px; height: 15px; }
 .av-lock .switch { width: 34px; height: 20px; }

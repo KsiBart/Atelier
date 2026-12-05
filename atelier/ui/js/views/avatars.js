@@ -8,21 +8,21 @@ import { useAvatarInVideo } from "./video.js";
 
 // kept across sheet openings and tab switches; detection/people: who is in the photos (POST /api/avatars/detect),
 // person: the one picked; consent: "fictional, or agreed to be drawn" ticked
-const form = { name: "", description: "", from: "describe", photos: [], detection: null, people: null, person: null, finding: false, consent: false };
+const form = { name: "", description: "", from: "describe", photos: [], detection: null, people: null, person: null, finding: false, consent: false, problem: "" };
 const MAX_PHOTOS = 4;
 const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
 
 // Finds the people in the photos, so you can say which one is the avatar (one person found: picked for you).
 async function findPeople(rebuild) {
   const photos = form.photos.filter(Boolean);
-  Object.assign(form, { detection: null, people: null, person: null, finding: photos.length > 0 });
+  Object.assign(form, { detection: null, people: null, person: null, finding: photos.length > 0, problem: "" });
   rebuild();
   if (!photos.length) return;
   try {
     const found = await api.detectPeople(photos);
     if (photos.join() !== form.photos.filter(Boolean).join()) return; // the photos changed meanwhile
     Object.assign(form, { detection: found.detection, people: found.people, person: found.people.length === 1 ? found.people[0].id : null });
-  } catch (e) { toast(e.message, true); }
+  } catch (e) { form.problem = e.message; } // shown in the sheet until the photos change, not a passing toast
   form.finding = false;
   rebuild();
 }
@@ -41,7 +41,7 @@ function openSheet(tab) {
   document.querySelector("dialog.av-sheet")?.remove();
   const dlg = h("dialog", { class: "sheet av-sheet", "aria-labelledby": "av-sheet-title" });
   const from = document.activeElement;
-  const close = () => { dlg.close(); dlg.remove(); if (from?.isConnected) from.focus(); };
+  const close = () => { dlg.close(); dlg.remove(); (from?.isConnected ? from : document.querySelector(".page-head .bt-primary"))?.focus(); };
   dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); }); // Esc
   const go = button("primary", "Draw avatar", { kbd: "⌘↩" });
   const ready = () => form.name.trim() && (form.from === "describe" ? form.description.trim() : form.person && form.consent);
@@ -106,6 +106,7 @@ function openSheet(tab) {
   };
   const whoRow = () => {
     if (form.finding) return h("p", { class: "av-note", role: "status" }, "Finding the people…");
+    if (form.problem) return h("p", { class: "av-note", role: "alert" }, form.problem, " ", /FaceFusion/.test(form.problem) && h("a", { href: "#models", onclick: close }, "Open Models"));
     if (!form.people) return null;
     const row = h("div", { class: "av-who", role: "group", "aria-label": "Who is the avatar?" }, form.people.map((p, k) => {
       const on = form.person === p.id;
@@ -137,7 +138,7 @@ function openSheet(tab) {
       h("div", { class: "field" }, h("label", { for: "av-name" }, "Name"), name),
       photos ? h("div", { class: "field" }, h("div", { class: "av-lbl" }, h("span", {}, "Photos"), h("small", {}, `1–${MAX_PHOTOS} photos · drop more here`)), photoRow())
         : h("div", { class: "field" }, h("label", { for: "av-desc" }, "What they look like", h("output", {}, "age, face, hair, eyes, marks")), desc),
-      photos && (form.finding || form.people) && h("div", { class: "field" }, whoRow()),
+      photos && (form.finding || form.people || form.problem) && h("div", { class: "field" }, whoRow()),
       photos && h("label", { class: "av-consent" }, consent, "This person is fictional, or agreed to be drawn"),
       h("p", { class: "av-note" }, photos
         ? `We cut their head out of each photo they are in (about 2 min). You check the pictures before ${who} is saved.`
@@ -207,15 +208,15 @@ function refs(a, job) {
 function rename(el, a) {
   const input = h("input", { type: "text", class: "av-rename", value: a.name, maxlength: 60, "aria-label": "Name" });
   let done = false;
-  const finish = (save) => {
+  const finish = (save, keys = true) => {
     if (done) return;
     done = true;
     const name = input.value.trim();
     if (save && name && name !== a.name) api.patchAvatar(a.id, { name }).catch((e) => { toast(e.message, true); input.replaceWith(el); });
-    else input.replaceWith(el);
+    else { input.replaceWith(el); if (keys) el.closest(".av-card")?.querySelector(".bt-icon")?.focus(); }
   };
   input.onkeydown = (e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); } };
-  input.onblur = () => finish(true);
+  input.onblur = () => finish(true, false);
   el.replaceWith(input);
   input.focus();
   input.select();
@@ -322,9 +323,14 @@ export function avatarsView() {
   const cards = h("div", { class: "cards avatars" });
   const add = button("primary", "New avatar", { icon: "plus", onClick: () => openSheet() });
   const render = () => {
+    // a redraw (rename saved, Keep, Draw again…) keeps the keyboard on the same card: same button, else its ⋯ / first button
+    const f = document.activeElement, card = cards.contains(f) && f.closest(".av-card");
+    const was = card && [card.dataset.id, f.getAttribute("aria-label") || f.textContent];
     add.style.display = state.avatars.length ? "" : "none"; // the empty state offers the two ways in itself
     cards.classList.toggle("cards", state.avatars.length > 0);
     cards.replaceChildren(...(state.avatars.length ? state.avatars.map(avatarCard) : [empty()]));
+    const now = was && cards.querySelector(`.av-card[data-id="${was[0]}"]`);
+    if (was) (now ? [...now.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent) === was[1]) || now.querySelector(".bt-icon, button") : add)?.focus();
   };
   // job progress redraws the cards only while one is being drawn, and never under your typing
   const off = subscribe((w) => {
