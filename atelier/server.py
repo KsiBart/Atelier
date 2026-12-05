@@ -74,6 +74,8 @@ REST
   GET    /api/avatars/{id}
   PATCH  /api/avatars/{id}           {name?, description?, photos?: [upload names] (replaces the references)}
   POST   /api/avatars/{id}/draw      {description?, model?, seed?}: draw the references again -> {avatar, job}
+  POST   /api/avatars/{id}/photos    {photos: [upload names]}: more photos of a photo avatar's person; cut out again
+                                     from all of them -> {avatar, job} (Mac only)
   DELETE /api/avatars/{id}           the avatar and its pictures (results made with it stay)
                                      Using one: an image or video job with params.avatar (id); params.face_lock (default
                                      true) runs FaceFusion over the result; the job's params.identity gets each result's score
@@ -794,6 +796,25 @@ async def draw_avatar(avatar_id: str, request: Request):
     if not a["description"] and a.get("source") != "photos":  # one from photos is drawn from them again
         raise HTTPException(400, "describe the person first")
     return _here_only(request, _draw(a, body))
+
+
+@app.post("/api/avatars/{avatar_id}/photos")
+async def add_avatar_photos(avatar_id: str, request: Request):
+    """{photos: [upload names]}: more photos of a photo avatar's person; their head is cut out again from all of them."""
+    body = await _body(request)
+    return _here_only(request, await asyncio.to_thread(_add_photos, avatar_id, body))
+
+
+def _add_photos(avatar_id: str, body: dict) -> dict:
+    _photos_allowed()
+    a = _avatar(avatar_id)
+    if a["state"] == "creating":
+        raise HTTPException(409, "already being drawn")
+    try:
+        a = avatars.add_photos(a["id"], _photos(body.get("photos")))
+    except ValueError as e:
+        raise HTTPException(400, str(e)) from None
+    return _draw(a, body)
 
 
 _deleting = threading.Lock()  # check and delete in one go: parallel deletes of one avatar get one 200, then 404s

@@ -166,6 +166,7 @@ function openSheet(tab) {
 // ---- cards ---------------------------------------------------------------------------------------------------
 const VIEWS = ["Portrait", "Side view", "Full body"], SHORT = ["Portrait", "Side", "Body"];
 const WEAK = 0.6; // a drawn picture below this likeness is flagged (avatars.WEAK)
+const ZOOM = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5M11 8.5v5M8.5 11h5"/></svg>';
 const REDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/></svg>';
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const clock = (t) => fmt.date(t);
@@ -176,7 +177,7 @@ const stopped = (a, job) => job?.state === "cancelled" || /^Stopped\b/.test(a.er
 // "14 pictures · 2 videos": what was made with them, from the finished jobs ("" when nothing yet)
 function usage(a) {
   let pics = 0, vids = 0;
-  for (const j of state.jobs.values()) if (j.state === "done" && teamOf(j.params).includes(a.id)) j.kind === "video" ? vids++ : (pics += j.outputs.length);
+  for (const j of state.jobs.values()) if (j.state === "done" && j.kind !== "avatar" && teamOf(j.params).includes(a.id)) j.kind === "video" ? vids++ : (pics += j.outputs.length);
   return [pics && plural(pics, "picture"), vids && plural(vids, "video")].filter(Boolean).join(" · ");
 }
 // A ready avatar's meta: "Used in 5 pictures · 1 video" (opens the Gallery filtered to them) · face locked
@@ -319,7 +320,12 @@ function avatarCard(a) {
       confirm: { title: `Delete ${a.name}?`, text: "Their pictures go with them. Images and videos you made with them stay.", ok: "Delete" } } });
   }
   const el = h("article", { class: `av-card${draft ? " draft" : ""}${busy ? " busy" : ""}`, "data-id": a.id },
-    h("div", { class: "av-top" }, refs(a, job), flag && h("span", { class: "av-flag" }, flag)),
+    h("div", { class: "av-top", onclick: (e) => { // a click on a picture opens it large (A3)
+      const fig = e.target.closest(".av-refs > figure");
+      if (fig) openAvatar(a.id, { at: [...fig.parentElement.children].indexOf(fig) });
+    } }, refs(a, job), flag && h("span", { class: "av-flag" }, flag),
+      a.urls.length > 0 && !busy && h("button", { type: "button", class: "av-open", title: `Open ${a.name} (Space)`, "aria-label": `Open ${a.name}`, html: ZOOM,
+        onclick: (e) => { e.stopPropagation(); openAvatar(a.id); } })),
     h("div", { class: "av-body" },
       h("div", { class: "av-head" }, h("div", { class: "av-id" }, name, meta && h("p", { class: "av-meta" }, meta)), side),
       status,
@@ -337,6 +343,127 @@ async function someoneElse(a) {
   try { await api.deleteAvatar(a.id); } catch (e) { return fail(e); }
   const sheet = openSheet("photos");
   if (!form.people && form.photos.length) findPeople(sheet.render);
+}
+
+// ---- A3: open an avatar to check it ---------------------------------------------------------------------------
+// The large picture, the photos it came from (who is in each), how alike in words with the number and where 0.5
+// (the same person) sits, more photos of the person, and the decision. Esc closes, ← → step through the avatars.
+const PHOTO_PLUS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>';
+function openAvatar(id, { at = 0 } = {}) {
+  document.querySelector("dialog.av-view")?.remove();
+  const dlg = h("dialog", { class: "sheet av-view", "aria-labelledby": "av-view-title" });
+  const from = document.activeElement;
+  let shown = at, adding = false;
+  const close = () => { off(); dlg.close(); dlg.remove(); const c = document.querySelector(`.av-card[data-id="${id}"] .av-open`); (c || (from?.isConnected ? from : null))?.focus(); };
+  dlg.addEventListener("cancel", (e) => { e.preventDefault(); close(); });
+  const step = (d) => {
+    const list = state.avatars.filter((x) => x.state !== "creating" || x.urls.length);
+    const i = list.findIndex((x) => x.id === id);
+    if (i < 0 || list.length < 2) return;
+    id = list[(i + d + list.length) % list.length].id;
+    shown = 0;
+    render();
+  };
+  dlg.onkeydown = (e) => {
+    if (e.target.closest("input, textarea, .menu")) return;
+    if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); step(e.key === "ArrowLeft" ? -1 : 1); }
+    if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); dlg.querySelector(".av-view-acts .bt-primary")?.click(); }
+  };
+  const addPhotos = async (a, files) => {
+    const room = MAX_PHOTOS - (a.sources?.length || 0);
+    const take = [...files].filter((f) => f.type.startsWith("image/")).slice(0, room);
+    if (!take.length) return;
+    adding = true;
+    render();
+    try {
+      const names = [];
+      for (const f of take) names.push((await api.upload(f)).name);
+      await api.addAvatarPhotos(a.id, names);
+    } catch (e) { toast(e.message, true); }
+    adding = false;
+    render();
+  };
+
+  const render = () => {
+    const a = state.avatars.find((x) => x.id === id);
+    if (!a) return close();
+    const job = a.job && state.jobs.get(a.job);
+    const draft = a.state === "draft", busy = a.state === "creating", photo = a.source === "photos";
+    const src = a.sources || [];
+    // what can be shown large: each cut-out / view, then the photos without the person (so "someone else" can be seen)
+    const views = a.urls.map((u, i) => ({ url: u, label: photo ? `Photo ${(a.ref_sources?.[i] ?? i) + 1}` : SHORT[i] ? VIEWS[i] : `Picture ${i + 1}`, score: a.likeness?.[i], cover: true }));
+    const others = src.map((x, k) => ({ ...x, k })).filter((x) => !x.person).map((x) => ({ url: x.url, label: `Photo ${x.k + 1} · someone else`, cover: false }));
+    const all = [...views, ...others];
+    shown = Math.min(shown, Math.max(0, all.length - 1));
+    const cur = all[shown];
+    const look = cur?.score != null ? inWords(cur.score) : null;
+    const big = cur ? h("figure", { class: `av-view-big${cur.cover ? " cover" : ""}` }, h("img", { src: cur.url, alt: `${a.name}, ${cur.label.toLowerCase()}` }),
+      h("figcaption", { class: "av-badge left", title: look?.title || null }, look ? h("span", { class: `lk lk-${look.tone}` }, `${cur.label} · ${look.word.toLowerCase()}`) : cur.label))
+      : h("div", { class: "av-view-big av-skel mid" }, h("small", {}, busy ? drawing(a, job) : "Not drawn"));
+    // thumbnails: a photo avatar's photos (who is in each), else its views
+    const thumbs = (photo && src.length ? src.map((x, k) => {
+      const ref = (a.ref_sources || []).indexOf(k), target = x.person && ref >= 0 ? ref : all.findIndex((v) => v.url === x.url);
+      return { url: x.url, label: `Photo ${k + 1} · ${x.person ? a.name : "someone else"}`, target };
+    }) : views.map((v, i) => ({ url: v.url, label: v.label, target: i }))).filter((t) => t.target >= 0);
+    const strip = thumbs.length > 1 && h("div", { class: "av-view-thumbs", role: "group", "aria-label": photo ? "The photos" : "The pictures" }, thumbs.map((t) =>
+      h("button", { type: "button", class: `av-view-thumb${t.target === shown ? " on" : ""}`, "aria-pressed": String(t.target === shown), onclick: () => { shown = t.target; render(); dlg.querySelector(".av-view-thumb.on")?.focus(); } },
+        h("img", { src: t.url, alt: "" }), h("span", {}, t.label))));
+
+    const used = usage(a);
+    const head = h("div", { class: "av-view-head" },
+      h("div", { class: "av-view-title" }, h("h2", { id: "av-view-title" }, a.name),
+        draft ? pill("check", { label: "Needs your check", tone: "warn" }) : busy && job ? pill(job) : null),
+      button("quiet", "", { icon: "close", title: "Close (esc)", cls: "av-view-x", onClick: close }));
+    const meta = h("p", { class: "av-view-meta" }, draft ? "From your photos · not saved yet" : busy ? drawing(a, job)
+      : [used ? `Used in ${used} · ` : "Not used yet · ", h("button", { type: "button", class: "av-used", onclick: () => { close(); showPersonInGallery(a.id); } }, "Show in Gallery")]);
+    const picked = photo && a.face_url && h("div", { class: "av-view-who" }, h("img", { src: a.face_url, alt: "" }),
+      h("div", {}, h("b", {}, draft ? "The person you picked" : "From your photos"),
+        h("small", {}, `${a.person_n ? `Person ${a.person_n} · ` : ""}found in ${src.filter((x) => x.person).length || 1} of your ${plural(src.length || 1, "photo")}`)));
+    const scores = (a.likeness || []).filter((x) => x != null);
+    const score = cur?.score ?? (scores.length ? Math.max(...scores) : null);
+    const alike = photo && score != null && (() => {
+      const w = inWords(score), alone = src.filter((x) => x.person).length < 2;
+      return h("section", { class: "av-view-alike", "aria-label": "How alike" }, h("h3", {}, "How alike"),
+        h("div", { class: "av-alike-row" }, h("b", {}, w.word), h("span", {}, score.toFixed(2))),
+        h("div", { class: "av-alike-bar", role: "img", "aria-label": `${w.word}, ${score.toFixed(2)} on a scale where 0.5 is the same person` },
+          h("i", { style: `left:${Math.max(0, Math.min(100, score * 100))}%` })),
+        h("div", { class: "av-alike-scale" }, h("span", {}, "Someone else"), h("span", {}, "0.5 · same person"), h("span", {}, "Identical")),
+        h("p", {}, `The cut-out is compared with the face you picked.${alone ? ` Only one photo shows ${a.name}: add 1–3 more of them for a steadier likeness.` : ""}`));
+    })();
+    const room = MAX_PHOTOS - src.length;
+    const input = h("input", { type: "file", accept: "image/*", multiple: true, hidden: true, onchange: () => addPhotos(a, input.files) });
+    const more = photo && !busy && room > 0 && state.features?.avatar_photos !== false && h("section", { class: "av-view-add",
+      ondragover: (e) => { e.preventDefault(); e.currentTarget.classList.add("over"); }, ondragleave: (e) => e.currentTarget.classList.remove("over"),
+      ondrop: (e) => { e.preventDefault(); e.currentTarget.classList.remove("over"); addPhotos(a, e.dataTransfer.files); } },
+    h("h3", {}, `Add photos of ${a.name}`),
+    h("div", {}, button("secondary", adding ? "Adding…" : "Add photos…", { icon: PHOTO_PLUS, compact: true, disabled: adding, onClick: () => input.click() }),
+      h("small", {}, `or drop them here · up to ${room}`), input));
+    const desc = !photo && a.description && h("section", { class: "av-view-desc" }, h("h3", {}, "Description"), h("p", {}, a.description),
+      !busy && button("quiet", "Edit description…", { compact: true, onClick: () => { close(); editDescription(a); } }));
+    const acts = draft ? [
+      button("primary", `Keep ${a.name}`, { icon: CHECK, kbd: "⌘↩", onClick: () => api.acceptAvatar(a.id).then(() => { toast(`${a.name} is ready`); render(); }, fail) }),
+      button("secondary", photo ? "Cut out again" : "Draw again", { icon: REDO, onClick: () => drawAgain(a) }),
+      photo && button("quiet", "Someone else…", { title: "Drop this one and pick someone else in your photos", onClick: () => { close(); someoneElse(a); } }),
+    ] : busy ? [job && stopButton(job, { compact: false, title: `Stop drawing ${a.name}` })] : a.state === "ready" ? [
+      button("secondary", "New image", { icon: "image", onClick: () => { close(); useAvatarInImage(a.id); } }),
+      button("secondary", "New video", { icon: "video", onClick: () => { close(); useAvatarInVideo(a.id); } }),
+      h("span", { class: "grow" }),
+      moreMenu(() => [canDraw(a) && { label: photo ? "Cut out again" : "Draw pictures again", run: () => drawAgain(a) }],
+        { label: `More for ${a.name}`, remove: { label: `Delete ${a.name}…`, run: () => { close(); api.deleteAvatar(a.id).catch(fail); },
+          confirm: { title: `Delete ${a.name}?`, text: "Their pictures go with them. Images and videos you made with them stay.", ok: "Delete" } } }),
+    ] : [];
+    const focus = document.activeElement && dlg.contains(document.activeElement) && (document.activeElement.getAttribute("aria-label") || document.activeElement.textContent);
+    dlg.replaceChildren(
+      h("div", { class: "av-view-media" }, big, strip),
+      h("div", { class: "av-view-side" }, head, meta, picked, alike, desc, more, h("span", { class: "grow" }),
+        h("div", { class: "av-view-acts" }, acts.filter(Boolean))));
+    const again = focus && [...dlg.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") || b.textContent) === focus);
+    (again || dlg.querySelector(".av-view-acts .bt-primary, .av-view-acts .bt"))?.focus();
+  };
+  const off = subscribe((w) => { if (w === "avatars" || (w === "jobs" && state.avatars.find((x) => x.id === id)?.state === "creating")) render(); });
+  document.body.append(dlg);
+  dlg.showModal();
+  render();
 }
 
 // No avatars yet: what one is, and the two ways in (each opens the sheet on its tab). The faces are the app's own

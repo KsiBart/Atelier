@@ -91,6 +91,7 @@ export const api = {
   drawAvatar: (id, body = {}) => call("POST", `/api/avatars/${id}/draw`, body).then(async (r) => { setJob(r.job); await api.avatars(); return r; }),
   deleteAvatar: (id) => call("DELETE", `/api/avatars/${id}`).then(() => api.avatars()),
   detectPeople: (photos) => call("POST", "/api/avatars/detect", { photos }),
+  addAvatarPhotos: (id, photos) => call("POST", `/api/avatars/${id}/photos`, { photos }).then(async (r) => { setJob(r.job); await api.avatars(); return r; }),
   acceptAvatar: (id) => call("POST", `/api/avatars/${id}/accept`).then(() => api.avatars()),
 };
 

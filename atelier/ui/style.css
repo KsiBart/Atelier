@@ -1313,6 +1313,51 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-used { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 45%, transparent); text-underline-offset: 2px; cursor: pointer; }
 .av-used:hover { color: var(--text); }
 .av-acts .grow { flex: 1; }
+.av-refs figure { cursor: zoom-in; }
+.av-open { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px; background: rgba(0, 0, 0, .55); color: #fff; cursor: pointer; backdrop-filter: blur(6px); }
+.av-open svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
+.av-open:hover { background: rgba(0, 0, 0, .75); }
+/* A3: the avatar sheet (views/avatars.js openAvatar) */
+dialog.sheet.av-view { width: min(960px, 94vw); height: min(668px, 90vh); padding: 0; overflow: hidden; }
+dialog.av-view[open] { display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); }
+.av-view-media { display: flex; flex-direction: column; min-height: 0; background: var(--panel-2); }
+.av-view-big { position: relative; flex: 1; min-height: 0; margin: 0; background: #000; }
+.av-view-big img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.av-view-big.cover img { object-fit: cover; object-position: 50% 30%; }
+.av-view-big .av-badge.left { left: 12px; bottom: 12px; font-size: 12px; padding: 3px 8px; }
+.av-view-thumbs { display: flex; gap: 8px; padding: 10px 12px 12px; overflow-x: auto; }
+.av-view-thumb { position: relative; flex: none; width: 114px; height: 72px; padding: 0; border: 2px solid transparent; border-radius: 9px; overflow: hidden; background: var(--panel); cursor: pointer; }
+.av-view-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.av-view-thumb span { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 7px 4px; font-size: 10.5px; font-weight: 600; line-height: 13px; color: #fff; text-align: left; background: linear-gradient(transparent, rgba(0, 0, 0, .78)); }
+.av-view-thumb.on { border-color: var(--focus); }
+.av-view-side { display: flex; flex-direction: column; gap: 14px; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 20px 22px 18px; }
+.av-view-side .grow { flex: 1; }
+.av-view-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.av-view-title { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.av-view-title h2 { margin: 0; font-size: 18px; line-height: 24px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-view-x { margin: -4px -6px 0 0; }
+.av-view .av-view-meta { margin: -10px 0 0; font-size: 12.5px; color: var(--muted); }
+.av-view-who { display: flex; align-items: center; gap: 12px; }
+.av-view-who img { width: 44px; height: 44px; border-radius: 50%; object-fit: cover; border: 2px solid var(--border); }
+.av-view-who div { display: grid; gap: 2px; }
+.av-view-who b { font-size: 13.5px; }
+.av-view-who small { font-size: 12px; color: var(--muted); }
+.av-view h3 { margin: 0; font-size: 11.5px; line-height: 16px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.av-view-alike { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel-2); }
+.av-alike-row { display: flex; justify-content: space-between; align-items: baseline; }
+.av-alike-row b { font-size: 14px; }
+.av-alike-row span { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.av-alike-bar { position: relative; height: 6px; border-radius: 3px; background: linear-gradient(90deg, #f87171, #fbbf24 45%, #4ade80 62%, #22c55e); }
+.av-alike-bar i { position: absolute; top: -5px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--text); box-shadow: 0 0 0 2px var(--panel-2); }
+.av-alike-scale { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.av-view-alike p, .av-view-desc p { margin: 0; font-size: 12.5px; line-height: 17px; color: var(--muted); }
+.av-view-desc { display: grid; gap: 6px; justify-items: start; }
+.av-view-desc p { color: var(--text); }
+.av-view-add { display: grid; gap: 8px; padding: 2px; border-radius: 10px; }
+.av-view-add.over { outline: 1.5px dashed var(--accent); outline-offset: 4px; }
+.av-view-add > div { display: flex; align-items: center; gap: 10px; }
+.av-view-add small { font-size: 12px; color: var(--muted); }
+.av-view-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 14px; border-top: 1px solid var(--border); }
 /* A4 · empty state: the kit's empty state, two-choice-tiles variant */
 .empty-state.av-empty { max-width: 680px; margin-top: 60px; gap: 14px; }
 .av-empty .empty-pics { margin-bottom: 10px; align-items: center; }

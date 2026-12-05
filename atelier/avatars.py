@@ -632,6 +632,38 @@ def from_person(name: str, detection: str, person: str) -> dict:
     return _save(a)
 
 
+def add_photos(avatar_id: str, photos: list[Path]) -> dict:
+    """More photos of a photo avatar's person (A3 "Add photos of Rafael"): each is kept; the face in it most like the
+    person (at least SAME) joins their faces, so the next cut-out has more heads. ValueError when none shows them or the
+    avatar would hold more than MAX_REFS photos. The caller draws it again."""
+    with _lock:
+        a = get(avatar_id)
+        if a.get("source") != "photos" or not a.get("person"):
+            raise ValueError("only an avatar made from photos takes more photos")
+        names = a.get("sources") or sorted({f["photo"] for f in a["person"]["faces"]})
+        if len(names) + len(photos) > MAX_REFS:
+            raise ValueError(f"{MAX_REFS} photos at most: this avatar has {len(names)}")
+        found = embed(photos, every_face=True)
+        if not found:
+            raise ValueError("Adding photos needs FaceFusion. Install it from the Models screen.")
+        me, faces, added = np.array(a["person"]["embedding"]), list(a["person"]["faces"]), []
+        for photo, e in zip(photos, found):
+            best = max(e.get("all") or [], key=lambda f: float(np.dot(me, f["embedding"])), default=None)
+            name = f"photo-{len(names) + len(added)}{photo.suffix.lower()}"
+            shutil.copy(photo, _path(avatar_id) / "sources" / name)
+            added.append(name)
+            if best is not None and float(np.dot(me, best["embedding"])) >= SAME:
+                faces.append({"photo": name, "box": best["box"], "embedding": best["embedding"]})
+        if len(faces) == len(a["person"]["faces"]):
+            for n in added:
+                (_path(avatar_id) / "sources" / n).unlink(missing_ok=True)
+            raise ValueError(f"{a['name']} was not found in these photos. Use photos where their face is clear.")
+        m = np.mean([me] * len(a["person"]["faces"]) + [f.pop("embedding") for f in faces[len(a["person"]["faces"]):]], axis=0)
+        a["person"] = {"faces": faces, "embedding": (m / np.linalg.norm(m)).round(5).tolist()}
+        a["sources"] = names + added
+        return _save(a)
+
+
 def accept(avatar_id: str) -> dict:
     with _lock:
         a = get(avatar_id)
