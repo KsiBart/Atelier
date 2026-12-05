@@ -167,7 +167,7 @@ export function imageView() {
       avatarPicker(form, build),
       h("div", { class: "field" }, h("div", { class: "label-row" }, h("label", {}, edit ? "What to change" : av ? "Scene" : "Prompt"), enh.button), withPeople(form, prompt),
         !edit && promptChips("image", form, SIZES, build, { tries: !av })),
-      h("div", { class: "field" }, h("label", {}, av ? "Into a photo" : "Start from a photo", h("span", { class: "opt" }, "optional")), photoWell(av)),
+      h("div", { class: "field" }, h("label", {}, av ? "Into a photo" : "Start from a photo", !(form.edit_image || form.image) && h("span", { class: "opt" }, "optional")), photoWell(av)),
       h("div", { class: "field clip" },
         !edit && row("Shape", shapes.length > 6, seg("Shape", shapes.map((r) => [r, r, null, r === "Original" ? "The photo's own shape" : null]), form.ratio, (r) => {
           if (r === "Original") original(); else { form.ratio = r; [form.width, form.height] = SIZES[r]; }
