@@ -80,6 +80,7 @@ class Queue:
         self._pending: list[str] = []
         self._deleted: set[str] = set()
         self._mine: set[str] = set()  # submitted to this copy  # deleted by this copy: dropped from jobs.jsonl when it is compacted
+        self._order: dict[str, list[str]] = {}  # job id -> its outputs before its first trash(): restore() puts them back in it
         self._undo: dict[str, tuple] = {}  # trash() token -> (job id, [(index, output, path in the Trash)], the job if it went whole)
         self._using: dict[str, str] = {}  # job id -> the engine its current step runs on (avatar jobs use several)
         self._cv = threading.Condition()
@@ -187,6 +188,7 @@ class Queue:
                 raise ValueError("the run is still going; wait for it to finish")
             if not picked or picked[0] < 0 or picked[-1] >= len(job.outputs):
                 raise ValueError(f"indices: some of 0..{len(job.outputs) - 1}")
+            self._order.setdefault(job_id, list(job.outputs))
             moved = []  # (index, output, where it went in the Trash, where its poster went or None)
             lost = set()  # files already gone (removed in Finder): their dead entries leave the run, nothing to undo
             try:
@@ -236,6 +238,8 @@ class Queue:
                     if poster and poster.exists():
                         shutil.move(poster, posters.path_for(config.OUTPUTS / rel))
                 del self._undo[token]
+                rank = {rel: n for n, rel in enumerate(self._order.get(job_id, []))}  # undos in any order: the run's own order
+                job.outputs.sort(key=lambda rel: rank.get(rel, len(rank)))
                 if whole:  # the whole run comes back
                     self._deleted.discard(job_id)
                     self.jobs[job_id] = job

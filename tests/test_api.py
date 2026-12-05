@@ -1408,3 +1408,16 @@ def test_a_result_whose_file_is_gone_can_be_trashed_and_use_says_so(monkeypatch,
     r = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [0]})
     assert r.status_code == 200 and r.json()["job"]["outputs"] == [job["outputs"][1]]
     assert client.get(f"/api/jobs/{job['id']}").json()["outputs"] == [job["outputs"][1]]
+
+
+def test_undoing_two_trashes_in_the_order_they_were_made_keeps_the_runs_order(monkeypatch, tmp_path):
+    from atelier import jobs
+
+    trash = tmp_path / "Trash"
+    trash.mkdir()
+    monkeypatch.setattr(jobs, "to_trash", lambda p: Path(shutil.move(p, trash / p.name)))
+    job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "abc", "count": 3}}).json()["id"])
+    t1 = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [0]}).json()["undo"]
+    t2 = client.post(f"/api/jobs/{job['id']}/trash", json={"indices": [0]}).json()["undo"]
+    client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": t1})
+    assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": t2}).json()["outputs"] == job["outputs"]
