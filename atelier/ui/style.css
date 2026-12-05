@@ -267,25 +267,7 @@ main > :not(.studio) > .crash { margin: 0 0 16px; }
 .progress-card .bar.load i { background: color-mix(in srgb, var(--text) 45%, transparent); } /* reading the model from disk */
 
 /* Avatars */
-.avatar-new { margin-bottom: 18px; max-width: 760px; }
-.avatar-new textarea { min-height: 84px; }
-.photo-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.photo-slots .drop { min-height: 110px; }
-.avatars .refs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.avatars .refs img { width: 100%; aspect-ratio: 7/9; object-fit: cover; border-radius: 8px; background: var(--panel-2); }
-.avatars .avatar-name { flex: 1; font: inherit; font-weight: 600; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; color: var(--text); }
-.avatars .avatar-name:hover, .avatars .avatar-name:focus { border-color: var(--border); }
-.avatars .bar { margin-top: 6px; }
-.avatar-chip { display: inline-flex; align-items: center; gap: 6px; }
-.avatar-chip img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-left: -5px; }
 .avatar-pick { display: flex; flex-direction: column; gap: 10px; }
-.people { display: flex; flex-wrap: wrap; gap: 10px; }
-.people .person { position: relative; padding: 0; width: 76px; height: 76px; border-radius: 50%; border: 2px solid var(--border); overflow: hidden; background: var(--panel-2); cursor: pointer; }
-.people .person.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-.people .person img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.people .person small { position: absolute; inset: auto 0 4px 0; font-size: 10px; color: #fff; text-shadow: 0 1px 2px #000; }
-.avatars .refs figure { margin: 0; position: relative; }
-.avatars .refs figcaption { position: absolute; left: 4px; bottom: 4px; font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: #000b; color: #fff; }
 
 /* Studio controls (r1, r2, i2): Style and Try chips under the prompt, Generate right under the settings, then
    recent prompts and presets */
@@ -924,3 +906,116 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .pl-seek { flex: 1; min-width: 40px; height: 28px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
 .pl-seek::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(90deg, #fff var(--p, 0%), rgba(255, 255, 255, .28) var(--p, 0%)); }
 .pl-seek::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: -4px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px #0008; }
+
+/* ── Avatars (UX review 2026-12-05, boards A1–A4) ── */
+/* A2 · New avatar sheet */
+dialog.sheet.av-sheet { width: min(640px, 92vw); padding: 22px 24px 18px; display: flex; flex-direction: column; gap: 16px; }
+dialog.av-sheet:not([open]) { display: none; }
+.av-sheet-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.av-sheet h2 { margin: 0; font-size: 17px; }
+.av-sheet textarea { min-height: 96px; }
+.av-lbl { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; line-height: 16px; font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.av-lbl small { font-size: 12px; font-weight: 400; text-transform: none; letter-spacing: 0; }
+.av-photos { display: flex; gap: 8px; flex-wrap: wrap; }
+.av-photo { position: relative; margin: 0; width: 132px; height: 100px; border-radius: 10px; overflow: hidden; border: 1px solid var(--border); background: var(--panel-2); }
+.av-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.av-badge { position: absolute; left: 6px; bottom: 6px; max-width: calc(100% - 12px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; font-weight: 600; line-height: 16px; color: #fff; background: rgba(0, 0, 0, .62); backdrop-filter: blur(6px); border-radius: 6px; padding: 1px 6px; }
+.av-photo .av-photo-x { position: absolute; top: 5px; right: 5px; background: rgba(0, 0, 0, .55); border-color: transparent; color: #fff; opacity: 0; }
+.av-photo:hover .av-photo-x, .av-photo .av-photo-x:focus-visible { opacity: 1; }
+.av-add { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; width: 112px; height: 100px; border: 1.5px dashed var(--border); border-radius: 10px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.av-add:hover, .av-add.over { border-color: var(--accent); color: var(--text); }
+.av-who { display: flex; gap: 6px; flex-wrap: wrap; }
+.av-person { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 92px; padding: 4px 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; cursor: pointer; }
+.av-person b { font-weight: 500; margin-top: 3px; }
+.av-person small { font-size: 11px; }
+.av-person.on { color: var(--text); }
+.av-person.on b { font-weight: 650; }
+.av-face { position: relative; width: 68px; height: 68px; border-radius: 50%; border: 2px solid var(--border); background: var(--panel-2); }
+.av-face img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; display: block; }
+.av-person:hover .av-face { border-color: color-mix(in srgb, var(--text) 30%, var(--border)); }
+.av-person.on .av-face { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 35%, transparent); }
+.av-check { position: absolute; right: -2px; bottom: -2px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center; background: var(--primary); color: #fff; border: 2px solid var(--panel); }
+.av-check svg { width: 11px; height: 11px; stroke-width: 3.4; }
+.av-consent { display: flex; align-items: center; gap: 9px; font-size: 13px; cursor: pointer; }
+.av-consent input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
+.av-note { margin: 0; font-size: 12.5px; line-height: 17px; color: var(--muted); }
+.av-sheet .sheet-acts { margin-top: 2px; padding-top: 14px; border-top: 1px solid var(--border); }
+/* A1 · calm avatar card: portrait large, side view and full body small; name and use under it; ≤2 buttons + ⋯ */
+.cards.avatars { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.av-card { display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.av-card.draft { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+.av-refs { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 3px; height: 236px; background: var(--panel-2); }
+.av-refs > :first-child { grid-row: 1 / 3; }
+.av-refs.n1 { grid-template-columns: 1fr; }
+.av-refs.n2 > :nth-child(2) { grid-row: 1 / 3; }
+.av-refs figure { position: relative; margin: 0; min-height: 0; }
+.av-refs img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
+.av-refs .av-badge.left { left: 8px; bottom: 8px; }
+.av-refs .av-badge.right { left: auto; right: 6px; bottom: 6px; }
+.av-badge.weak { background: rgba(120, 70, 0, .85); }
+.av-skel { position: relative; display: grid; place-items: end start; min-height: 0; background: linear-gradient(100deg, var(--panel-2) 30%, color-mix(in srgb, var(--text) 5%, var(--panel-2)) 50%, var(--panel-2) 70%); }
+.av-skel.mid { place-items: center; }
+.av-skel small { margin: 8px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.av-body { display: flex; flex-direction: column; gap: 10px; padding: 13px 14px 14px; }
+.av-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.av-id { min-width: 0; }
+.av-name { margin: 0; font-size: 16px; line-height: 22px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.av-rename { width: 100%; font-size: 15px; font-weight: 650; padding: 1px 6px !important; }
+.av-meta { margin: 0; font-size: 12px; line-height: 17px; color: var(--muted); }
+.av-nolock { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+.av-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.av-card .bar { height: 6px; }
+/* A4 · empty state: the kit's empty state, two-choice-tiles variant */
+.empty-state.av-empty { max-width: 680px; margin-top: 60px; gap: 14px; }
+.av-empty .empty-pics { margin-bottom: 10px; align-items: center; }
+.av-empty .empty-pics img { width: 84px; height: 104px; border: 0; opacity: .55; }
+.av-empty .empty-pics img:first-child { transform: rotate(-6deg); }
+.av-empty .empty-pics img:last-child { transform: rotate(6deg); }
+.av-empty .empty-pics img:nth-child(2) { position: relative; z-index: 1; width: 96px; height: 120px; opacity: 1; box-shadow: 0 12px 30px #0008; }
+.av-empty .empty-pics img + img { margin-left: -6px; }
+.av-empty h2 { font-size: 20px; }
+.av-empty > p:not(.empty-foot) { max-width: 470px; }
+.av-empty .empty-acts { gap: 16px; margin-top: 14px; flex-wrap: nowrap; }
+.av-choice { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 300px; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel); color: var(--muted); font-size: 13px; line-height: 18px; text-align: left; cursor: pointer; transition: border-color .15s; }
+.av-choice:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.av-choice b { color: var(--text); font-size: 15px; line-height: 20px; }
+.av-choice-ic { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 10px; background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+.av-choice-cta { margin-top: 4px; color: var(--accent); font-size: 12.5px; font-weight: 600; }
+.av-choice-cta kbd { font: inherit; margin-left: 4px; }
+.av-empty .empty-foot { margin-top: 6px; }
+.av-empty .empty-foot a { color: var(--accent); }
+/* A3 · People picker on Image and Video: faces with names, a check on who is in, + New; Lock the face as a switch row */
+.av-picks { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-start; }
+.av-pick { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 62px; padding: 2px 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
+.av-pick-f { position: relative; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; border: 2px solid transparent; }
+.av-pick-f img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; border-radius: 50%; display: block; }
+.av-pick-n { max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-pick:hover { color: var(--text); }
+.av-pick:hover .av-pick-f { border-color: color-mix(in srgb, var(--text) 25%, transparent); }
+.av-pick.on { color: var(--text); font-weight: 600; }
+.av-pick.on .av-pick-f { border-color: var(--focus); }
+.av-pick .av-check { right: -4px; bottom: -4px; }
+.av-pick:disabled { opacity: .45; cursor: not-allowed; }
+.av-pick.add .av-pick-f { border: 1.5px dashed var(--border); color: var(--muted); }
+.av-pick.add:hover .av-pick-f { border-color: var(--accent); color: var(--text); }
+.av-lock { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; padding: 8px 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; cursor: pointer; }
+.av-lock a { color: var(--accent); font-size: 12.5px; }
+.av-lock-t { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.av-lock a { text-align: right; }
+.av-tip { display: inline-grid; color: var(--muted); cursor: help; }
+.av-tip svg { width: 15px; height: 15px; }
+.av-lock .switch { width: 34px; height: 20px; }
+.av-lock .switch i::after { width: 14px; height: 14px; }
+.av-lock .switch input:checked + i { background: var(--primary); }
+.av-lock .switch input:checked + i::after { transform: translateX(14px); }
+.av-lock:has(input:focus-visible) .switch i { outline: 2px solid var(--focus); outline-offset: 2px; }
+.scene-well { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; transition: border-color .15s; }
+.scene-well:focus-within { border-color: var(--accent); }
+.scene-tokens { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 11px 0; }
+.scene-well textarea { border: 0; background: none; padding-top: 6px; }
+.token { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px 0 2px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--text); font-size: 13px; font-weight: 600; }
+.token img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; object-position: 50% 20%; }
+.av-acts .bt-quiet { padding: 0 6px; }
+.av-card.draft .av-acts { gap: 4px; }
+.av-card { container-type: inline-size; }
+@container (max-width: 330px) { .av-card.draft .av-acts .bt svg { display: none; } } /* Keep / Draw again / Someone else stay on one line at 1280 */

@@ -276,6 +276,7 @@ def test_group_photos_ask_which_person_then_draw_a_draft(monkeypatch, seen):
     monkeypatch.setattr(avatars.models, "is_installed", lambda m: m.id != "birefnet" and real(m))  # the fake engine writes no PNG
     found = client.post("/api/avatars/detect", json={"photos": [one, two]}).json()
     assert [p["photos"] for p in found["people"]] == [2, 2, 1]  # a and b are in both photos, c in one
+    assert [p["in"] for p in found["people"]] == [[0, 1], [0, 1], [0]]  # which photos: the sheet labels each photo
     assert all((config.UPLOADS / p["face"]).exists() for p in found["people"])
     pick = found["people"][1]["id"]
     body = client.post("/api/avatars", json={"name": "Picked", "detection": found["detection"], "person": pick}).json()

@@ -1,6 +1,6 @@
 import { state } from "../store.js";
 import { dropZone, h, slider } from "../ui.js";
-import { aspectOf, avatarPicker, fit, generate, goLabel, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames, withStyle } from "./studio.js";
+import { aspectOf, avatarPicker, fit, generate, goLabel, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames, withPeople, withStyle } from "./studio.js";
 import { teamOf } from "../store.js";
 
 const SIZES = { "1:1": [1024, 1024], "4:3": [1184, 880], "3:4": [880, 1184], "16:9": [1360, 768], "9:16": [768, 1360], "2K": [2048, 2048] };
@@ -63,7 +63,7 @@ export function imageView() {
         : av ? `${av} in any scene: describe where, what they wear and do.` : m ? m.description : "Text to image"),
       picker,
       avatarPicker(form, build),
-      h("div", { class: "field" }, h("label", {}, edit ? "What to change" : av ? "Scene" : "Prompt"), prompt,
+      h("div", { class: "field" }, h("label", {}, edit ? "What to change" : av ? "Scene" : "Prompt"), withPeople(form, prompt),
         !edit && promptChips("image", form, SIZES, build, { tries: !av })),
       h("div", { class: "field" }, h("label", {}, av ? "Into a photo (optional)" : "Start from a photo (optional)"), photo),
       !edit && h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),

@@ -1,5 +1,5 @@
 import { dropZone, h, toast } from "../ui.js";
-import { ago, aspectOf, avatarPicker, fit, generate, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames } from "./studio.js";
+import { ago, aspectOf, avatarPicker, fit, generate, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames, withPeople } from "./studio.js";
 import { api, jobsOf, state, subscribe, teamOf } from "../store.js";
 import { button, icon, makeRow, missingModel, modelName, rovingFocus, statusText } from "../kit.js";
 import { openQueue } from "./queue.js";
@@ -207,14 +207,14 @@ export function videoView() {
     const shapes = [form.image && form.aspect && "Original", ...Object.keys(SIZES)].filter(Boolean);
     const lengths = LENGTHS.includes(form.seconds) ? LENGTHS : [...LENGTHS, form.seconds].sort((a, b) => a - b); // a reused 7 s clip keeps its length
     const people = avatarPicker(form, build);
-    const hint = people.querySelector?.('a[href="#avatars"]'); // v14: this screen makes clips, not pictures
-    if (hint) hint.textContent = "Create an avatar to keep the same person in every clip ›";
+    const hint = people.querySelector?.(".av-lbl small"); // v14: this screen makes clips, not pictures
+    if (hint) hint.textContent = hint.textContent.replace("every picture", "every clip");
     body.replaceChildren(...[
       h("header", {}, h("h1", {}, "Video"),
         h("p", { class: "sub" }, av && !form.image ? `${av} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Short clips with sound, from a prompt or a start image.")),
       h("div", { class: "vform", inert: !ready, "aria-disabled": String(!ready) },
         ready && modelPicker("video", Object.assign(form, { onModel: build })),
-        h("div", { class: "field" }, h("label", {}, "Prompt"), prompt, promptChips("video", form, SIZES, build, { style: false })),
+        h("div", { class: "field" }, h("label", {}, "Prompt"), withPeople(form, prompt), promptChips("video", form, SIZES, build, { style: false })),
         h("div", { class: "field" }, h("label", {}, "Start image", h("span", { class: "opt" }, "optional")), startImage(pickImage)),
         people,
         h("div", { class: "field clip" }, h("label", {}, "Clip"),
