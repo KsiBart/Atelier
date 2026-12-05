@@ -291,7 +291,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {} } 
         selected = { id: j.id, i: j.outputs.length, live: hasLive(j) };
         liveImg.classList.remove("ready");
       }
-    if (what === "jobs" || what?.finished) render();
+    if (what === "jobs" || what?.finished || (what === "models" && look.empty)) render(); // a model installed: the stage drops its card
   });
   render();
   const tick = setInterval(render, 60000); // the strip's "2 min" ages move on

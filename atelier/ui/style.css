@@ -733,6 +733,11 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .studio-video .result-caption .cap-rest::before { content: none; }
 .studio-video .result-acts { flex: none; flex-wrap: nowrap; }
 .studio-video .result-acts .grow { display: none; }
+.strip-empty { align-self: flex-end; margin: 0 0 6px; color: var(--muted); font-size: 13px; }
+.vmissing { width: min(520px, 92%); }
+.vmissing .missing-model { padding: 22px 24px; }
+.vmissing .missing-acts { flex-direction: row-reverse; justify-content: flex-start; }
+
 /* Mac-style player (kit.js player): a slim translucent bar inside the clip */
 .player { position: relative; display: grid; }
 .pl-bar { position: absolute; left: 14px; right: 14px; bottom: 14px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 8px; border-radius: 12px; background: rgba(20, 20, 26, .62); backdrop-filter: blur(18px); color: #fff; }

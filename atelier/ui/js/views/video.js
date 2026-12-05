@@ -134,6 +134,7 @@ export function videoView() {
   const foot = makeRow(go);
   const body = h("div", { class: "composer-body" });
   const controls = h("div", { class: "controls pinned vcomposer" }, body, h("div", { class: "composer-foot" }, foot));
+  let missing = null; // the missing-model card, kept so its download progress and focus survive redraws
   const reuse = (job) => {
     restore(form, { ...job.params, avatars: teamOf(job.params), model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
     if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
@@ -206,10 +207,12 @@ export function videoView() {
     const shapes = [form.image && form.aspect && "Original", ...Object.keys(SIZES)].filter(Boolean);
     const lengths = LENGTHS.includes(form.seconds) ? LENGTHS : [...LENGTHS, form.seconds].sort((a, b) => a - b); // a reused 7 s clip keeps its length
     const people = avatarPicker(form, build);
+    const hint = people.querySelector?.('a[href="#avatars"]'); // v14: this screen makes clips, not pictures
+    if (hint) hint.textContent = "Create an avatar to keep the same person in every clip ›";
     body.replaceChildren(...[
       h("header", {}, h("h1", {}, "Video"),
         h("p", { class: "sub" }, av && !form.image ? `${av} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Short clips with sound, from a prompt or a start image.")),
-      h("div", { class: "vform" },
+      h("div", { class: "vform", inert: !ready, "aria-disabled": String(!ready) },
         ready && modelPicker("video", Object.assign(form, { onModel: build })),
         h("div", { class: "field" }, h("label", {}, "Prompt"), prompt, promptChips("video", form, SIZES, build, { style: false })),
         h("div", { class: "field" }, h("label", {}, "Start image", h("span", { class: "opt" }, "optional")), startImage(pickImage)),
@@ -255,12 +258,18 @@ export function videoView() {
       build();
     },
     look: {
+      empty: () => {
+        if (installedVideo().length) return null;
+        const m = state.models.find((x) => x.kind === "video");
+        return m && (missing ??= h("div", { class: "vmissing" }, missingModel({ screen: "Video", model: m, text: "It runs on this Mac. Install it once, then make clips offline." })));
+      },
       busy: busyStage,
       progress: progressCard,
       preview: previewOf,
       meta: (j) => `▶ ${secondsOf(j.params)} s · ${shapeOf(j.params)}`,
       caption: (j) => [plainPrompt(j.params) || "Video", `${secondsOf(j.params)} s`, shapeOf(j.params), j.params.fast ? "Fast" : "Best", modelName(j.model), since(j)],
       player: true,
+      stripEmpty: "Your videos will line up here.",
     },
   });
   root.classList.add("studio-video");

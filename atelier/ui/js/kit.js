@@ -281,7 +281,7 @@ export function missingModel({ screen, model, text } = {}) {
     box.replaceChildren(
       h("h3", {}, `${screen} needs ${m.name}`),
       h("p", {}, text || "It runs on this Mac: one download, then nothing you make leaves it."),
-      s.error && h("p", { class: "err-text" }, friendlyError(s.error).reason),
+      s.error ? h("p", { class: "err-text" }, friendlyError(s.error).reason) : "", // replaceChildren would print "undefined"
       h("div", { class: "missing-acts" },
         button("primary", busy ? `Downloading${got}` : `Install ${m.name} · ${m.size_gb} GB`, { icon: "download", disabled: busy,
           onClick: () => api.install(m.id).catch((e) => toast(e.message, true)) }),
