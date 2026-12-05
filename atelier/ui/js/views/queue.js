@@ -138,9 +138,14 @@ export function openQueue() {
     const waitKey = wait.map((j) => `${j.id}:${j.params.prompt}`).join();
     if (waitKey !== shownWaiting) {
       const focused = document.activeElement?.closest?.(".q-row")?.dataset.id;
+      const before = [...waiting.querySelectorAll(".q-row")].map((r) => r.dataset.id);
       shownWaiting = waitKey;
       waiting.replaceChildren(...(wait.length ? wait.map(row) : [h("p", { class: "muted q-empty" }, "No jobs are waiting.")]));
-      if (focused) waiting.querySelector(`[data-id="${focused}"] .q-grip`)?.focus();
+      if (focused) { // a stopped row is gone: the next row, else the one before, else Close keeps the focus in the drawer
+        const i = before.indexOf(focused), grip = (id) => waiting.querySelector(`[data-id="${id}"] .q-grip`);
+        const id = [focused, ...before.slice(i + 1), ...before.slice(0, i).reverse()].find(grip);
+        (id ? grip(id) : closeBtn).focus();
+      }
     }
     count.textContent = `Waiting · ${wait.length}`;
     cancelAll.disabled = !wait.length;

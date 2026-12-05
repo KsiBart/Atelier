@@ -412,6 +412,7 @@ export function galleryView() {
     const empty = !all.length && !pending.length;
     toolbar.hidden = empty;
     const focused = groups.contains(document.activeElement) && document.activeElement.dataset.id;
+    const before = focused ? tiles().map((t) => t.dataset.id) : [];
     const days = new Map(pending.length ? [["Today", []]] : []);
     for (const j of list) { const d = dayLabel(j.created); days.set(d, [...(days.get(d) || []), j]); }
     groups.replaceChildren(...(empty ? [firstRun()] : !days.size ? [noMatch(all)]
@@ -427,7 +428,11 @@ export function galleryView() {
     if (selecting) picked = new Set([...picked].filter((id) => tileOf(id))); // trashed or filtered away
     syncBar();
     rovingFocus(groups, ".g-tile");
-    const back = (focused && tileOf(focused)) || null;
+    let back = (focused && tileOf(focused)) || null;
+    if (focused && !back) { // its run left (Move to Trash): the next tile takes the focus, else the one before
+      const i = before.indexOf(focused), next = [...before.slice(i + 1), ...before.slice(0, i).reverse()].find((id) => tileOf(id));
+      if (next) { back = tileOf(next); select(next); }
+    }
     if (back) { tiles().forEach((t) => (t.tabIndex = t === back ? 0 : -1)); back.focus({ preventScroll: true }); }
   };
   const off = subscribe((w) => { if (w === "jobs") askOrder(); if (w === "jobs" || w === "models" || w === "avatars" || w === "queue") render(); });

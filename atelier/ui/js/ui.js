@@ -21,7 +21,8 @@ let toastTimer;
 // `action` {label, run}: a button in the toast (Undo), shown for 8 s
 export function toast(text, error = false, action = null) {
   const el = document.getElementById("toast");
-  el.replaceChildren(text, ...(action ? [h("button", { class: "toast-act", onclick: () => { el.className = "toast"; action.run(); } }, action.label)] : []));
+  const back = document.activeElement; // Undo hides the toast: focus goes back where it was, not to a hidden button
+  el.replaceChildren(text, ...(action ? [h("button", { class: "toast-act", onclick: () => { el.className = "toast"; action.run(); if (back?.isConnected && back !== document.body) back.focus(); else document.activeElement?.blur(); } }, action.label)] : []));
   el.className = `toast show${error ? " err" : ""}${action ? " has-act" : ""}`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => { el.className = "toast"; el.querySelector(".toast-act")?.remove(); }, action ? 8000 : error ? 6000 : 2600); // a hidden Undo must not stay reachable
