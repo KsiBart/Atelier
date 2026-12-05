@@ -413,6 +413,7 @@ def run(job, step, progress) -> list[Path]:
     p = job.params
     team_ = [get(i) for i in team(p)]
     lock = p.get("face_lock", True) and config.FEATURES.get("face_lock") and facefusion.is_installed()
+    p["face_lock"] = bool(lock)  # what ran, not what was asked: the iPhone shows "face locked" from it
     notes: list[str] = []
     if job.kind == "image":
         photo = config.UPLOADS / p["edit_image"] if p.get("edit_image") else None

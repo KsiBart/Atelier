@@ -432,3 +432,9 @@ def test_parallel_deletes_of_one_avatar_give_one_200_and_404s(monkeypatch):
     with ThreadPoolExecutor(8) as pool:
         codes = sorted(pool.map(lambda _: loose.delete(f"/api/avatars/{a['id']}").status_code, range(8)))
     assert codes == [200] + [404] * 7
+
+
+def test_the_record_says_face_lock_did_not_run_without_facefusion():
+    a = client.post("/api/avatars", json={"name": "Lock", "photos": [png()]}).json()["avatar"]
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "avatar": a["id"], "face_lock": True}}).json()
+    assert wait(job["id"])["params"]["face_lock"] is False  # no FaceFusion in tests
