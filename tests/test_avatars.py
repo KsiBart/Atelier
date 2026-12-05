@@ -71,8 +71,9 @@ def test_face_lock_and_scores(monkeypatch):
         swapped.append((sources, target))
         out.write_bytes(b"locked")
 
-    def embed(files):
-        return [{"path": str(f), "faces": 1, "embedding": [1.0, 0.0] if "ref-" in str(f) or "uploads" in str(f) else [0.6, 0.8]} for f in files]
+    def embed(files, every_face=False):  # the result's face is only 0.6 alike: it gets locked
+        e = lambda f: [1.0, 0.0] if "ref-" in str(f) or "uploads" in str(f) else [0.6, 0.8]  # noqa: E731
+        return [{"path": str(f), "faces": 1, "embedding": e(f), "all": [{"box": [0, 0, 50, 50], "embedding": e(f)}]} for f in files]
 
     monkeypatch.setattr(facefusion, "is_installed", lambda: True)
     monkeypatch.setattr(facefusion, "swap", swap)
@@ -286,9 +287,11 @@ def test_several_avatars_in_one_picture(monkeypatch, seen):
     # the result shows B on the left (larger) and A on the right; each swap is checked to land on its own face
     calls = []
 
+    weak = {k: [0.6 * x + 0.8 * y for x, y in zip(v, [0.0, 0.0, 1.0])] for k, v in vec.items()}  # 0.6 alike: both get locked
+
     def embed(files, every_face=False):
-        return [{"path": str(f), "faces": 2, "embedding": vec["B"], "box": [0, 0, 60, 60],
-                 "all": [{"box": [0, 0, 60, 60], "embedding": vec["B"]}, {"box": [100, 0, 140, 40], "embedding": vec["A"]}]} for f in files]
+        return [{"path": str(f), "faces": 2, "embedding": weak["B"], "box": [0, 0, 60, 60],
+                 "all": [{"box": [0, 0, 60, 60], "embedding": weak["B"]}, {"box": [100, 0, 140, 40], "embedding": weak["A"]}]} for f in files]
 
     def swap(sources, target, out, progress, **kw):
         calls.append((sources[0].parent.name, kw.get("position")))
@@ -303,7 +306,18 @@ def test_several_avatars_in_one_picture(monkeypatch, seen):
     _, p = seen[-1]
     assert "Image 1 is A, image 2 is B" in p["prompt"] and "Exactly 2 people" in p["prompt"] and len(p["_refs"]) == 2
     assert calls == [(made["A"]["id"], 1), (made["B"]["id"], 0)]  # A on the second-largest face, B on the largest
-    assert done["params"]["identity"] == [{made["A"]["id"]: 1.0, made["B"]["id"]: 1.0}]
+    assert done["params"]["identity"] == [{made["A"]["id"]: 0.6, made["B"]["id"]: 0.6}]
+
+
+def test_a_face_that_already_looks_right_is_not_swapped(monkeypatch):
+    calls = []
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(facefusion, "swap", lambda *a, **kw: calls.append(a))
+    monkeypatch.setattr(avatars, "embed", lambda files, every_face=False: [
+        {"path": str(f), "faces": 1, "embedding": [1.0, 0.0], "box": [0, 0, 50, 50], "all": [{"box": [0, 0, 50, 50], "embedding": [0.8, 0.6]}]} for f in files])
+    a = client.post("/api/avatars", json={"name": "Good", "photos": [png()]}).json()["avatar"]
+    done = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "avatar": a["id"]}}).json()["id"])
+    assert done["state"] == "done" and calls == []  # 0.8 alike: left as drawn
 
 
 def test_photo_edit_with_avatars(monkeypatch, seen):

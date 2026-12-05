@@ -289,10 +289,15 @@ def pair(faces: list[list[float]], team_: list[dict]) -> dict[str, int]:
 
 def _lock_one(team_: list[dict], f: Path, step, progress, enhance: bool, notes: list, video: bool, per_face: bool) -> None:
     """Lock the face(s) in one file, in place. One avatar in a picture of its own: FaceFusion on the largest face (every
-    frame of a video). Several, or a photo with other people in it: one pass per avatar on the face paired with it."""
+    frame of a video). Several, or a photo with other people in it: one pass per avatar on the face paired with it.
+    A picture's face that already looks like its avatar (LOCK_BELOW) is left as drawn: the swap made such faces slightly
+    less alike (0.86 -> 0.85, 2026-12-05) while it lifted weak, small ones (0.66 -> 0.73). Videos drift: always locked."""
     raw = f.with_name(f"{f.stem}.raw{f.suffix}")
     f.replace(raw)
     try:
+        good = set() if video else _good_faces(team_, raw)
+        if not per_face and team_[0]["id"] in good:
+            return
         if not per_face:
             step("facefusion", "facefusion", {"_sources": [str(r) for r in refs(team_[0])], "_target": str(raw), "_out": str(f), "enhance": enhance},
                  progress, outputs=[])
@@ -301,6 +306,8 @@ def _lock_one(team_: list[dict], f: Path, step, progress, enhance: bool, notes: 
         for k, a in enumerate(team_):
             found = embed([work], every_face=True)
             faces = (found[0].get("first_all") if video else found[0].get("all")) if found else []
+            if a["id"] in good:
+                continue
             at = pair([x["embedding"] for x in faces], team_).get(a["id"])
             if at is None:
                 notes.append(f"Face lock: {a['name']} was not found in the picture")
@@ -323,6 +330,17 @@ def _lock_one(team_: list[dict], f: Path, step, progress, enhance: bool, notes: 
         if not f.exists():  # no face found, the content filter, or cancelled: keep the picture as generated
             raw.replace(f)
         raw.unlink(missing_ok=True)
+
+
+LOCK_BELOW = 0.75  # a picture's face at least this like its avatar is not swapped
+
+
+def _good_faces(team_: list[dict], picture: Path) -> set[str]:
+    """The avatars whose face in the picture is already at least LOCK_BELOW alike."""
+    found = embed([picture], every_face=True)
+    faces = [x["embedding"] for x in (found[0].get("all") or [])] if found else []
+    by_id = {a["id"]: a for a in team_}
+    return {i for i, j in pair(faces, team_).items() if float(np.dot(by_id[i]["embedding"], faces[j])) >= LOCK_BELOW}
 
 
 def _lock_faces(team_: list[dict], files: list[Path], step, progress, start: float, span: float, enhance: bool, notes: list,
