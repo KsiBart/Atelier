@@ -1204,6 +1204,13 @@ def test_extend_stops_at_the_first_try_that_passes_and_cancel_works_between_trie
     mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1"], lambda f, s="": stages.append(s))
     assert seeds == [7, 8] and job.params["extend_tries"] == 2 and job.params["seed"] == 8 and "extend_note" not in job.params
     assert "Checking try 1" in stages
+    guidance = []
+    real = Fake.generate_image
+    monkeypatch.setattr(Fake, "generate_image", lambda self, **kw: (guidance.append(kw["guidance"]), real(self, **kw))[1])
+    seeds.clear()
+    job = types.SimpleNamespace(id="extendturbo", params={"image": "tries-ext.png", "extend": {"shape": "16:9"}, "seed": 7, "steps": 2}, outputs=[])
+    mlx_image.Engine().run(job, models.BY_ID["qwen-image-2.1-turbo"], lambda f, s="": None)
+    assert guidance == [1.0, 1.0] and job.outputs  # Turbo refuses guidance 4: a retry there only changes the seed
 
     def cancel_on_second(f, s=""):
         if s.startswith("Checking try 1"):

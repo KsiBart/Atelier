@@ -36,6 +36,7 @@ CONFIGS = {
     "qwen-image-2.1": ModelConfig.qwen_image_21,
     "qwen-image-2.1-turbo": ModelConfig.qwen_image_21_turbo,
 }
+NO_CFG = {"qwen-image-2.1-turbo"}  # mflux's Turbo scheduler refuses any guidance but 1: an extend retry there only changes the seed
 
 
 _FIT = np.load(Path(__file__).with_name("qwen_preview.npz"))  # scripts/fit_preview.py: 64 latent channels -> 4x4 RGB
@@ -168,7 +169,7 @@ class Engine:
             best = None
             for k in range(tries):
                 cb = _Progress(progress, i * tries + k, count * tries, job, f"Try {k + 1} of {tries}" if src else None)
-                retry = k > 0 and guidance <= 1
+                retry = k > 0 and guidance <= 1 and model.id not in NO_CFG
                 qwen.callbacks.register(cb)
                 try:
                     result = qwen.generate_image(
