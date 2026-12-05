@@ -1065,7 +1065,7 @@ async def enhance_prompt(request: Request):
     try:  # a slow helper must not stall the event loop
         return await asyncio.get_running_loop().run_in_executor(_HELPER_POOL, prompt_helper.enhance, kind, prompt)
     except prompt_helper.HelperError as e:
-        return JSONResponse({"detail": e.message, "state": e.state}, status_code=e.status)
+        return JSONResponse({"detail": e.message, "state": e.state, **e.extra}, status_code=e.status)
 
 
 def _restart_soon():

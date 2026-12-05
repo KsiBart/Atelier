@@ -39,7 +39,8 @@ const wait = (s) => (s >= 120 && s % 60 === 0 ? `${s / 60} min` : `${s} s`);
 const STATES = {
   no_model: { title: "No model loaded", pill: ["No model", "warn"], acts: ["again", "settings"] },
   unreachable: { title: "Can't reach the helper", pill: ["Unreachable", "err"], acts: ["again", "settings"] },
-  timeout: { title: () => `No answer in ${wait(setting("prompt_helper_timeout"))}`, pill: ["Timed out", "err"], acts: ["again", "keep"] },
+  // timeout: the wait the server used, sent with its answer (this page's copy of the setting can be stale)
+  timeout: { title: (s) => `No answer in ${wait(s.wait ?? setting("prompt_helper_timeout"))}`, pill: ["Timed out", "err"], acts: ["again", "keep"] },
   blocked: { title: "Not used", pill: ["Blocked", "err"], acts: ["keep", "again"] },
   off: { title: "The prompt helper is off", pill: ["Off", "neutral"], acts: ["settings", "keep"] },
   error: { title: "The helper's answer can't be used", pill: ["Error", "err"], acts: ["again", "settings"] },
@@ -97,7 +98,7 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
     clearInterval(tick);
     const again = card.contains(document.activeElement) || document.activeElement === btn || document.activeElement === document.body;
     // the card comes from `state`, never the status code; no state and no text (a bad request) is an error
-    draw(body.state || typeof body.enhanced !== "string" ? { state: STATES[body.state] ? body.state : "error", detail: body.detail || "No answer." } : { state: "done", ...body }, again);
+    draw(body.state || typeof body.enhanced !== "string" ? { state: STATES[body.state] ? body.state : "error", detail: body.detail || "No answer.", wait: body.wait } : { state: "done", ...body }, again);
   }
 
   function draw(s, focusIn) {
@@ -127,7 +128,7 @@ export function enhancer(kind, { get, set, model, hidden = () => false }) {
       foot = [button("primary", "Use enhanced", { kbd: "⌘↩", onClick: use, attrs: { "data-act": "use" } }), act.keep(true), act.again(false),
         h("span", { class: "enh-note" }, "⌘↩ use · Esc keep mine")];
     } else {
-      head = [typeof st.title === "function" ? st.title() : st.title, st.pill, [hostOf(address)]];
+      head = [typeof st.title === "function" ? st.title(s) : st.title, st.pill, [hostOf(address)]];
       body = h("div", { class: "enh-body" }, h("p", {}, s.detail),
         s.state === "no_model" && h("p", { class: "enh-note" }, `${brandName()} never loads or unloads models in the helper.`));
       foot = st.acts.map((a, i) => act[a](i === 0));

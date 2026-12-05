@@ -145,7 +145,7 @@ def test_timeout(helper):
     config.save_settings({"prompt_helper_timeout": 1})
     Fake.delay = 2
     r = enhance()
-    assert r.status_code == 504 and r.json()["state"] == "timeout"
+    assert r.status_code == 504 and r.json()["state"] == "timeout" and r.json()["wait"] == 1  # the card's title says the wait used
 
 
 def test_blocked_answer_is_not_shown(helper):

@@ -59,9 +59,9 @@ Turn the user's prompt into the one prompt that gives the best clip.
 class HelperError(Exception):
     """A failure the UI shows as it is: status is the HTTP code for the API, state the short machine word."""
 
-    def __init__(self, status: int, state: str, message: str):
+    def __init__(self, status: int, state: str, message: str, **extra):
         super().__init__(message)
-        self.status, self.state, self.message = status, state, message
+        self.status, self.state, self.message, self.extra = status, state, message, extra  # extra: more fields for the API
 
 
 def is_local(address: str) -> bool:
@@ -129,7 +129,7 @@ def _call(address: str, path: str, timeout: float, body: dict | None = None) -> 
     except (TimeoutError, urllib.error.URLError) as e:
         if isinstance(e, TimeoutError) or isinstance(getattr(e, "reason", None), TimeoutError):
             raise HelperError(504, "timeout", f"No answer in {timeout:g} s. The helper may be busy or the model slow: try "
-                                              "again, or allow more time in Settings › Prompt helper.") from None
+                                              "again, or allow more time in Settings › Prompt helper.", wait=timeout) from None
         raise HelperError(502, "unreachable", f"Nothing answers at {_where(address)}. Is the helper server running? Check "
                                               "the address in Settings › Prompt helper.") from None
     except http.client.RemoteDisconnected:  # before the HTTPException and OSError branches: it is both
