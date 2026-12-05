@@ -180,7 +180,11 @@ export function galleryView() {
   };
   const pickAll = (ids) => { if (!selecting) setSelecting(true); ids.forEach((x) => picked.add(x)); syncSel(); };
   // focus moves into Quick Look, so Space or arrows there never reach the tile behind it (Space reopened it)
-  const look = (j, index = 0) => lightbox(j, { index, onReuse: (x) => openInStudio(x, 0) }); // lightbox() focuses its Close
+  // Quick Look walks the Gallery as filtered (G3): ← → the next result, ↑ ↓ a run's files; the tile it ends on is selected
+  const shownJobs = () => tiles().map((t) => state.jobs.get(t.dataset.id)).filter((x) => x && finished(x));
+  const look = (j, index = 0) => lightbox(j, { index, favourite: true, // lightbox() focuses its Close
+    open: { label: openLabel, run: (x, i) => openInStudio(x, i) },
+    walk: { list: shownJobs, label: (x) => dayLabel(x.created), onMove: (x) => { if (!selecting) select(x.id); }, focus: (x) => tileOf(x.id) } });
   groups.addEventListener("pointerdown", () => { pointer = true; setTimeout(() => (pointer = false)); });
   groups.addEventListener("focusin", (e) => { const id = e.target.dataset?.id; if (id && !pointer && !selecting && e.target.matches(".g-tile")) select(id); });
   // drag over empty space to pick tiles (a lasso)
