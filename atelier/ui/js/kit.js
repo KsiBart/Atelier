@@ -355,11 +355,16 @@ const RULES = [ // [test, title, reason when the text is technical, way out]
 const WHAT = { image: "image", video: "video", faceswap: "face swap", upscale: "upscale", remove_background: "background removal", avatar: "avatar" };
 const made = (j) => { const m = j?.model && modelName(j.model), p = j?.params || {}; const x = [m, p.width && p.height && `${p.width}×${p.height}`].filter(Boolean); return x.length ? ` (${x.join(", ")})` : ""; };
 // "Not enough memory to load Qwen-Image 2.1 after waiting 10 minutes. 66 GB needed, 45 GB free. Close other apps, then try again."
-// -> "Waited 10 min for memory; 66 GB needed, 45 GB free. Close…": its own sentence, never cut at the dot in "2.1"
-const memoryReason = (text) => {
+// -> {reason: "Waited 10 min for memory to free up; 21 GB more is needed. Close other apps, …", short: "Waited 10 min; 21 GB more is needed."}:
+// its own sentence, never cut at the dot in "2.1"
+const memoryReason = (text, model) => {
   const waited = /after waiting (\d+) minutes?\.\s*(.*)$/i.exec(text);
-  if (waited) return `Waited ${waited[1]} min for memory; ${waited[2]}`;
-  return text.replace(/^Not enough memory.*?\.\s+(?=[A-Z])/, "");
+  if (!waited) { const r = text.replace(/^Not enough memory.*?\.\s+(?=[A-Z])/, ""); return { reason: r, short: r }; }
+  const gb = /(\d+) GB needed, (\d+) GB free/.exec(waited[2]), more = /(\d+) GB more/.exec(waited[2]);
+  const need = gb ? `${Math.max(1, gb[1] - gb[2])} GB more is needed` : more ? `${more[1]} GB more is needed` : "";
+  if (!need) return { reason: `Waited ${waited[1]} min for memory; ${waited[2]}`, short: `Waited ${waited[1]} min for memory.` };
+  const way = model === "qwen-image-2.1" ? "Close other apps, or use Turbo, which needs less." : "Close other apps, then try again.";
+  return { reason: `Waited ${waited[1]} min for memory to free up; ${need}. ${way}`, short: `Waited ${waited[1]} min; ${need}.` };
 };
 
 export function friendlyError(err, { kind } = {}) {
@@ -371,8 +376,9 @@ export function friendlyError(err, { kind } = {}) {
   const rule = RULES.find(([re]) => re.test(raw));
   if (technical || rule?.[4]) reason = (typeof rule?.[2] === "function" ? rule[2](err) : rule?.[2]) || "Something went wrong. The details are in Settings → About → Logs."; // [4]: our words always
   const model = rule === RULES[0] && err?.model && modelName(err.model); // "Not enough memory for Qwen-Image 2.1"
-  if (rule === RULES[0]) reason = memoryReason(reason) || rule[2]; // the title says it already
-  return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, action: rule?.[3] || null };
+  let short = reason;
+  if (rule === RULES[0]) ({ reason, short } = memoryReason(reason, err?.model)), (reason ||= rule[2]); // the title says it already
+  return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, short: short || reason, action: rule?.[3] || null };
 }
 
 export function errorCard(job, { onRetry, onDismiss, extra = [] } = {}) {
@@ -511,16 +517,18 @@ export function likeness(score) {
 
 const SCREENS = { image: "Image", video: "Video", faceswap: "Face Swap", avatars: "Avatars" };
 export function didntFinish(job) {
-  const { title, reason, action: way } = friendlyError(job);
+  const { title, reason, short, action: way } = friendlyError(job);
   const generic = /didn't finish$/.test(title);
-  const what = kindLabel(job.kind);
-  return { word: "Didn't finish", title, reason, action: way,
-    line: generic ? title : /^(?:Not enough|A model|The disk)/.test(title) ? `${what} didn't finish · ${title[0].toLowerCase()}${title.slice(1)}` : title };
+  const what = kindLabel(job.kind), cause = title.replace(/^(Not enough memory) for .*$/, "$1"); // the model is on the card, not in a line
+  return { word: "Didn't finish", title, reason, short, action: way,
+    line: generic ? title : /^(?:Not enough|A model|The disk)/.test(title) ? `${what} didn't finish · ${cause[0].toLowerCase()}${cause.slice(1)}` : title };
 }
 
 export function failedToast(job) {
-  const { line, reason } = didntFinish(job), screen = screenOf(job.kind);
-  toast(reason ? `${line}. ${reason}` : line, true, SCREENS[screen] ? { label: `Open ${SCREENS[screen]}`, run: () => (location.hash = screen) } : null);
+  const { line, short } = didntFinish(job), screen = screenOf(job.kind), prompt = job.params?.prompt || "";
+  const body = h("span", { class: "toast-failed" }, h("span", { class: "tf-ic", html: ICONS.alert }),
+    h("span", {}, h("b", {}, line), (short || prompt) && h("small", { title: [short, prompt].filter(Boolean).join(" ") }, [short, prompt].filter(Boolean).join(" "))));
+  toast(body, true, SCREENS[screen] ? { label: `Open ${SCREENS[screen]}`, run: () => (location.hash = screen) } : null);
 }
 
 // Older records say "Face lock skipped: …" or "Face lock: Tomas was not found in the picture"
