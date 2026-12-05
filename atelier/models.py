@@ -45,7 +45,7 @@ CATALOG: list[Model] = [
         description="Best quality. Photoreal, sharp text, follows long prompts.",
         repo="Qwen/Qwen-Image-2.1",
         size_gb=33.1,
-        peak_gb=54,  # editing a photo; text to image ~46
+        peak_gb=94,  # extend (Turbo, 2026-12-05 footprint peak); editing a photo 86, text to image 1024² 73
         defaults={"steps": 40, "guidance": 1.0, "width": 1024, "height": 1024},
         license_url="https://huggingface.co/Qwen/Qwen-Image-2.1",
     ),
