@@ -204,7 +204,7 @@ def test_helper_calls_the_client_gave_up_on_leave_threads_for_uploads_and_jobs(m
     from atelier import server
 
     release = threading.Event()
-    monkeypatch.setattr(prompt_helper, "enhance", lambda kind, prompt: release.wait(10) and {"enhanced": prompt})
+    monkeypatch.setattr(prompt_helper, "enhance", lambda kind, prompt, hint=None: release.wait(10) and {"enhanced": prompt})
 
     async def receive():
         return {"type": "http.request", "body": b'{"kind": "image", "prompt": "a red bicycle"}'}
@@ -239,7 +239,7 @@ def test_enhance_calls_given_up_on_never_hold_back_the_settings_test(monkeypatch
     from atelier import server
 
     release = threading.Event()
-    monkeypatch.setattr(prompt_helper, "enhance", lambda kind, prompt: release.wait(10) and {"enhanced": prompt})
+    monkeypatch.setattr(prompt_helper, "enhance", lambda kind, prompt, hint=None: release.wait(10) and {"enhanced": prompt})
     monkeypatch.setattr(prompt_helper, "status", lambda: {"state": "ok"})
 
     async def receive():
@@ -312,3 +312,19 @@ def test_this_macs_own_lan_address_is_local(monkeypatch):
         assert client.get("/api/settings").json()["helper_local"]
     finally:
         config.save_settings({"prompt_helper_url": None})
+
+
+def test_video_hint_reaches_the_helper_and_is_checked(helper):
+    r = client.post("/api/prompts/enhance", json={"kind": "video", "prompt": "a red bicycle by a stone wall, slow camera",
+                                                   "hint": {"camera": "slow push-in", "motion": "natural", "sound": None}})
+    assert r.status_code == 200, r.text
+    system = Fake.seen[-1]["messages"][0]["content"]
+    assert "slow push-in towards the subject" in system and "natural, moderate movement" in system and "sound:" not in system
+    assert Fake.seen[-1]["messages"][1]["content"] == "a red bicycle by a stone wall, slow camera"  # the prompt as written
+    enhance()  # no hint: the system prompt has no choice line
+    assert "The user chose" not in Fake.seen[-1]["messages"][0]["content"]
+    sent = len(Fake.seen)
+    for kind, hint in [("video", {"camera": "zoom"}), ("video", {"lens": "wide"}), ("video", "slow"), ("image", {"camera": "pan"})]:
+        r = client.post("/api/prompts/enhance", json={"kind": kind, "prompt": "a cat", "hint": hint})
+        assert r.status_code == 400 and "hint" in r.json()["detail"], (kind, hint)
+    assert len(Fake.seen) == sent  # a bad hint never reaches the helper

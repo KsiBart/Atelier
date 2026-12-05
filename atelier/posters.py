@@ -33,6 +33,26 @@ def make(video: Path) -> tuple[Path, float | None]:
     return poster, round(seconds, 2) if seconds else None
 
 
+def frame(video: Path, at: float | None = None):
+    """The frame shown at `at` seconds (None: the last frame) as an RGB PIL image; ValueError if there is none."""
+    import av
+
+    with av.open(str(video)) as c:
+        stream = c.streams.video[0]
+        length = float(stream.duration * stream.time_base) if stream.duration else (c.duration / av.time_base if c.duration else None)
+        target = length if at is None else (min(at, length) if length else at)
+        if target and target > 1:  # jump close: a long face swap video is never decoded from its start
+            c.seek(int((target - 1) / stream.time_base), stream=stream, backward=True)
+        best = None
+        for f in c.decode(stream):
+            if at is not None and best is not None and f.time is not None and f.time > target + 1e-3:
+                break
+            best = f
+        if best is None:
+            raise ValueError("no frame")
+        return best.to_image().convert("RGB")
+
+
 def add(job) -> bool:
     """A finished job's video outputs get their posters; params.duration is the first video's length.
     Returns True when params changed. Never fails the job: a video PyAV cannot read keeps a plain tile."""

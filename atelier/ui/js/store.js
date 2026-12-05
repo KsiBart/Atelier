@@ -54,6 +54,7 @@ export const api = {
   reveal: (id) => call("POST", `/api/jobs/${id}/reveal`),
   favourite: async (id, on) => { const job = await call("POST", `/api/jobs/${id}/favourite`, { on }); state.jobs.set(id, job); emit("jobs"); },
   useResult: (id, index = 0) => call("POST", `/api/jobs/${id}/use?index=${index}`),
+  frameOf: (id, index = 0, at = "last") => call("POST", `/api/jobs/${id}/frame?index=${index}&at=${at}`), // a clip's frame as an upload
   save: (id, index) => call("POST", `/api/jobs/${id}/save${index == null ? "" : `?index=${index}`}`),
   prompts: (fresh = false) => (fresh || !promptsCache ? (promptsCache = call("GET", "/api/prompts").catch((e) => { promptsCache = null; throw e; })) : promptsCache),
   savePreset: (body) => call("POST", "/api/prompts/presets", body),

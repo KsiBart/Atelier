@@ -1,13 +1,14 @@
 import { dropZone, h, toast } from "../ui.js";
 import { ago, aspectOf, avatarPicker, fit, generate, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames, withPeople } from "./studio.js";
 import { api, jobsOf, state, subscribe, teamOf } from "../store.js";
-import { button, fmt, icon, makeRow, missingModel, modelName, rovingFocus, statusText, stopButton, waitingIndex } from "../kit.js";
+import { button, didntFinish, fmt, icon, makeRow, missingModel, modelName, rovingFocus, statusText, stopButton, waitingIndex } from "../kit.js";
 import { openQueue } from "./queue.js";
 import { enhancer } from "./enhance.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
 const LENGTHS = [3, 5, 8, 10]; // seconds; [URGENT] fixed steps instead of the 2-10 s slider (ux2 board 2, v1)
-const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatars: [], face_lock: true, vary_expression: true, vary_hair: false };
+const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatars: [], face_lock: true, vary_expression: true, vary_hair: false,
+  from: null }; // from: the start image is a frame of a clip (R2 V4): {label: "Last frame", prompt}
 // "Original": the start image's shape at the pixel count of the model's default size, on LTX's grid (engines.GRID)
 const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
@@ -20,7 +21,8 @@ function rate(fast) {
   if (!runs.length) return DEFAULT_SECONDS[fast ? "fast" : "best"] / BASE;
   return runs.reduce((s, j) => s + (j.finished - j.started) / (j.params.frames * j.params.width * j.params.height), 0) / runs.length;
 }
-const estimate = (fast) => rate(fast) * (form.seconds * form.fps + 1) * form.width * form.height + (form.avatars?.length && !form.image ? 60 : 0);
+const timeOf = (fast) => rate(fast) * (form.seconds * form.fps + 1) * form.width * form.height + (form.avatars?.length && !form.image ? 60 : 0);
+const estimate = (fast) => (fast ? Math.min(timeOf(true), timeOf(false)) : timeOf(false)); // a few slow Fast runs never make Fast read longer than Best
 const about = (s) => (s < 60 ? "under a minute" : `about ${Math.round(s / 60)} min`);
 const approx = (s) => (s < 60 ? "<1 min" : `~${Math.round(s / 60)} min`);
 const clock = (s) => { const t = Math.max(0, Math.floor(s)); return `${(t / 60) | 0}:${String(t % 60).padStart(2, "0")}`; };
@@ -66,23 +68,26 @@ function mark(job) {
 function progressCard(job, { others }) {
   const stop = stopButton(job, { title: job.state === "queued" ? "Take this video out of the queue" : "Stop this video", attrs: { "data-act": "stop" } });
   const queue = (label) => h("button", { class: "link-btn", "data-act": "queue", title: "Open the queue: reorder or stop jobs", onclick: () => openQueue() }, label);
-  if (job.state === "queued") {
-    const all = [...state.jobs.values()];
-    const running = all.filter((j) => j.state === "running");
-    const ahead = all.filter((j) => j.state === "queued" && j.created < job.created).length;
-    const first = running[0];
-    const left = first && first.progress >= 0.03 && first.started ? ((Date.now() / 1000 - first.started) * (1 - first.progress)) / first.progress : null;
-    const after = first ? `Starts after ${statusText(first).split(" · ")[0]}${!ahead && left != null ? `, in ${about(left)}` : ""}` : "Starts when the Mac has room";
+  if (job.state === "queued")
     return h("div", { class: "progress-card vcard", role: "status" },
       h("div", { class: "vcard-head" },
-        h("div", {}, h("h3", {}, `Waiting #${waitingIndex(job)}`), h("p", {}, after)),
+        h("div", {}, h("h3", {}, `Waiting #${waitingIndex(job)}`), h("p", {}, startsAfter(job))),
         stop),
       queue("Queue ›"));
-  }
   const m = mark(job), phase = phaseOf(job), now = Date.now() / 1000;
   const elapsed = job.started ? now - job.started : 0;
   const p = job.progress || 0;
-  const left = phase !== "load" && p >= 0.03 && p < 1 ? (elapsed * (1 - p)) / p : null;
+  const left = leftOf(job);
+  // loading says only loading (R2 V2): how much of the model is in memory, no steps that all read "next"
+  if (phase === "load") {
+    const gb = /(\d+) of (\d+) GB/.exec(job.stage || "");
+    return h("div", { class: "progress-card vcard", role: "status" },
+      h("div", { class: "vcard-head" },
+        h("div", {}, h("h3", {}, `Loading ${modelName(job.model)}`),
+          h("p", {}, gb ? `${gb[1]} of ${gb[2]} GB into memory · the first run after a restart takes longer` : "Reading the model into memory")),
+        others > 0 && queue(`${others} waiting ›`), stop),
+      h("div", { class: "bar load" }, h("i", { style: `width:${gb ? Math.round((gb[1] / gb[2]) * 100) : 0}%` })));
+  }
   const steps = job.params.fast ? [["One pass", ["pass"]], ["Save", ["encode"]]]
     : [["Draft", ["draft"]], ["Upscale", ["upscale"]], ["Refine", ["refine", "encode"]]];
   if (teamOf(job.params).length && !job.params.image) steps.unshift(["Start frame", ["frame"]]);
@@ -101,29 +106,108 @@ function progressCard(job, { others }) {
     return h("li", { class: `vstep ${state_}` }, h("span", { class: "dot", "aria-hidden": "true" }),
       h("div", {}, h("b", {}, name), h("small", {}, sub)), h("span", { class: "sr-only" }, state_ === "done" ? "done" : state_ === "now" ? "in progress" : "to do"));
   });
-  const loading = phase === "load";
   return h("div", { class: "progress-card vcard", role: "status" },
     h("div", { class: "vcard-head" },
       h("div", {},
-        h("h3", {}, loading ? "Loading the video model" : "Making your video"),
-        h("p", {}, loading ? job.stage || "Starting" : [elapsed >= 1 && `${clock(elapsed)} so far`, left != null && `${about(left)} left`].filter(Boolean).join(" · ") || "Starting")),
+        h("h3", {}, "Making your video"),
+        h("p", {}, [elapsed >= 1 && `${clock(elapsed)} so far`, left != null && `${about(left)} left`].filter(Boolean).join(" · ") || "Starting")),
       others > 0 && queue(`${others} waiting ›`), stop),
     h("ol", { class: "vsteps" }, rows),
-    h("div", { class: `bar${loading ? " load" : ""}` }, h("i", { style: `width:${Math.round(p * 100)}%` })));
+    h("div", { class: "bar" }, h("i", { style: `width:${Math.round(p * 100)}%` })));
 }
 
-// The stage while a run has no clip yet (v5): its draft frame or start image at the clip's shape, never the welcome
+// seconds left of a running job from its progress so far, or null (loading, too early to tell)
+function leftOf(job) {
+  const p = job.progress || 0, elapsed = job.started ? Date.now() / 1000 - job.started : 0;
+  return phaseOf(job) !== "load" && p >= 0.03 && p < 1 ? (elapsed * (1 - p)) / p : null;
+}
+// "Starts after Image 1 of 3, in about 1 min": what runs first, and when this one starts if it is next
+function startsAfter(job) {
+  const all = [...state.jobs.values()];
+  const first = all.find((j) => j.state === "running");
+  const ahead = waitingIndex(job) > 1;
+  const left = first && first.progress >= 0.03 && first.started ? ((Date.now() / 1000 - first.started) * (1 - first.progress)) / first.progress : null;
+  return first ? `Starts after ${statusText(first).split(" · ")[0]}${!ahead && left != null ? `, in ${about(left)}` : ""}` : "Starts when the Mac has room";
+}
+
+// A video you are not watching (R2 V2): one slim line above the toolbar of the clip you are, never a card over it.
+// The place in line is the tile's ("Waiting #2" there, "#2" here).
+function slimLine(job) {
+  const n = job.state === "queued" ? waitingIndex(job) : 0, load = job.state === "running" && phaseOf(job) === "load";
+  const text = plainPrompt(job.params), short = text.length > 34 ? `${text.slice(0, 32).trimEnd()}…` : text;
+  const left = leftOf(job);
+  const head = n ? `Next video · Waiting #${n}` : load ? `Loading ${modelName(job.model)}` : "Making a video";
+  const tail = n ? startsAfter(job) : load ? "" : [`${Math.round((job.progress || 0) * 100)}%`, left != null && `${about(left)} left`].filter(Boolean).join(" · ");
+  return h("div", { class: "vline", role: "status" },
+    h("span", { class: "vline-n", "aria-hidden": "true" }, n ? `#${n}` : icon("video")),
+    h("p", {}, h("b", {}, head), short && h("span", { class: "vline-q" }, ` · “${short}”`), tail && ` · ${tail}`),
+    h("button", { class: "link-btn", "data-act": "queue", title: "Open the queue: reorder or stop jobs", onclick: () => openQueue() }, "Queue ›"),
+    stopButton(job, { title: n ? "Take this video out of the queue" : "Stop this video", attrs: { "data-act": "stop" } }));
+}
+
+// The stage while a run has no clip yet (v5): its draft frame or start image at the clip's shape, never the welcome.
+// A run that didn't finish keeps the same frame, dimmed, with its error card on it (R2 V1).
 let busyEl = null;
 function busyStage(job) {
-  const src = previewOf(job), key = `${job.id}|${src}|${job.state}`;
+  const failed = job.state === "error";
+  const src = failed ? (job.params.image ? `/uploads/${encodeURIComponent(job.params.image)}` : null) : previewOf(job), key = `${job.id}|${src}|${job.state}`;
   if (busyEl?.dataset.key === key) return busyEl;
   const { width = 1280, height = 704 } = job.params;
-  const label = draftReady(job) ? `Draft preview · ${width / 2}×${height / 2}` : src ? "Start image" : job.state === "queued" ? "Waiting to start" : job.params.fast ? "The clip shows here when it is done" : "The draft frame shows here";
-  busyEl = h("figure", { class: "busy-frame", "data-key": key, style: `--ar:${width / height}` },
+  const label = failed ? null : draftReady(job) ? `Draft preview · ${width / 2}×${height / 2}` : src ? "Start image" : job.state === "queued" ? "Waiting to start" : job.params.fast ? "The clip shows here when it is done" : "The draft frame shows here";
+  busyEl = h("figure", { class: `busy-frame${failed ? " failed" : ""}`, "data-key": key, "data-notes": "", style: `--ar:${width / height}` },
     src && h("img", { src, alt: "", onerror: (e) => e.target.remove() }),
-    h("figcaption", {}, label));
+    !src && !failed && h("div", { class: "busy-shape" }, icon("video"), `${shapeOf(job.params)} · ${secondsOf(job.params)} s`),
+    label && src && h("figcaption", {}, label));
   return busyEl;
 }
+
+// ---- a run that didn't finish (R2 V1): its own tile and frame, until you remove it -------------------------------
+const removing = new Set(); // runs removed with Undo still possible: hidden here, deleted when the Undo toast goes
+const failedRun = (j) => j.kind === "video" && j.state === "error" && !j.outputs.length && !removing.has(j.id) && !/^Stopped\b/.test(j.error || ""); // a stop is not a failure
+function failTile(j, { sel, pick }) {
+  const why = didntFinish(j), prompt = plainPrompt(j.params) || "Video";
+  return h("div", { class: `thumb fail${sel ? " sel" : ""}`, role: "option", "aria-selected": String(sel), "data-id": j.id, onclick: pick,
+    title: `${why.line} · ${prompt}`, "aria-label": `Didn't finish · ${prompt}` },
+    j.params.image && h("img", { src: `/uploads/${encodeURIComponent(j.params.image)}`, alt: "", onerror: (e) => e.target.remove() }),
+    sel && h("span", { class: "check", "aria-label": "Shown" }),
+    h("span", { class: "fail-mark" }, icon("alert"), "Didn't finish"));
+}
+// Out of memory while another model of this app still holds memory: name it, with the Monitor's own Unload
+const engineModel = (name) => {
+  const ids = state.models.filter((m) => m.engine === name).map((m) => m.id);
+  const last = [...state.jobs.values()].filter((j) => ids.includes(j.model)).sort((a, b) => (b.started || 0) - (a.started || 0))[0];
+  return modelName(last?.model || ids[0]) || name;
+};
+function stillLoaded(job) {
+  if (!/memory/i.test(job.error || "")) return null;
+  const mine = state.models.find((m) => m.id === job.model)?.engine;
+  const others = (state.system?.engines || []).filter((e) => e.name !== mine);
+  if (!others.length) return null;
+  return h("div", { class: "still-loaded" }, others.map((e) => {
+    const name = engineModel(e.name);
+    const row = h("p", {}, h("span", {}, "Still loaded: "), h("b", {}, [name, e.memory && fmt.bytes(e.memory, { memory: true })].filter(Boolean).join(" · ")),
+      button("secondary", "Unload", { compact: true, title: `Free the memory ${name} holds (as Monitor's Unload)`,
+        onClick: () => api.unloadEngine(e.name).then(() => { toast(`${name} unloaded`); row.remove(); }, (err) => toast(`Couldn't unload ${name}: ${err.message}`, true)) }));
+    return row;
+  }));
+}
+
+// The toolbar under a run without a clip (running, waiting or didn't finish): what it is, Reuse settings, Remove
+function runBar(job, { reuse, remove }) {
+  const when = job.state === "error" ? `failed ${since(job)}` : job.state === "queued" ? "waiting" : job.started ? `started ${since({ finished: job.started })}` : "starting";
+  const [first, ...rest] = [plainPrompt(job.params) || "Video", `${secondsOf(job.params)} s`, shapeOf(job.params), job.params.fast ? "Fast" : "Best", modelName(job.model), when].filter(Boolean);
+  return h("div", { class: "result-bar", role: "group", "aria-label": "Run" },
+    h("p", { class: "result-caption", title: job.params.prompt || null }, h("b", {}, first), h("span", { class: "cap-meta" }, rest.join(" · "))),
+    h("div", { class: "result-acts" },
+      button("secondary", "Reuse settings", { icon: "reuse", title: "Put this run's prompt and settings back on the left", onClick: () => reuse(job) }),
+      job.state === "error" && button("secondary", "Remove", { icon: "trash", title: "Remove this run from the strip (Undo in the message)", onClick: () => remove(job) })));
+}
+
+// ⋯ and toolbar icons of a clip (R2 V4): every menu row has one
+const TILES = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>';
+const NEXT = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg>';
+const FRAME = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3 9h18"/></svg>';
+const short = (text, n = 26) => (text.length > n ? `${text.slice(0, n - 2).trimEnd()}…` : text);
 
 const installedVideo = () => state.models.filter((m) => m.kind === "video" && m.status.state === "installed");
 
@@ -137,6 +221,7 @@ export function videoView() {
   const hasClips = () => jobsOf("video").some((j) => j.kind === "video" && j.outputs.length);
   let clipsShown = hasClips();
   const reuse = (job) => {
+    form.from = null;
     restore(form, { ...job.params, avatars: teamOf(job.params), model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
     if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
     const img = form.image;
@@ -152,8 +237,9 @@ export function videoView() {
     if (!installedVideo().length) return foot.setReason("Install a video model first", true);
     if (!go.hasAttribute("aria-busy")) go.disabled = false; // not while generate() adds it to the queue
     const busy = [...state.jobs.values()].some((j) => j.state === "running" || j.state === "queued");
-    why.replaceChildren(`${form.seconds} s · ${form.ratio || shapeOf(form)} · ${busy ? "" : `${form.width}×${form.height} · `}${form.fast ? "Fast" : "Best"} · `,
-      h("b", {}, about(estimate(form.fast))), busy ? " · joins the queue" : " on this Mac"); // one line: the size makes way for the queue
+    const cont = form.image && form.from; // one line: the size makes way for the queue or the continued clip
+    why.replaceChildren(`${form.seconds} s · ${form.ratio || shapeOf(form)} · ${busy || cont ? "" : `${form.width}×${form.height} · `}${form.fast ? "Fast" : "Best"} · `,
+      h("b", {}, about(estimate(form.fast))), cont ? " · continues a clip" : busy ? " · joins the queue" : " on this Mac");
   };
 
   // a segmented control: one tab stop, arrows move, ↩ / Space pick
@@ -178,6 +264,12 @@ export function videoView() {
         h("button", { type: "button", title: x.label, "aria-label": `Use the example ${x.label}`, onclick: async () => {
           try { pickImage((await api.useSample(x.file)).name); } catch (e) { toast(e.message, true); }
         } }, h("img", { src: `assets/samples/${x.file}`, alt: "", loading: "lazy" })))));
+    if (form.image && form.from) // a frame of a clip: say which, and that its shape is kept (R2 V4)
+      return h("div", { class: "start-slot from" }, zone,
+        h("div", { class: "start-side" },
+          h("span", {}, h("b", {}, form.from.label), ` of “${short(form.from.prompt)}”`),
+          h("span", { class: "start-kept" }, `${form.ratio === "Original" ? "Its shape" : form.ratio} kept · `,
+            h("button", { type: "button", class: "link-btn", onclick: () => pickImage(null) }, "Remove"))));
     return h("div", { class: "start-slot" }, zone,
       h("div", { class: "start-side" },
         h("span", {}, form.image ? "Drop another image or " : "Drop an image or ", h("button", { type: "button", class: "link-btn", onclick: () => zone.click() }, "Choose…")),
@@ -205,6 +297,7 @@ export function videoView() {
     // a new start image switches to its own shape; removing it brings back 16:9 if Original was on
     const pickImage = async (n) => {
       form.image = n;
+      form.from = null;
       if (!n && form.ratio === "Original") { form.ratio = "16:9"; [form.width, form.height] = SIZES["16:9"]; }
       if (n) try { form.aspect = await aspectOf(n); original(); } catch { form.aspect = null; } // unreadable here: keep the shape
       if (form.image === n) build();
@@ -256,16 +349,46 @@ export function videoView() {
     else if (w === "avatars") build();
     else if (w === "jobs" || w?.finished) { showFoot(); if (!had && hasClips() !== clipsShown) build(); }
   });
+  // Continue clip (R2 V4): a frame of the clip becomes the start image at the clip's shape; its prompt comes back,
+  // selected, for you to change
+  const playhead = () => document.querySelector(".studio-video .stage video")?.currentTime || 0;
+  const continueFrom = async (job, index, at) => {
+    try {
+      const { name } = await api.frameOf(job.id, index, at === "last" ? "last" : at.toFixed(2));
+      const p = job.params, ratio = Object.keys(SIZES).find((r) => SIZES[r][0] === p.width && SIZES[r][1] === p.height);
+      Object.assign(form, { image: name, aspect: p.width / p.height, prompt: plainPrompt(p), ratio: ratio || "Original",
+        from: { label: at === "last" ? "Last frame" : `Frame at ${clock(at)}`, prompt: plainPrompt(p) || "your clip" } });
+      [form.width, form.height] = ratio ? SIZES[ratio] : [p.width, p.height];
+      build();
+      const box = controls.querySelector("textarea");
+      box?.focus();
+      box?.select();
+    } catch (e) { toast(e.message, true); }
+  };
+  const clipActions = (job, index, a) => ({
+    buttons: [{ label: "Continue clip", icon: NEXT, title: "Start the next clip from this one's last frame; its prompt comes back for you to change", run: () => continueFrom(job, index, "last") }, a.reuse,
+      a.swap && button("secondary", a.swap.label, { icon: a.swap.icon, title: a.swap.title, onClick: a.swap.run, cls: "bt-squeeze" })], // icon only on a narrow canvas
+    more: () => [
+      { label: "Use this frame as start image", icon: FRAME, kbd: clock(playhead()), title: "The frame at the playhead becomes the start image", run: () => continueFrom(job, index, playhead()) },
+      { label: "Continue from the last frame", icon: NEXT, run: () => continueFrom(job, index, "last") },
+      "-", { label: "Show in Gallery", icon: TILES, href: "#gallery" }, a.copy, a.finder],
+  });
   const root = studio("video", controls, {
     onReuse: reuse,
+    actions: clipActions,
     cleanup: () => { off(); recent.cleanup(); enh.cleanup(); },
     overlay: enh.card,
     onInput: (p) => {  // a start image from another screen keeps its own shape
-      Object.assign(form, { image: p.image, aspect: p.aspect });
+      Object.assign(form, { image: p.image, aspect: p.aspect, from: null });
       original();
       build();
     },
     look: {
+      failed: failedRun,
+      failTile,
+      errorNote: stillLoaded,
+      bar: (j) => runBar(j, { reuse, remove: removeRun }),
+      slim: (j) => (j.kind === "video" ? slimLine(j) : null), // another screen's job keeps the card
       empty: () => {
         if (installedVideo().length) return null;
         const m = state.models.find((x) => x.kind === "video");
@@ -281,12 +404,21 @@ export function videoView() {
     },
   });
   root.classList.add("studio-video");
+  // Remove a run that didn't finish: gone from the strip at once, deleted when the Undo toast has gone
+  // shortcut: a window closed within those 8 s keeps the run; a server-side undo would need the job record kept
+  function removeRun(job) {
+    removing.add(job.id);
+    root.render();
+    root.querySelector(".strip .thumb[tabindex='0']")?.focus(); // the button pressed has gone: the keyboard stays in the strip
+    const timer = setTimeout(() => { if (removing.delete(job.id)) api.remove(job.id).catch((e) => toast(e.message, true)); }, 8200);
+    toast("Run removed", false, { label: "Undo", run: () => { clearTimeout(timer); removing.delete(job.id); root.render(); } });
+  }
   return root;
 }
 
 // Avatars → "Use in Video": a clip of that person (a start frame is drawn first)
 export function useAvatarInVideo(id) {
-  Object.assign(form, { avatars: [id], image: null, prompt: "" });
+  Object.assign(form, { avatars: [id], image: null, prompt: "", from: null });
   if (form.ratio === "Original") { form.ratio = "16:9"; [form.width, form.height] = SIZES["16:9"]; }
   location.hash = "video";
 }
