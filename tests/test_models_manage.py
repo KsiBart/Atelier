@@ -84,3 +84,15 @@ def test_reveal_opens_the_models_folder(monkeypatch):
     monkeypatch.setattr("atelier.server.subprocess.run", lambda cmd, **k: opened.append(cmd))
     assert client.post("/api/models/facefusion/reveal").json() == {"ok": True}
     assert opened and opened[0][0] == "open"
+
+
+def test_downloading_says_whether_any_model_is_downloading():
+    model = models.BY_ID["qwen-image-2.1-turbo"]
+    assert not models.downloading()
+    models._progress[model.id] = {"state": "paused", "done": 1, "total": 2}
+    assert not models.downloading()
+    models._progress[model.id] = {"state": "downloading", "done": 1, "total": 2}
+    try:
+        assert models.downloading()  # every window's snapshot carries it: a download started elsewhere shows at once
+    finally:
+        models._progress.pop(model.id)

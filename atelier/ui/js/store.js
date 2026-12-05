@@ -155,6 +155,7 @@ function connect() {
       state.system = msg.items.at(-1) || null;
       emit("system");
     } else if (msg.type === "system") {
+      if (msg.downloading && !state.models.some((m) => m.status.state === "downloading")) api.models().catch(() => {}); // started elsewhere: the poll below takes over
       state.system = msg;
       state.history.push(msg);
       if (state.history.length > 180) state.history.shift();

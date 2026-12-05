@@ -90,7 +90,7 @@ Requests from a web page of another origin are refused, so a website cannot driv
 Websocket
   /api/events                        on connect {"type": "history"} and {"type": "jobs", "items": [every job]}; then
                                      {"type": "job", "job": {...}} on every change, {"type": "deleted", "id"} when a job
-                                     is deleted, and {"type": "system", ...} every second
+                                     is deleted, and {"type": "system", ..., downloading} every second
 Static
   /outputs/..., /uploads/..., and the UI at /
 """
@@ -1253,7 +1253,7 @@ _inboxes: set[asyncio.Queue] = set()
 
 async def _sample_forever():
     while True:
-        snap = {"type": "system", **await asyncio.to_thread(monitor.snapshot), "at": time.time()}
+        snap = {"type": "system", **await asyncio.to_thread(monitor.snapshot), "at": time.time(), "downloading": models.downloading()}
         history.append(snap)
         for inbox in list(_inboxes):
             inbox.put_nowait(snap)

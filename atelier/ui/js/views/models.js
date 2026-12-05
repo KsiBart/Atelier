@@ -348,6 +348,7 @@ export function modelsView() {
     sub.textContent = first ? "Nothing installed yet. Everything runs offline once installed." : "Everything runs offline once installed. Install only what you use.";
     // keep keyboard focus across the progress polls: put it back on the same control after the rows are rebuilt
     const active = document.activeElement, row$ = active?.closest?.(".mdl-row"), at = row$ && [...row$.querySelectorAll("button, a")].indexOf(active);
+    let paused = false;
     if (first) { // rebuilt only when what it says changes: the checkboxes keep their state and focus
       const k = `first:${Math.round(state.system?.ram_total / 2 ** 30) || ""}:${disk ? Math.round(disk.free / 1e9) : ""}`;
       if (shown !== k) body.replaceChildren(...starter().filter(Boolean));
@@ -375,7 +376,8 @@ export function modelsView() {
       if (dk !== diskShown) {
         const had = active?.closest?.(".mdl-disk");
         body.querySelector(".mdl-disk")?.replaceWith(diskBar());
-        if (had) body.querySelector(".mdl-disk button")?.focus();
+        paused = had && active.textContent === "Pause all" && body.querySelector(".mdl-disk button")?.textContent !== "Pause all";
+        if (had && !paused) body.querySelector(".mdl-disk button")?.focus();
       }
       for (const m of state.models) {
         const old = rows.get(m.id), key = rowKey(m);
@@ -386,6 +388,7 @@ export function modelsView() {
         rows.set(m.id, { key: rowKey(m), el });
       }
     }
+    if (paused) ([...body.querySelectorAll(".mdl-row button")].find((b) => b.textContent === "Resume") || body.querySelector(".mdl-disk button"))?.focus(); // after Pause all: a Resume, not Show in Finder
     if (row$ && !row$.isConnected) { // the row now has fewer controls (Remove, Cancel): focus its last one, the ⋯
       const ctl = body.querySelector(`.mdl-row[data-id="${row$.dataset.id}"]`)?.querySelectorAll("button, a") || [];
       (ctl[at] || ctl[ctl.length - 1])?.focus();

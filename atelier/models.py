@@ -327,6 +327,13 @@ def start_download(model: Model) -> None:
     t.start()
 
 
+def downloading() -> bool:
+    """Whether a model is downloading: the every-second snapshot says so, so every window learns of a download started
+    in another window or through the API, not only from its own buttons."""
+    with _lock:
+        return any(p.get("state") == "downloading" for p in _progress.values())
+
+
 def stop_download(model: Model, cancel: bool = False) -> None:
     """Pause (keep the files, Resume goes on) or cancel (remove them) a download; waits a moment for it to stop.
     Cancelling a paused download removes its files too."""
