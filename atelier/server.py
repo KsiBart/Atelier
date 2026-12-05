@@ -307,7 +307,7 @@ async def create_job(request: Request):
     # live updates and every other request keep flowing meanwhile
     try:
         body = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):  # RecursionError: thousands of nested [ [
         raise HTTPException(400, "body: JSON") from None
     return await asyncio.to_thread(_create_job, body)
 
@@ -438,7 +438,7 @@ async def favourite_job(job_id: str, request: Request):
         raise HTTPException(404)
     try:
         body = await request.json()
-    except ValueError:
+    except (ValueError, RecursionError):
         body = None
     if not isinstance(body, dict) or not isinstance(body.get("on"), bool):
         raise HTTPException(400, "body: {on: true|false}")

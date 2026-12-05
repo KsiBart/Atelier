@@ -1459,9 +1459,9 @@ def test_undoing_two_trashes_in_the_order_they_were_made_keeps_the_runs_order(mo
 def test_routes_that_take_a_json_object_say_400_for_any_other_body():
     job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "body"}}).json()["id"])
     routes = (("post", f"/api/jobs/{job['id']}/trash"), ("post", f"/api/jobs/{job['id']}/untrash"), ("post", "/api/prompts/presets"),
-              ("post", "/api/save"), ("put", "/api/queue"))
+              ("post", "/api/save"), ("put", "/api/queue"), ("post", "/api/jobs"), ("post", f"/api/jobs/{job['id']}/favourite"))
     for method, url in routes:
-        for raw in ("1e400", "[" * 5000 + "]" * 5000, "{bad", "[]"):
+        for raw in ("1e400", "[" * 5000 + "]" * 5000, "[" * 100000, '{"a":' * 50000, "{bad", "[]"):
             r = getattr(client, method)(url, content=raw, headers={"content-type": "application/json"})
             assert r.status_code == 400, (url, raw[:10], r.status_code)
 
