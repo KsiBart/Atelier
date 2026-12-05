@@ -8,7 +8,7 @@ import { enhancer } from "./enhance.js";
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
 const LENGTHS = [3, 5, 8, 10]; // seconds; [URGENT] fixed steps instead of the 2-10 s slider (ux2 board 2, v1)
 const form = { model: null, prompt: "", negative_prompt: "", ratio: "16:9", width: 1280, height: 704, seconds: 5, fps: 24, seed: "", image: null, aspect: null, fast: false, avatars: [], face_lock: true, vary_expression: true, vary_hair: false,
-  from: null }; // from: the start image is a frame of a clip (R2 V4): {label: "Last frame", prompt}
+  from: null }; // from: the start image is a frame of a clip (R2 V4): {label: "Last frame", prompt, ratio}
 // "Original": the start image's shape at the pixel count of the model's default size, on LTX's grid (engines.GRID)
 const PIXELS = 1280 * 704, GRID = [64, 256, 1920];
 const original = () => { form.ratio = "Original"; [form.width, form.height] = fit(form.aspect, PIXELS, GRID); };
@@ -140,7 +140,7 @@ function slimLine(job) {
   const tail = n ? startsAfter(job) : load ? "" : [`${Math.round((job.progress || 0) * 100)}%`, left != null && `${about(left)} left`].filter(Boolean).join(" · ");
   return h("div", { class: "vline", role: "status" },
     h("span", { class: "vline-n", "aria-hidden": "true" }, n ? `#${n}` : icon("video")),
-    h("p", {}, h("b", {}, head), short && h("span", { class: "vline-q" }, ` · “${short}”`), tail && ` · ${tail}`),
+    h("p", {}, h("b", {}, head), short && h("span", { class: "vline-q" }, ` · “${short}”`), tail && h("span", { class: "vline-t" }, ` · ${tail}`)),
     h("button", { class: "link-btn", "data-act": "queue", title: "Open the queue: reorder or stop jobs", onclick: () => openQueue() }, "Queue ›"),
     stopButton(job, { title: n ? "Take this video out of the queue" : "Stop this video", attrs: { "data-act": "stop" } }));
 }
@@ -268,7 +268,8 @@ export function videoView() {
       return h("div", { class: "start-slot from" }, zone,
         h("div", { class: "start-side" },
           h("span", {}, h("b", {}, form.from.label), ` of “${short(form.from.prompt)}”`),
-          h("span", { class: "start-kept" }, `${form.ratio === "Original" ? "Its shape" : form.ratio} kept · `,
+          h("span", { class: "start-kept" }, form.ratio === "Original" || form.ratio === form.from.ratio ? `${form.ratio === "Original" ? "Its shape" : form.ratio} kept · `
+            : `${form.ratio}, not the clip's shape · `,
             h("button", { type: "button", class: "link-btn", onclick: () => pickImage(null) }, "Remove"))));
     return h("div", { class: "start-slot" }, zone,
       h("div", { class: "start-side" },
@@ -357,7 +358,7 @@ export function videoView() {
       const { name } = await api.frameOf(job.id, index, at === "last" ? "last" : at.toFixed(2));
       const p = job.params, ratio = Object.keys(SIZES).find((r) => SIZES[r][0] === p.width && SIZES[r][1] === p.height);
       Object.assign(form, { image: name, aspect: p.width / p.height, prompt: plainPrompt(p), ratio: ratio || "Original",
-        from: { label: at === "last" ? "Last frame" : `Frame at ${clock(at)}`, prompt: plainPrompt(p) || "your clip" } });
+        from: { label: at === "last" ? "Last frame" : `Frame at ${clock(at)}`, prompt: plainPrompt(p) || "your clip", ratio: ratio || "Original" } });
       [form.width, form.height] = ratio ? SIZES[ratio] : [p.width, p.height];
       build();
       const box = controls.querySelector("textarea");
