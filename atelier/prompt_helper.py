@@ -91,9 +91,17 @@ def _where(address: str) -> str:
 def _call(address: str, path: str, timeout: float, body: dict | None = None) -> dict:
     req = urllib.request.Request(address + path, data=None if body is None else json.dumps(body).encode(),
                                  headers={"Content-Type": "application/json", "Accept": "application/json"})
+    deadline = time.monotonic() + timeout  # the socket timeout alone restarts with every byte: a slow drip ran on for minutes
     try:
         with _OPENER.open(req, timeout=timeout) as r:
-            return json.loads(r.read() or b"{}")
+            raw = b""
+            while chunk := r.read1(65536):
+                raw += chunk
+                if time.monotonic() > deadline:
+                    raise TimeoutError
+            if r.length:  # read1 stops quietly at a closed connection: still an answer cut off partway
+                raise http.client.IncompleteRead(raw, r.length)
+            return json.loads(raw or b"{}")
     except urllib.error.HTTPError as e:
         try:
             err = json.loads(e.read() or b"{}").get("error")

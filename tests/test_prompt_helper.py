@@ -219,3 +219,11 @@ def test_a_helper_that_closes_without_answering_is_not_called_unreadable(helper)
     Fake.broken = "silent"
     r = enhance()
     assert r.status_code == 502 and "without answering" in r.json()["detail"] and "cannot read" not in r.json()["detail"]
+
+
+def test_the_wait_setting_is_a_deadline_for_the_whole_answer(helper):
+    config.save_settings({"prompt_helper_timeout": 1})
+    Fake.broken = "drip"  # headers at once, then a byte every 0.25 s for 10 s
+    start = time.monotonic()
+    r = enhance()
+    assert r.status_code == 504 and r.json()["state"] == "timeout" and time.monotonic() - start < 3
