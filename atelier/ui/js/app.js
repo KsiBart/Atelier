@@ -7,6 +7,7 @@ import { avatarsView } from "./views/avatars.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
 import { galleryView, modelsView, monitorView } from "./views/pages.js";
+import { readyToast } from "./views/gallery.js";
 import { settingsView } from "./views/settings.js";
 import { openQueue } from "./views/queue.js";
 import { videoView } from "./views/video.js";
@@ -51,7 +52,8 @@ function onFinished(job) {
   else if (job.state === "done" || job.outputs.length) unseen.set(screen, "done");
   else return;
   const what = label(job.kind);
-  toast(job.state === "error" ? `${what} failed` : `${what} ready`, job.state === "error");
+  if (job.state === "error") toast(`${what} failed`, true);
+  else readyToast(job); // with its picture, and Play or Open
 }
 
 const gig = (bytes) => Math.round(bytes / 2 ** 30);

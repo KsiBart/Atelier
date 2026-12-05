@@ -27,6 +27,7 @@ REST
   POST   /api/jobs/{id}/untrash      {undo: token} puts them back in their places (while the app runs) -> job
   POST   /api/jobs/{id}/reveal       shows the output in Finder
   POST   /api/jobs/{id}/save?index=I save dialog (Downloads first), copies output I (or all of them) there -> {"saved": [paths]}
+  POST   /api/save               {ids: [job ids]}: one folder dialog, every file of those runs copied there -> {"saved"}
   GET    /api/queue                  {"waiting": [job ids in the order they will start]} (this copy's queue)
   PUT    /api/queue                  {"waiting": [the same ids, reordered]} -> the new order; 409 when the list is not
                                      exactly the waiting jobs (one started or was added meanwhile). This Mac only
@@ -46,7 +47,7 @@ REST
                                      400 or 422 blocked. warnings: remote address, low memory. This Mac only
   GET|PUT /api/settings              {values, choices, paths, restart_needed, can_pick_folder}
   POST   /api/pick-folder            native folder dialog (app window only) -> {"path"}
-  POST   /api/open/{models|data|logs|prompts} reveal a folder (or your prompts file, created empty) in Finder
+  POST   /api/open/{models|data|logs|outputs|prompts} reveal a folder (or your prompts file, created empty) in Finder
   POST   /api/restart                re-exec the app (applies folder / port changes)
   POST   /api/engines/unload         free all loaded model weights
   GET    /api/hf, POST /api/hf/login {token}, POST /api/hf/logout   Hugging Face account for gated models
@@ -453,7 +454,24 @@ async def save_job(job_id: str, index: int | None = None):
         raise HTTPException(404)
     if save_dialog is None:
         raise HTTPException(501, "the save dialog is only in the app window")
-    files = [config.OUTPUTS / rel for rel in (job.outputs if index is None else [job.outputs[index]])]
+    return await _save_files([config.OUTPUTS / rel for rel in (job.outputs if index is None else [job.outputs[index]])])
+
+
+@app.post("/api/save")
+async def save_jobs(body: dict):
+    """The Gallery's bulk Download: every file of runs `ids` into one folder the user picks."""
+    ids = body.get("ids")
+    if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+        raise HTTPException(400, "ids: a list of job ids")
+    jobs = [queue.jobs.get(i) for i in dict.fromkeys(ids)]
+    if not all(j and j.outputs for j in jobs):
+        raise HTTPException(404, "no such result")
+    if save_dialog is None:
+        raise HTTPException(501, "the save dialog is only in the app window")
+    return await _save_files([config.OUTPUTS / rel for j in jobs for rel in j.outputs])
+
+
+async def _save_files(files: list[Path]) -> dict:
     picked = await asyncio.to_thread(save_dialog, f"{config.BRAND['short_name']}-{files[0].name}" if len(files) == 1 else None)
     if not picked:
         return {"saved": []}
@@ -741,6 +759,10 @@ def open_folder(what: str):
         if not USER_PROMPTS.exists():
             USER_PROMPTS.write_text(json.dumps({"image": [], "video": []}, indent=2) + "\n")
         subprocess.run(["open", "-R", str(USER_PROMPTS)])
+        return {"ok": True}
+    if what == "outputs":  # the Gallery's empty state: where results are saved
+        config.OUTPUTS.mkdir(parents=True, exist_ok=True)
+        subprocess.run(["open", str(config.OUTPUTS)])
         return {"ok": True}
     if what not in ("models", "data", "logs"):
         raise HTTPException(404)
