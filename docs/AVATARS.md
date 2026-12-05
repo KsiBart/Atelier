@@ -102,7 +102,7 @@ Two problems found on the way, both fixed in the app:
 - **FaceFusion could not load hyperswap on Core ML for any video** ("loading model hyperswap_1a_256 failed"; images
   were fine). A plain onnxruntime Core ML session of the same file loads, so it is inside FaceFusion's video path. This
   also hits the Face Swap screen's videos. `facefusion.swap` now runs once more on the CPU when a model fails to load:
-  97 frames in 12–17 s. A lock that still fails keeps the result as generated (`params.face_lock_note` says why).
+  97 frames in 12–17 s. A lock that still fails keeps the result as generated (`params.face_lock_notes` says why, per output; `face_lock_note` is the first), also when FaceFusion writes nothing without an error. Image and Video show it under that picture or clip (*Face not locked on this picture*, with Try again and Show log) and mark its strip tile amber.
 
 ## Design as built
 

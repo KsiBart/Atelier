@@ -48,7 +48,7 @@
 //   didntFinish(job) -> {word, title, reason, action, line}   a failed job on a tile, a drawer row, Monitor, a toast:
 //       word "Didn't finish"; title/reason/action as friendlyError; line "Image didn't finish · not enough memory".
 //   failedToast(job)                         a failure on another screen: line + reason, and "Open <Screen>"
-//   faceLockNote(job) -> "Face not locked · <reason>" | ""     faceLockLine(job) -> <p class="lock-note"> (amber) | null
+//   faceLockNote(job, index?) -> "Face not locked · <reason>" | ""  (index: that output's note)   faceLockLine(job) -> <p class="lock-note"> (amber) | null
 //   waitingIndex(job) -> n                  "Waiting #n": its place among the waiting jobs only (1-based), 0 if not waiting
 //   waitingCount(screen?) -> n              waiting jobs, all or one screen's ("image", "video", "faceswap", "avatars")
 //   stopButton(job, {title, compact, attrs}) -> <button>   the secondary "Stop" with a red ■, for any running or waiting job
@@ -522,8 +522,10 @@ export function failedToast(job) {
 }
 
 // Older records say "Face lock skipped: …" or "Face lock: Tomas was not found in the picture"
-export function faceLockNote(job) {
-  const n = job?.params?.face_lock_note;
+// index: that output's own note (params.face_lock_notes, by index; older jobs have only the run's first note)
+export function faceLockNote(job, index) {
+  const all = job?.params?.face_lock_notes;
+  const n = Array.isArray(all) && index != null ? all[index] : job?.params?.face_lock_note;
   if (!n) return "";
   if (n.startsWith("Face not locked")) return n;
   const found = /^Face lock: (.*)$/.exec(n);

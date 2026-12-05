@@ -1028,6 +1028,16 @@ dialog.sheet::backdrop { background: rgba(0, 0, 0, .45); }
 .saved-tick:empty { display: none; }
 .lock-note { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--warn); font-size: 12.5px; line-height: 18px; }
 .lock-note svg { width: 14px; height: 14px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; }
+/* A1: a result whose face was not locked (studio.js lockCard), and its amber strip badge */
+.lock-card { display: flex; align-items: center; gap: 12px; padding: 9px 12px 9px 14px; border: 1px solid color-mix(in srgb, var(--warn) 55%, var(--border)); border-radius: 10px; background: color-mix(in srgb, var(--warn) 8%, var(--panel)); }
+.lock-card > .ic svg, .lock-card > svg { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--warn); stroke-width: 2; }
+.lock-card p { flex: 1; min-width: 0; margin: 0; font-size: 12.5px; line-height: 17px; color: var(--muted); }
+.lock-card p b { color: var(--text); font-weight: 620; }
+.lock-acts { display: flex; gap: 6px; flex: none; }
+.strip .thumb .badge.badge-warn { background: color-mix(in srgb, #b45309 88%, #000); display: inline-flex; align-items: center; gap: 4px; }
+.badge-warn svg { width: 11px; height: 11px; flex: none; fill: none; stroke: #fff; stroke-width: 2.4; }
+.mon-jobs tr.flash td { animation: mon-flash 1.6s ease-out; }
+@keyframes mon-flash { from { background: color-mix(in srgb, var(--focus) 22%, transparent); } }
 .close-esc kbd { background: none; padding: 0; color: var(--muted); font-weight: 500; }
 .bt-keep, .is-kept { background: var(--keep); color: var(--on-keep); border-color: var(--keep); }
 nav a .nav-count { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px; background: var(--panel-2); border: 1px solid var(--border); color: var(--muted); font-size: 11px; font-weight: 650; line-height: 16px; text-align: center; font-variant-numeric: tabular-nums; }

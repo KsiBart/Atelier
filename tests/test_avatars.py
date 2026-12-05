@@ -204,6 +204,29 @@ def test_failed_lock_keeps_the_result(monkeypatch):
     assert done["params"]["face_lock_note"] == "Face not locked · FaceFusion's content check stopped it"
 
 
+def test_each_picture_says_whether_its_face_was_locked(monkeypatch):
+    runs = iter([True, False, "silent"])  # picture 0 locked, 1 refused by the content check, 2 FaceFusion wrote nothing
+
+    def swap(sources, target, out, progress, **kw):
+        how = next(runs)
+        if how is False:
+            raise RuntimeError(facefusion.stop_reason(3, False))
+        if how is True:
+            out.write_bytes(b"locked")
+
+    monkeypatch.setattr(facefusion, "is_installed", lambda: True)
+    monkeypatch.setattr(facefusion, "swap", swap)
+    monkeypatch.setattr(avatars, "embed", lambda files, every_face=False: [])
+    a = client.post("/api/avatars", json={"name": "Three", "photos": [png()]}).json()["avatar"]
+    done = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1",
+                                               "params": {"prompt": "in a park", "avatar": a["id"], "count": 3}}).json()["id"])
+    assert done["state"] == "done" and len(done["outputs"]) == 3
+    assert done["params"]["face_lock_notes"] == [None, "Face not locked · FaceFusion's content check stopped it",
+                                                 "Face not locked · FaceFusion stopped before it finished"]
+    assert done["params"]["face_lock_note"] == "Face not locked · FaceFusion's content check stopped it"  # the first, as before
+    assert [(config.OUTPUTS / o).read_bytes() for o in done["outputs"]] == [b"locked", b"png", b"png"]
+
+
 def _fake_facefusion(monkeypatch, tmp_path, body):
     fake = tmp_path / "ff.sh"
     fake.write_text("#!/bin/sh\n" + body)

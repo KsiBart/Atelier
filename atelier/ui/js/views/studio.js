@@ -2,7 +2,7 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, errorCard, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
+import { button, errorCard, faceLockNote, icon, ICONS, kindLabel, likeness as inWords, modelName, openMenu, pill, player, resultToolbar, rovingFocus, statusLine, stopButton, trashResult, waitingIndex } from "../kit.js";
 import { newAvatar } from "./avatars.js";
 import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
@@ -112,7 +112,7 @@ const KEYS = { ArrowUp: "↑", ArrowDown: "↓", Backspace: "⌫", Enter: "↩" 
 const combo = (e) => `${e.shiftKey ? "⇧" : ""}${e.altKey ? "⌥" : ""}${e.metaKey ? "⌘" : ""}${KEYS[e.code] || e.code.replace(/^Key|^Digit/, "")}`;
 
 const dismissed = new Set(); // failed jobs whose error card was closed, for this window
-const RETRY_DROP = ["identity", "face_lock_note", "extend_note", "duration", "favourite"]; // written by the run, not settings
+const RETRY_DROP = ["identity", "face_lock_note", "face_lock_notes", "extend_note", "duration", "favourite"]; // written by the run, not settings
 
 export function openInStudio(job, index = 0) {
   toOpen = { job, index };
@@ -246,6 +246,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
         const acts = resultActions(kind, sel, at, onReuse, actions);
         const el = resultToolbar(sel, { index: at, ...acts, caption: look.caption?.(sel, at),
           trash: { run: () => trashResult(sel, at), disabled: busy, title: busy ? "Wait for the run to finish" : null } });
+        const lockNote = lockCard(sel, at);
+        if (lockNote) el.insertBefore(lockNote, el.querySelector(".result-acts"));
         shown.els[0].oncontextmenu = (e) => { e.preventDefault(); el.querySelector("[aria-haspopup=menu]").openAt(e.clientX, e.clientY); };
         tools = { key: toolKey, el, job: sel, index: at, more: acts.more };
       }
@@ -344,6 +346,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
   return root;
 }
 
+const WEAK = 0.6; // the avatar card's own threshold (avatars.WEAK)
 // The strip's label for a result: Edited, or the avatar in it with its likeness (face match 0-1, >0.5 = same person)
 export function badge(j) {
   const p = j.params, team = teamOf(p);
@@ -352,8 +355,48 @@ export function badge(j) {
   // each avatar with its lowest likeness over the run's outputs, in words: "Mira · Strong match"; the numbers in the tooltip
   const low = (id) => Math.min(...(j.outputs.length ? j.outputs : [0]).map((_, i) => likeness(p, i)[id]).filter((x) => x != null));
   const said = team.map((id) => [avatarOf(id)?.name || "Avatar", Number.isFinite(low(id)) ? inWords(low(id)) : null]);
-  return h("span", { class: "badge", title: said.map(([n, w]) => `${n}: ${w ? w.title : "no likeness measured"}`).join("\n") },
-    said.flatMap(([n, w], i) => [i ? " · " : "", n, w && [" ", h("span", { class: `lk lk-${w.tone}` }, w.word)]]));
+  // amber with ⚠ when a picture's face was not locked or looks weak (under WEAK), so the bad one is found from the strip
+  const skipped = j.state === "done" && j.outputs.some((_, i) => faceLockNote(j, i)), weak = team.some((id) => low(id) < WEAK);
+  const tip = said.map(([n, w]) => `${n}: ${w ? w.title : "no likeness measured"}`).join("\n");
+  return h("span", { class: `badge${skipped || weak ? " badge-warn" : ""}`, title: skipped ? `${tip}\nFace not locked on ${j.outputs.length > 1 ? "a picture of this run" : "this picture"}` : tip },
+    (skipped || weak) && icon("alert"), said.flatMap(([n, w], i) => [i ? " · " : "", n, w && [" ", h("span", { class: `lk lk-${w.tone}` }, w.word)]]));
+}
+
+// A1: a picture (or clip) of an avatar whose face was not locked says so under it, with why and a way out. Older runs
+// have one note for the whole run (face_lock_note): it is shown on every picture of that run.
+const LOCK_WHY = [[/content check/i, "FaceFusion's content check refused it"], [/^no face found/i, "No face was found in the picture"],
+  [/not enough memory/i, "There was not enough memory for FaceFusion"], [/was not found in the picture/i, null], [/./, "FaceFusion stopped before it finished"]];
+export function lockCard(job, index) {
+  if (!teamOf(job.params).length || job.state !== "done") return null;
+  const note = faceLockNote(job, index);
+  if (!note) return null;
+  const said = note.replace(/^Face not locked · /, ""), what = job.kind === "video" ? "clip" : "picture";
+  const why = (LOCK_WHY.find(([re]) => re.test(said))[1] || `${said[0].toUpperCase()}${said.slice(1)}`) + `, so it stays as drawn`;
+  const team = teamOf(job.params), score = team.length === 1 ? likeness(job.params, index)[team[0]] : null;
+  const look = score != null && inWords(score);
+  const who = avatarOf(team[0])?.name || "The avatar";
+  const retry = button("secondary", "Try again", { icon: "reuse", compact: true, title: `Draw this ${what} again with a new seed and lock the face`, attrs: { "data-act": "lock-retry" },
+    onClick: async () => {
+      const params = Object.fromEntries(Object.entries(job.params).filter(([k]) => !RETRY_DROP.includes(k) && k !== "seed"));
+      try { await api.submit(job.kind, job.model, job.kind === "image" ? { ...params, count: 1 } : params); toast(`Drawing the ${what} again`); } catch (e) { toast(e.message, true); }
+    } });
+  const log = button("quiet", "Show log", { compact: true, title: "Open this job in Monitor", attrs: { "data-act": "lock-log" }, onClick: () => showInMonitor(job.id) });
+  return h("div", { class: "lock-card", role: "note" }, icon("alert"),
+    h("p", {}, h("b", {}, `Face not locked on this ${what}.`), " ",
+      h("span", { title: look ? look.title : null }, why, look ? ` · ${who}: ${look.word.toLowerCase()}.` : ".")),
+    h("span", { class: "lock-acts" }, retry, log));
+}
+
+// Monitor's jobs list, scrolled to this job's row (its own Show log / details are there)
+function showInMonitor(id) {
+  location.hash = "monitor";
+  let tries = 0;
+  const find = () => {
+    const row = document.querySelector(`.mon-jobs tr[data-id="${id}"]`);
+    if (row) { row.scrollIntoView({ block: "center" }); row.classList.add("flash"); (row.querySelector("button, a") || row).focus?.(); }
+    else if (tries++ < 20) setTimeout(find, 100);
+  };
+  setTimeout(find, 100);
 }
 
 // "People": put up to MAX_TEAM of the same people in the picture (Avatars screen), in the order picked: their faces with
