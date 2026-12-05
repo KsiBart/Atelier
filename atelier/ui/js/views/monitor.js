@@ -14,7 +14,7 @@ const gb = (b) => `${num(b)} GB`;
 const clock = (s) => { const t = Math.max(0, Math.round(s)); return `${(t / 60) | 0}:${String(t % 60).padStart(2, "0")}`; };
 const SCREEN = { image: "Image", video: "Video", faceswap: "Face Swap", avatars: "Avatars" };
 const ENGINE = { mlx_image: "Image engine", ltx_video: "Video engine", facefusion: "Face swap engine", mlx_upscale: "Upscaler", birefnet: "Background remover" };
-const MEM_COLORS = { app: "#a78bfa", other: "#ec4899", system: "#f5a65b66" };
+const MEM_COLORS = { app: "#c4b5fd", other: "#ec4899", system: "#f5a65b66" };
 const WINDOW = 179; // seconds from the oldest to the newest of the server's 180 samples
 const RETRY_DROP = ["identity", "face_lock_note", "extend_note", "duration", "favourite"]; // written by the run, not settings
 const FOLDER = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H9l2 2h7.5A2.5 2.5 0 0 1 21 9.5v7a2.5 2.5 0 0 1-2.5 2.5h-13A2.5 2.5 0 0 1 3 16.5z"/></svg>';
@@ -28,6 +28,17 @@ const running = () => jobsOf().filter((j) => j.state === "running").sort((a, b) 
 const waiting = () => jobsOf().filter((j) => j.state === "queued").sort((a, b) => a.created - b.created);
 // A job whose model can't load yet: "Waiting for memory · 74 GB needed, 40 GB free" (jobs._wait_for_memory)
 export const memWait = (j) => /^Waiting for memory/.test(j.stage || "");
+const MEMORY_WAIT = 600; // jobs.MEMORY_WAIT: then the job stops. shortcut: counted from the job's start, which is when an image or video job's wait begins
+// "Waiting for memory · 74 GB needed, 40 GB free (another copy …)": how much more, and what helps
+function waitInfo(j) {
+  const [, need, free] = /(\d+) GB needed, (\d+) GB free/.exec(j.stage) || [];
+  const more = Math.max(1, need - free || 0), extra = /\((.*)\)/.exec(j.stage)?.[1];
+  const idle = loadedEngines(state.system || {}).filter((e) => e.own && !engineUse(e.name).busy).sort((a, b) => b.own - a.own)[0];
+  const frees = idle && Math.round(idle.own / GB);
+  const help = idle ? `Unloading the idle ${idle.label} frees ${frees} GB${frees >= more ? ", enough to start." : "; closing other apps does the rest."}`
+    : extra ? `${extra[0].toUpperCase()}${extra.slice(1)}: close it, or other apps, to start.` : "Close other apps to start, or stop this job.";
+  return { more, idle, help, stage: j.stage };
+}
 const engineOf = (j) => state.models.find((m) => m.id === j.model)?.engine;
 
 function ago(t) {
@@ -57,7 +68,7 @@ function thumb(j, size = "") {
   if (failed(j)) return h("span", { class: `mon-thumb${size} err`, "aria-hidden": "true" }, icon("alert"));
   const out = j.outputs?.[0];
   const src = out ? (/\.(mp4|mov|webm|m4v|mkv)$/i.test(out) ? `/api/jobs/${j.id}/poster` : mediaUrl(out))
-    : j.state === "running" ? `/api/jobs/${j.id}/preview?s=${encodeURIComponent(j.stage || "")}` : null;
+    : j.state === "running" && !memWait(j) ? `/api/jobs/${j.id}/preview?s=${encodeURIComponent(j.stage || "")}` : null;
   if (!src) return fallback();
   const img = h("img", { class: `mon-thumb${size}`, src, alt: "", loading: "lazy" });
   img.onerror = () => img.replaceWith(fallback());
@@ -112,9 +123,22 @@ function nowCard() {
         stopButton(j, { compact: false })));
     return { title, info, detail, bar, pic, queueBtn, stage: j.stage };
   };
+  const buildWait = (j, w) => {
+    const had = el.contains(document.activeElement); // e.g. the Unload just pressed, which goes away
+    el.classList.add("wait");
+    const acts = [w.idle && button("primary", `Unload ${w.idle.label}`, { icon: EJECT, title: `Frees ${gb(w.idle.own)}; the next job that needs it loads it again`, onClick: () => unloadEngine(w.idle) }),
+      button("secondary", "Queue", { icon: "queue", title: "Open the queue: reorder or stop jobs", onClick: () => openQueue() }), stopButton(j, { compact: false })];
+    el.replaceChildren(h("span", { class: "mon-now-pic" }, thumb(j, " lg")),
+      h("div", { class: "mon-now-body" },
+        h("div", { class: "mon-now-top" }, h("b", { class: "mon-now-title" }, jobTitle(j)), pill("waiting", { tone: "warn", label: "Waiting for memory" }), h("span", { class: "mon-now-info" })),
+        h("p", { class: "mon-now-wait" }, modelName(j.model), " needs ", h("b", {}, `${w.more} GB more`), `. ${w.help}`)),
+      h("div", { class: "mon-now-acts" }, acts.filter(Boolean)));
+    if (had) el.querySelector(".mon-now-acts button")?.focus();
+  };
   const render = () => {
-    const j = running()[0];
+    const j = running().find(memWait) || running()[0];
     if (!j) {
+      el.classList.remove("wait");
       const last = jobsOf().find((x) => x.finished);
       if (shown !== `idle:${last?.id}:${last?.state}`) {
         shown = `idle:${last?.id}:${last?.state}`;
@@ -127,6 +151,13 @@ function nowCard() {
       if (last) el.querySelector(".mon-now-detail").textContent = `The GPU is free for your next job · last one ${failed(last) ? "didn't finish" : "finished"} ${ago(last.finished)}`;
       return;
     }
+    if (memWait(j)) { // m2: a job that can't load its model yet says how much, how long, and the one click that helps
+      const w = waitInfo(j), key = `wait:${j.id}:${w.stage}:${w.idle?.name}`;
+      if (shown !== key) { shown = key; parts = null; buildWait(j, w); }
+      el.querySelector(".mon-now-info").textContent = `${clock(Math.min(MEMORY_WAIT, Date.now() / 1000 - j.started))} of ${MEMORY_WAIT / 60} min, then it stops`;
+      return;
+    }
+    el.classList.remove("wait");
     if (shown !== j.id) { shown = j.id; parts = build(j); }
     const rest = statusText(j).split(" · ");
     const left = /left$/.test(rest.at(-1)) ? rest.pop().replace("~", "about ") : "";
@@ -148,7 +179,7 @@ const low = (free, total) => free / total < 0.1;
 const METRICS = [
   { name: "GPU", smooth: 5, frac: (s) => (s.gpu_util ?? 0) / 100,
     value: (s) => [`${s.gpu_util ?? 0}%`, " busy"],
-    read: (s, job) => { const busy = (s.gpu_util ?? 0) >= 20, k = job && kindLabel(job.kind); return job ? (busy ? `Busy with the ${k} job` : `${k} job: loading or between steps`) : busy ? "Busy with other apps" : "Idle"; } },
+    read: (s, job) => { const busy = (s.gpu_util ?? 0) >= 20, k = job && kindLabel(job.kind); return job && memWait(job) ? `Waiting: the ${k} job can't load yet` : job ? (busy ? `Busy with the ${k} job` : `${k} job: loading or between steps`) : busy ? "Busy with other apps" : "Idle"; } },
   { name: "GPU memory", frac: (s) => (s.gpu_mem_used ?? 0) / s.gpu_limit,
     value: (s) => [gb(s.gpu_mem_used ?? 0), ` of ${num(s.gpu_limit)}`],
     read: (s) => { const free = Math.max(0, s.gpu_limit - (s.gpu_mem_used ?? 0)); return low(free, s.gpu_limit) ? `Running low · ${gb(free)} free` : free / s.gpu_limit > 0.3 ? `Plenty free · ${gb(free)}` : `${gb(free)} free`; } },
@@ -180,7 +211,7 @@ function graphTiles() {
     const end = hist.at(-1)?.at ?? Date.now() / 1000;
     const ran = jobsOf().filter((j) => j.started && (j.finished || end) > end - WINDOW);
     const spans = ran.map((j) => [j.started, j.finished || end]);
-    const job = running()[0];
+    const job = running().find(memWait) || running()[0];
     for (const t of tiles) {
       const [big, small] = t.m.value(s);
       t.value.replaceChildren(big, h("small", {}, small));
@@ -245,37 +276,71 @@ function spark(canvas, samples, frac, spans = [], smooth = 1) {
   ctx.fillStyle = area; ctx.fill();
 }
 
-// ---- m3: the memory split names our engines; Unload sits beside the memory it frees ---------------------------
+// ---- m3: the memory split, one row per loaded engine with Unload beside what it frees --------------------------
+const ENGINE_COLORS = ["#a78bfa", "#8b5cf6", "#7c3aed", "#c084fc", "#6d28d9"];
+// What an engine holds: the model of its latest job (an engine keeps the last model it ran)
+const heldModel = (name) => jobsOf().filter((j) => j.started && engineOf(j) === name).sort((a, b) => b.started - a.started)[0];
+// "busy with the Image job" / "loading for the waiting job" / "idle 6 min": why Unload is (not) there, in words
+function engineUse(name) {
+  const run = running().find((j) => engineOf(j) === name);
+  if (run) return { busy: true, text: memWait(run) ? "loading for the waiting job" : `busy with the ${kindLabel(run.kind)} job` };
+  const last = heldModel(name);
+  const idle = last?.finished && Date.now() / 1000 - last.finished;
+  return { busy: false, text: idle ? `idle ${idle < 60 ? "<1 min" : fmt.duration(Math.round(idle / 60) * 60)}` : "idle" };
+}
+// Loaded engines with the memory each holds. MLX reports one counter for the process: a second MLX engine with the
+// same number shares it, so it is counted once (`shared`).
+function loadedEngines(s) {
+  const seen = new Set();
+  return (s.engines || []).map((e, i) => {
+    const shared = e.memory != null && seen.has(e.memory);
+    if (e.memory != null) seen.add(e.memory);
+    return { ...e, label: ENGINE[e.name] || e.name, color: ENGINE_COLORS[i % ENGINE_COLORS.length], own: shared ? 0 : e.memory || 0, shared, model: heldModel(e.name)?.model };
+  });
+}
+
+function unloadEngine(e) {
+  return api.unloadEngine(e.name).then(() => toast(`${e.label} unloaded${e.own ? ` · ${gb(e.own)} free again` : ""}`))
+    .catch((err) => toast(`Couldn't unload the ${e.label.toLowerCase()}: ${err.message}`, true));
+}
+
 function memoryCard() {
   const total = h("span", { class: "mon-muted" });
   const bar = h("div", { class: "mon-membar", role: "img" });
+  const rows = h("div", { class: "mon-engines" });
   const legend = h("div", { class: "mon-legend" });
-  const acts = h("div", { class: "mon-unload" });
   const el = h("section", { class: "card mon-memory", "aria-labelledby": "mon-mem-h" },
-    h("div", { class: "mon-card-head" }, h("h2", { id: "mon-mem-h" }, "Memory"), total), bar, h("div", { class: "mon-legend-row" }, legend, acts));
-  let shownActs = null;
+    h("div", { class: "mon-card-head" }, h("h2", { id: "mon-mem-h" }, "Memory"), total), bar, rows, legend);
+  let shownRows = null;
   const render = () => {
     const s = state.system;
     if (!s?.memory) return;
-    const m = s.memory, loaded = s.engines || [];
-    const ours = [brandName(), loaded.map((e) => ENGINE[e.name] || e.name).join(", ")].filter(Boolean).join(" · ");
-    const parts = [["app", ours || "This app", m.app], ["other", "Other apps", m.other], ["system", "macOS and cache", m.system]];
+    const m = s.memory, loaded = loadedEngines(s);
+    const held = loaded.reduce((a, e) => a + e.own, 0), app = Math.max(0, m.app - held);
+    const parts = [...loaded.filter((e) => e.own).map((e) => [e.color, e.label, e.own]), [MEM_COLORS.app, brandName(), app],
+      [MEM_COLORS.other, "Other apps", m.other], [MEM_COLORS.system, "macOS and cache", m.system]];
     total.textContent = `${num(s.ram_total)} GB unified · shared by the GPU and apps`;
     bar.setAttribute("aria-label", parts.map(([, n, v]) => `${n} ${gb(v)}`).concat(`Free ${gb(m.free)}`).join(", "));
-    bar.replaceChildren(...parts.map(([k, , v]) => h("span", { style: `width:${(v / s.ram_total) * 100}%;background:${MEM_COLORS[k]}` })));
-    legend.replaceChildren(...parts.map(([k, n, v]) => h("span", {}, h("i", { style: `background:${MEM_COLORS[k]}` }), n, h("b", {}, gb(v)))),
+    bar.replaceChildren(...parts.map(([c, , v]) => h("span", { style: `width:${(v / s.ram_total) * 100}%;background:${c}` })));
+    legend.replaceChildren(...parts.slice(-2).map(([c, n, v]) => h("span", {}, h("i", { style: `background:${c}` }), n, h("b", {}, gb(v)))),
       h("span", {}, h("i", { class: "free" }), "Free", h("b", {}, gb(m.free))));
-    const busy = new Set(running().map(engineOf));
-    const key = loaded.map((e) => `${e.name}:${e.memory != null ? num(e.memory) : ""}:${busy.has(e.name)}`).join();
-    if (key === shownActs) return; // redraw the buttons only on a change, so keyboard focus stays
-    shownActs = key;
-    acts.replaceChildren(...(loaded.length ? loaded.map((e) => {
-      const name = ENGINE[e.name] || e.name;
-      const b = button("secondary", `Unload ${name}${e.memory ? ` · frees ${gb(e.memory)}` : ""}`, { icon: EJECT, compact: true,
-        disabled: busy.has(e.name), title: busy.has(e.name) ? "Busy with a job: unload it when the job is done" : "Free this model's memory; the next job loads it again",
-        onClick: () => api.unloadEngine(e.name).then(() => toast(`${name} unloaded`)).catch((err) => toast(`Couldn't unload ${name}: ${err.message}`, true)) });
-      return b;
-    }) : [h("span", { class: "mon-muted" }, "No model loaded · the next job loads one")]));
+    const uses = loaded.map((e) => engineUse(e.name));
+    const key = JSON.stringify([loaded.map((e) => [e.name, e.own && num(e.own), e.model]), uses, num(app)]);
+    if (key === shownRows) return; // rebuilt only on a change, so keyboard focus stays on an Unload button
+    shownRows = key;
+    const back = rows.contains(document.activeElement) && document.activeElement.dataset.engine;
+    rows.replaceChildren(...loaded.map((e, i) => h("div", { class: "mon-engine" },
+      h("i", { style: `background:${e.color}` }),
+      h("div", { class: "mon-engine-name" }, h("b", {}, e.label), e.model && h("span", { class: "mon-muted" }, ` · ${modelName(e.model)}`)),
+      h("span", { class: "mon-engine-gb" }, e.shared ? "shared" : e.memory != null ? gb(e.memory) : ""),
+      h("span", { class: "mon-muted" }, uses[i].text),
+      h("div", { class: "mon-engine-act" }, button("secondary", e.own && !uses[i].busy ? `Unload · frees ${gb(e.own)}` : "Unload", { icon: EJECT, compact: true,
+        disabled: uses[i].busy, attrs: { "data-engine": e.name }, title: uses[i].busy ? null : "Free this model's memory; the next job loads it again",
+        onClick: () => unloadEngine(e) })))),
+    h("div", { class: "mon-engine" }, h("i", { style: `background:${MEM_COLORS.app}` }),
+      h("div", { class: "mon-engine-name" }, h("b", {}, brandName()), h("span", { class: "mon-muted" }, loaded.length ? " · window and server" : " · window and server · no model loaded, the next job loads one")),
+      h("span", { class: "mon-engine-gb" }, gb(app)), h("span"), h("span")));
+    if (back) rows.querySelector(`[data-engine="${back}"]`)?.focus();
   };
   return { el, render };
 }

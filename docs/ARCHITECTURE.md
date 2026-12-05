@@ -140,7 +140,7 @@ With `keep_models_loaded` on (the default), an engine keeps its weights after a 
 
 **Video (LTX-2.5).** The repo's default transformer is the distilled model: it runs on fixed sigma schedules, unguided, as the model card says. Quality = two stages (8 sigmas at half size, ×2 latent upsample, 3-sigma refine); Fast = one 8-sigma pass at full size. Do not add the repo's distilled LoRA (it is for the full SFT transformer and wrecks the output). Two diffusers 0.43 traps: load with `dtype=` (not `torch_dtype=`) and call `from_pipe(..., dtype=torch.bfloat16)`, or the weights silently become float32 (66 → 182 GB). The decoder works in tiles. Measured on an M5 Ultra: 66 GB loaded, ~72 GB peak; 5 s at 1280×704 in Quality ≈ 53 s.
 
-Monitor → Dashboard shows what each loaded engine holds (`engines.loaded()`, read from MLX / torch without importing them) and has **Unload models**.
+Monitor's Memory card has one row per loaded engine (`engines.loaded()`, read from MLX / torch without importing them): the model it holds, its GB, how long it has been idle and **Unload · frees N GB** (disabled with the reason in words while a job uses it). A job whose model cannot load yet (`jobs._wait_for_memory`, stage "Waiting for memory · N GB needed, M GB free") shows as an amber *Waiting for memory* card on top of Monitor with how much more it needs, how long it has waited of the 10 minutes, and Unload for the largest idle engine; the sidebar job card turns amber with *Free memory ›*.
 
 ## Adding an engine
 
