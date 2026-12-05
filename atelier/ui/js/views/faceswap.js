@@ -1,90 +1,290 @@
-import { api, jobsOf } from "../store.js";
-import { h, isVideo, toast } from "../ui.js";
-import { generate, modelPicker, restore, studio } from "./studio.js";
+import { api, jobsOf, state, subscribe } from "../store.js";
+import { button, icon, kindLabel, makeRow, missingModel, modelName, timeLeft } from "../kit.js";
+import { duration, h, isVideo, mediaUrl, pct, toast } from "../ui.js";
+import { openQueue } from "./queue.js";
+import { ago, generate, modelPicker, restore, studio } from "./studio.js";
 
 const form = { model: "facefusion", source: null, target: null, enhance: true };
-const names = {}; // upload id -> the file's own name, to show under its card
-let samples; // assets/samples/index.json, loaded once
+// upload name -> {label: the file's own name or the example's label, size: bytes, sample: example file}; also sent with
+// the job (source_name, target_name), so a run keeps its names after a restart and in the strip
+const names = {};
+let samples = []; // assets/samples/index.json: fictional people and scenes
+const loaded = fetch("assets/samples/index.json").then((r) => (r.ok ? r.json() : [])).catch(() => []).then((list) => (samples = list));
 
-const ARROW = '<svg viewBox="0 0 24 24"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
-const ADD = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>';
+const CHEVRONS = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6-5 6 5 6M15 6l5 6-5 6"/></svg>';
+const ARROW = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>';
+const SWAP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7h11l-3-3M17 17H6l3 3"/></svg>';
 
-// Face or Target: a card with the picture and its name, "Change" to pick another; a drop target too.
+const KB = 1024, MB = KB * KB;
+const size = (b) => (b >= MB ? `${(b / MB).toFixed(1)} MB` : `${Math.max(1, Math.round(b / KB))} KB`);
+const kindOf = (name) => (isVideo(name) ? "Video" : "Photo");
+export const nameOf = (name) => names[name]?.label || "";
+
+// Face or Target: the picture, its name and kind, "Change" to pick another; drop a file on it too.
 function pickCard({ label, key, accept, empty }) {
   const input = h("input", { type: "file", accept, hidden: true });
   const choose = () => input.click();
-  const set = (name, shown) => { form[key] = name; if (shown) names[name] = shown; build(); };
   const take = async (file) => {
     if (!file) return;
-    preview(URL.createObjectURL(file), file.type.startsWith("video/"), "Uploading…");
+    if (key === "source" && !file.type.startsWith("image/")) return toast("The face needs to be a photo", true);
+    show(URL.createObjectURL(file), file.type.startsWith("video/"), "Uploading…");
     try {
       const { name } = await api.upload(file);
-      set(name, file.name);
+      names[name] = { label: file.name, size: file.size };
+      form[key] = name;
     } catch (e) {
       toast(`Upload failed: ${e.message}`, true);
-      build();
     }
+    build();
   };
   input.onchange = () => take(input.files[0]);
-  const thumb = h("button", { class: "pick-thumb", title: `Choose the ${label.toLowerCase()}`, "aria-label": `${form[key] ? "Change" : "Choose"} the ${label.toLowerCase()}`, onclick: choose });
-  const name = h("span", { class: "pick-name" });
-  const preview = (url, video, text) => {
+  const thumb = h("button", { type: "button", class: "fs-thumb", "data-k": `${key}-pick`, "aria-label": `${form[key] ? "Change" : "Choose"} the ${label.toLowerCase()}`, onclick: choose });
+  const name = h("span", { class: "fs-name" });
+  const show = (url, video, text, meta) => {
     thumb.replaceChildren(video ? h("video", { src: url, muted: true, autoplay: true, loop: true, playsinline: true }) : h("img", { src: url, alt: "" }));
-    name.textContent = text;
+    name.replaceChildren(text, meta ? h("small", {}, meta) : "");
+    name.title = text; // a long file name is cut short beside Change
   };
-  if (form[key]) preview(`/uploads/${encodeURIComponent(form[key])}`, isVideo(form[key]), names[form[key]] || form[key]);
-  else thumb.append(h("span", { class: "pick-empty" }, h("span", { html: ADD }), empty));
-  const card = h("div", { class: "pick-card" },
-    h("div", { class: "pick-label" }, label), input, thumb,
-    h("div", { class: "pick-foot" }, name, form[key] && h("button", { class: "link", onclick: choose }, "Change")));
+  const n = form[key];
+  if (n) show(`/uploads/${encodeURIComponent(n)}`, isVideo(n), nameOf(n) || `Your ${kindOf(n).toLowerCase()}`, [kindOf(n), names[n]?.size && size(names[n].size)].filter(Boolean).join(" · "));
+  else {
+    thumb.append(h("span", { class: "fs-empty" }, icon("plus"), h("span", {}, empty), h("small", {}, "Drop a file or click")));
+    name.append("Nothing chosen");
+    name.classList.add("none");
+  }
+  const card = h("div", { class: "fs-card" },
+    h("div", { class: "fs-label" }, label), input, thumb,
+    h("div", { class: "fs-foot" }, name, n && h("button", { type: "button", class: "fs-link", "data-k": `${key}-change`, "aria-label": `Change the ${label.toLowerCase()}`, onclick: choose }, "Change")));
   card.ondragover = (e) => (e.preventDefault(), card.classList.add("over"));
   card.ondragleave = () => card.classList.remove("over");
   card.ondrop = (e) => { e.preventDefault(); card.classList.remove("over"); take(e.dataTransfer.files[0]); };
   return card;
 }
 
-// One row of ready-made inputs (fictional people): a face fills Face, a scene fills Target
-function examples() {
-  const row = h("div", { class: "field" });
-  (samples ??= fetch("assets/samples/index.json").then((r) => (r.ok ? r.json() : [])).catch(() => [])).then((list) => {
-    const mine = list.filter((x) => x.use.includes("face") || x.use.includes("target"));
-    if (mine.length) row.replaceChildren(h("label", {}, "Or try an example"), h("div", { class: "examples" }, mine.map((x) => {
-      const key = x.use.includes("face") ? "source" : "target";
-      return h("button", { title: `${x.label} · use as the ${key === "source" ? "face" : "target"}`, onclick: async () => {
-        try {
-          const { name } = await api.useSample(x.file);
-          form[key] = name;
-          names[name] = x.label;
-          build();
-        } catch (e) { toast(e.message, true); }
-      } }, h("img", { src: `assets/samples/${x.file}`, alt: x.label, loading: "lazy" }));
-    })));
-  });
-  return row;
+// A ready-made input: a face fills Face, a scene fills Target
+async function useSample(x, key) {
+  try {
+    const { name } = await api.useSample(x.file);
+    names[name] = { label: x.label, sample: x.file };
+    form[key] = name;
+    build();
+  } catch (e) { toast(e.message, true); }
 }
 
-const go = h("button", { class: "btn primary make" }, "Swap face");
-const controls = h("div", { class: "controls" });
+// Examples in two labelled rows, each picture with its caption
+function examples() {
+  if (!samples.length) return null;
+  const row = (title, use, key) => {
+    const list = samples.filter((x) => x.use.includes(use));
+    return list.length > 0 && h("div", { class: "fs-ex-row", role: "group", "aria-label": `Example ${title.toLowerCase()}` },
+      h("span", { class: "fs-ex-k", "aria-hidden": "true" }, title),
+      list.map((x) => {
+        const on = names[form[key]]?.sample === x.file;
+        return h("button", { type: "button", class: `fs-ex${on ? " on" : ""}`, "aria-pressed": String(on), "data-k": `ex-${x.file}`,
+          title: `Use ${x.label} as the ${key === "source" ? "face" : "target"}`, onclick: () => useSample(x, key) },
+          h("img", { src: `assets/samples/${x.file}`, alt: "", loading: "lazy" }), h("span", {}, x.label));
+      }));
+  };
+  return h("div", { class: "fs-examples" }, h("div", { class: "fs-sec" }, "Examples · fictional people"), row("Faces", "face", "source"), row("Scenes", "target", "target"));
+}
+
+const installed = () => state.models.find((m) => m.id === form.model)?.status.state === "installed";
+const setup = () => (installed() ? "ready" : state.models.some((m) => m.id === form.model) ? "missing" : ""); // "": models not loaded yet
+
+// "About 20 s": the last swaps of the same kind on this Mac, else a typical time
+function estimate(video) {
+  const past = jobsOf("faceswap").filter((j) => j.state === "done" && j.started && j.finished && isVideo(j.params.target || "") === video && j.params.enhance === form.enhance).slice(0, 5);
+  const s = past.length ? past.reduce((a, j) => a + j.finished - j.started, 0) / past.length : video ? 90 : form.enhance ? 20 : 15;
+  return s < 60 ? `${Math.max(5, Math.round(s / 5) * 5)} s` : `${Math.round(s / 60)} min`;
+}
+
+// What Swap face will do, or why it can't yet: [line, disabled]
+function why() {
+  const ff = state.models.find((m) => m.id === form.model);
+  const both = form.source && form.target;
+  if (!installed()) return [ff?.status.state === "downloading" ? `FaceFusion is downloading.${both ? "" : " Add a face and a picture meanwhile."}` : `Install FaceFusion first${both ? "." : ", then add a face and a picture."}`, true];
+  if (!form.source && !form.target) return ["Add a face and a photo or video", true];
+  if (!form.source) return ["Add a face", true];
+  if (!form.target) return ["Add a photo or video to put the face in", true];
+  const busy = [...state.jobs.values()].filter((j) => j.state === "running" || j.state === "queued");
+  if (busy.length === 1 && busy[0].state === "running") return [`One ${busy[0].kind === "faceswap" ? "swap" : "job"} is running · this one joins the queue`, false];
+  if (busy.length) return [`${busy.length} ${busy.length === 1 ? "job" : "jobs"} ahead · this one joins the queue`, false];
+  const video = isVideo(form.target);
+  return [`About ${estimate(video)} · ${video ? "video" : "photo"} · the result goes to Gallery`, false];
+}
+
+const go = button("make", "Swap face", { kbd: "⌘↩" });
+const goRow = makeRow(go);
+goRow.classList.add("fs-go");
+const controls = h("div", { class: "controls fs-controls" });
 function build() {
-  const enhance = h("input", { type: "checkbox", checked: form.enhance });
-  enhance.onchange = () => (form.enhance = enhance.checked);
+  const back = document.activeElement?.dataset?.k; // a rebuild keeps keyboard focus on the same control
+  const enhance = h("input", { type: "checkbox", checked: form.enhance, "data-k": "enhance" });
+  enhance.onchange = () => { form.enhance = enhance.checked; goRow.setReason(...why()); };
+  const flip = !form.source && !form.target ? "Add a face or a target first" : isVideo(form.target || "") ? "A video can't be the face" : "";
   controls.replaceChildren(...[
     h("h1", {}, "Face Swap"),
     h("p", { class: "sub" }, "Put a face onto a photo or video. Use your own face or people who agreed to it."),
-    modelPicker("faceswap", form),
-    h("div", { class: "pick-pair" },
+    setup() === "ready" && modelPicker("faceswap", form),
+    setup() === "missing" && missingModel({ screen: "Face Swap", model: form.model, name: "FaceFusion", text: "One 2 GB download. It runs on this Mac only; pictures never leave it." }),
+    h("div", { class: "fs-pair" },
       pickCard({ label: "Face", key: "source", accept: "image/*", empty: "A clear, front-facing photo" }),
-      h("span", { class: "pick-arrow", "aria-hidden": "true", html: ARROW }),
-      pickCard({ label: "Target", key: "target", accept: "image/*,video/*", empty: "The photo or video whose face gets replaced" })),
+      h("button", { type: "button", class: "fs-swap", html: SWAP, "data-k": "flip", title: flip || "Swap Face and Target", "aria-label": "Swap Face and Target", disabled: !!flip,
+        onclick: () => { [form.source, form.target] = [form.target, form.source]; build(); } }),
+      pickCard({ label: "Target", key: "target", accept: "image/*,video/*", empty: "A photo or video" })),
     examples(),
-    h("label", { class: "toggle" }, enhance, "Enhance face detail"),
-    h("div", { class: "sticky-go" }, go),
+    h("label", { class: "fs-toggle" }, enhance, h("span", {}, "Enhance face detail", h("small", {}, "Sharper skin and eyes, about 5 s more"))),
+    goRow,
   ].filter(Boolean));
+  goRow.setReason(...why());
+  if (back && !controls.contains(document.activeElement)) controls.querySelector(`[data-k="${back}"]`)?.focus();
 }
 go.onclick = () => {
-  if (!form.source || !form.target) return toast("Add a face and a target first", true);
-  generate("faceswap", form, { source: form.source, target: form.target, enhance: form.enhance }, go);
+  const [text, off] = why();
+  if (off) return toast(text, true);
+  const p = { source: form.source, target: form.target, enhance: form.enhance };
+  generate("faceswap", form, { ...p, source_name: nameOf(p.source) || null, target_name: nameOf(p.target) || null }, go);
 };
+
+// A run's names come back with it (Reuse, a strip click)
+function remember(p) {
+  for (const k of ["source", "target"]) if (p[k] && p[`${k}_name`] && !names[p[k]])
+    names[p[k]] = { label: p[`${k}_name`], sample: samples.find((x) => x.label === p[`${k}_name`])?.file };
+}
+
+const upload = (name) => `/uploads/${encodeURIComponent(name)}`;
+
+// ---- the result ------------------------------------------------------------------------------------------------
+let current = null; // the result on the canvas and its toolbar: {job, index}
+
+// "768×571 · ": a result's size, read from the file (a swap keeps its target's size)
+const sizes = new Map();
+function dims(path) {
+  const el = h("span", {}, sizes.get(path) || "");
+  const done = (w, hh) => { if (w) { sizes.set(path, `${w}×${hh} · `); el.textContent = sizes.get(path); } };
+  if (!sizes.has(path)) {
+    if (isVideo(path)) { const v = h("video", { preload: "metadata", muted: true }); v.onloadedmetadata = () => done(v.videoWidth, v.videoHeight); v.src = mediaUrl(path); }
+    else { const im = new Image(); im.onload = () => done(im.naturalWidth, im.naturalHeight); im.src = mediaUrl(path); }
+  }
+  return el;
+}
+
+// Copy a picture result to the clipboard (as PNG, the one picture type every app pastes)
+async function copyImage(job, index) {
+  const png = fetch(mediaUrl(job.outputs[index])).then((r) => r.blob()).then(async (blob) => {
+    if (blob.type === "image/png") return blob;
+    const bmp = await createImageBitmap(blob);
+    const c = new OffscreenCanvas(bmp.width, bmp.height);
+    c.getContext("2d").drawImage(bmp, 0, 0);
+    return c.convertToBlob({ type: "image/png" });
+  });
+  try {
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": png })]);
+    toast("Copied");
+  } catch (e) { toast(`Couldn't copy: ${e.message}`, true); }
+}
+
+// The result toolbar (ux2 board 3, "Result toolbar"): two hand-offs, the rest in ⋯ with Move to Trash last, size · model ·
+// time, Download. `a`: the shared actions (studio.js resultActions).
+function actions(job, index, a) {
+  current = { job, index };
+  const caption = [h("span", {}, dims(job.outputs[index]), [modelName(job.model), duration(job)].filter(Boolean).join(" · "))];
+  const finder = { ...a.finder, kbd: "⌥⌘R" };
+  if (isVideo(job.outputs[index] || "")) return { buttons: [a.swap], more: [finder, "-", a.reuse], caption, inline: true };
+  const [extend, pop] = a.extend();
+  return { buttons: [a.animate, a.edit], after: [pop], caption, inline: true,
+    more: [a.up2, a.up4, a.bg, { label: "Extend…", icon: "extend", run: () => extend.openFrom(document.querySelector(".canvas .result-bar [aria-haspopup=menu]")) }, "-",
+      a.refine, { label: "Copy", kbd: "⌘C", run: () => copyImage(job, index) }, finder, "-", a.swap, a.reuse] };
+}
+
+// A strip tile: the face used, "Man, 20s → Hiker" and when, under the picture
+function tile(j) {
+  const p = j.params, busy = j.state === "running" || j.state === "queued";
+  const from = p.source_name || "Face", into = p.target_name || kindOf(p.target || "");
+  const age = ago(j.finished || j.created), when = busy ? (j.state === "queued" ? "Waiting…" : "Swapping…") : age === "now" ? "Just now" : `${age} ago`;
+  return { label: `${from} into ${into} · ${when}`, info: [
+    !busy && p.source && h("img", { class: "fs-face", src: upload(p.source), alt: "", onerror: (e) => e.target.remove() }),
+    h("span", { class: "fs-cap" }, busy ? h("b", {}, when) : [h("b", {}, from), ` → ${into}`, h("br"), when])] };
+}
+
+// ---- before the first result: a worked example in plain words ------------------------------------------------------
+async function tryPair() {
+  const [face, scene] = pair();
+  await useSample(face, "source");
+  await useSample(scene, "target");
+}
+const pair = () => [samples.find((x) => x.use.includes("face")) || { file: "face-1.jpg", label: "Woman, 30s" },
+  samples.find((x) => x.use.includes("target")) || { file: "target-1.jpg", label: "Rainy street" }];
+function emptyStage() {
+  const [face, scene] = pair();
+  const fig = (x, cls, caption) => h("figure", {}, h("img", { class: cls, src: `assets/samples/${x.file}`, alt: "" }), h("figcaption", {}, caption));
+  return h("div", { class: "fs-teach" },
+    h("div", { class: "fs-teach-pair" }, fig(face, "face", "Face"), h("span", { class: "fs-teach-arrow", html: ARROW }), fig(scene, "scene", "Target: a photo or video")),
+    h("h2", {}, "Put one face into another picture"),
+    h("p", {}, "Pick a clear, front-facing face, then the photo or video to put it in. Drop files on either card, or start with an example."),
+    button("secondary", "Try an example pair", { onClick: tryPair, attrs: { "data-act": "fs-try" } }));
+}
+
+// ---- running and waiting ---------------------------------------------------------------------------------------
+const swapName = (p) => `${p.source_name || "the face"} into ${p.target_name || `the ${kindOf(p.target || "").toLowerCase()}`}`;
+const ORD = ["1st", "2nd", "3rd"];
+const nth = (n) => ORD[n - 1] || `${n}th`;
+const stop = (job, act) => button("secondary", "Stop", { icon: "stop", compact: true, title: job.state === "queued" ? "Take this swap out of the queue" : "Stop this swap",
+  attrs: { "data-act": act }, onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) });
+
+// A waiting job's place in line (every screen's jobs) and the job just ahead of it
+// shortcut: orders by creation time, as the queue does until you reorder it in Queue; upgrade by reading /api/queue
+function place(job) {
+  const busy = [...state.jobs.values()].filter((j) => j.state === "running" || j.state === "queued")
+    .sort((a, b) => (b.state === "running") - (a.state === "running") || a.created - b.created);
+  const i = busy.findIndex((j) => j.id === job.id), ahead = busy.slice(0, Math.max(0, i));
+  const last = ahead.at(-1);
+  const of = last && last.state === "running" && (last.params?.count || 1) > 1 ? ` ${Math.min(last.outputs.length + 1, last.params.count)}/${last.params.count}` : "";
+  const engine = ahead.filter((j) => j.model === job.model); // it starts when the swap ahead of it is done
+  const left = engine.length === 1 && engine[0].state === "running" ? timeLeft(engine[0]).replace(/^~(.*) left$/, "starts in about $1") : "";
+  return { n: i + 1, after: last ? `after ${kindLabel(last.kind)}${of}` : "", left };
+}
+
+// The stage while a swap runs or waits: the target dimmed, face → target, the progress and Stop inside the picture
+const busyEls = new Map(); // job id -> {el, update}: kept across redraws so the pictures don't flicker
+function busy(job) {
+  let v = busyEls.get(job.id);
+  if (!v) {
+    const p = job.params, video = isVideo(p.target || "");
+    const pic = (cls) => video ? h("video", { class: cls, src: `${upload(p.target)}#t=0.1`, muted: true, playsinline: true, preload: "metadata" }) : h("img", { class: cls, src: upload(p.target), alt: "" });
+    const title = h("b", { class: "fs-busy-title" }), fill = h("i"), bar = h("div", { class: "fs-busy-bar" }, fill);
+    const left = h("span"), right = h("span"), slot = h("span", { style: "display:contents" });
+    const el = h("div", { class: "fs-busy", role: "status" }, pic("result fs-busy-bg"),
+      h("div", { class: "fs-busy-over" },
+        h("div", { class: "fs-busy-pair", "aria-hidden": "true" }, h("img", { class: "fs-busy-face", src: upload(p.source), alt: "" }), h("span", { html: ARROW }), pic("fs-busy-target")),
+        title, bar, h("div", { class: "fs-busy-meta" }, left, right), slot));
+    v = { el, update: (j) => {
+      const waiting = j.state === "queued", at = waiting ? place(j) : null;
+      title.textContent = `${waiting ? "Waiting to swap" : "Swapping"} ${swapName(j.params)}`;
+      bar.hidden = waiting;
+      fill.style.width = pct(j.progress || 0);
+      left.textContent = waiting ? [`${nth(at.n)} in line`, at.after].filter(Boolean).join(" · ") : j.stage || "Starting";
+      right.textContent = waiting ? at.left : timeLeft(j).replace(/^~/, "about ");
+      if (slot.dataset.state !== j.state) { slot.dataset.state = j.state; slot.replaceChildren(stop(j, "fs-stop")); }
+    } };
+    busyEls.set(job.id, v);
+  }
+  v.update(job);
+  return v.el;
+}
+
+// Under the picture: the next swap in line (or the one running while you look at an older result), never over it
+function line({ sel, running, waiting }) {
+  const onStage = sel && !sel.outputs.length && (sel.state === "running" || sel.state === "queued");
+  const job = onStage ? waiting.filter((j) => j.id !== sel.id).at(-1) : running;
+  if (!job) return null;
+  const at = job.state === "queued" ? place(job) : null;
+  const text = at ? [h("b", {}, `Next swap is ${nth(at.n)} in line`), h("span", { class: "fs-line-meta" }, [at.after, at.left].filter(Boolean).join(" · "))]
+    : [h("b", {}, `Swapping ${swapName(job.params)}`), h("span", { class: "fs-line-meta" }, [pct(job.progress || 0), timeLeft(job)].filter(Boolean).join(" · "))];
+  return h("div", { class: "fs-line", role: "status" }, h("i", { class: `fs-dot${at ? "" : " run"}`, "aria-hidden": "true" }), text, h("span", { class: "grow" }),
+    button("quiet", "Queue", { compact: true, title: "Open the queue: reorder or stop jobs", onClick: () => openQueue(), attrs: { "data-act": "fs-queue" } }),
+    stop(job, "fs-line-stop"));
+}
 
 // Before/after on a picture result: the target as it was under the result, a handle to drag (or arrow keys).
 // The canvas belongs to studio.js and redraws itself, so the result is wrapped again whenever it lands back on the stage.
@@ -98,13 +298,20 @@ function beforeAfter(stage) {
     const job = jobsOf("faceswap").find((j) => j.outputs.includes(path));
     const target = job?.params.target;
     if (!target || isVideo(target)) return;
-    const range = h("input", { type: "range", min: 0, max: 100, value: 50, "aria-label": "Before and after: drag to compare" });
+    const range = h("input", { type: "range", min: 0, max: 100, value: 50, "aria-label": "Before and after", title: "Drag, or ← → to compare; Space flips Before / After",
+      "aria-keyshortcuts": "ArrowLeft ArrowRight Space" });
     wrap = h("div", { class: "before-after", style: "--pos:50%" },
-      h("img", { class: "before", src: `/uploads/${encodeURIComponent(target)}`, alt: "Before", onerror: () => wrap.classList.add("no-before") }),
-      h("span", { class: "ba-line", "aria-hidden": "true" }, h("i", {}, "‹›")),
+      h("img", { class: "before", src: upload(target), alt: "Before", onerror: () => wrap.classList.add("no-before") }),
+      h("span", { class: "ba-line", "aria-hidden": "true" }, h("i", { html: CHEVRONS })),
       h("span", { class: "ba-tag left" }, "Before"), h("span", { class: "ba-tag right" }, "After"),
       range);
-    range.oninput = () => wrap.style.setProperty("--pos", `${range.value}%`);
+    const move = (v) => { range.value = v; range.oninput(); };
+    range.oninput = () => { wrap.style.setProperty("--pos", `${range.value}%`); range.setAttribute("aria-valuetext", `${range.value}% before`); };
+    range.onkeydown = (e) => { // ← → in steps of 5; Space: all Before, again: all After
+      const step = { ArrowLeft: -5, ArrowRight: 5 }[e.key];
+      if (step) { e.preventDefault(); move(Math.max(0, Math.min(100, +range.value + step))); }
+      if (e.key === " ") { e.preventDefault(); move(+range.value === 100 ? 0 : 100); }
+    };
     range.ondblclick = () => img.dispatchEvent(new MouseEvent("dblclick")); // the full-size preview, as on other results
     wrapped.set(img, wrap);
   }
@@ -114,15 +321,32 @@ function beforeAfter(stage) {
 
 export function faceswapView() {
   build();
+  loaded.then(() => controls.isConnected && !controls.querySelector(".fs-examples") && build());
   const root = studio("faceswap", controls, {
-    onReuse: (job) => { restore(form, job.params); build(); },
+    onReuse: (job) => { restore(form, job.params); remember(job.params); build(); },
     onInput: (p) => { form.target = p.target; build(); },
+    actions, tile, busy, line, empty: emptyStage,
   });
+  root.classList.add("fs-studio");
   const stage = root.querySelector(".stage");
   const watch = new MutationObserver(() => beforeAfter(stage));
   watch.observe(stage, { childList: true });
   beforeAfter(stage);
+  let was = setup();
+  const off = subscribe((what) => {
+    if (what === "models" && setup() !== was) { was = setup(); build(); }
+    else if (what === "jobs" || what === "models") goRow.setReason(...why());
+  });
+  const keys = (e) => { // ⌘↩ swaps from anywhere on this screen; ⌘C and ⌥⌘R act on the result shown
+    if (document.querySelector("dialog[open], .menu, .lightbox") || !e.metaKey) return;
+    if (e.key === "Enter") { e.preventDefault(); go.click(); return; }
+    const shown = current && root.querySelector(".result-bar") && !e.target.closest?.("textarea, select, input:not([type=range])");
+    const letter = /^Key[A-Z]$/.test(e.code) ? e.code[3].toLowerCase() : e.key.toLowerCase(); // ⌥ changes e.key ("®")
+    if (shown && e.altKey && letter === "r") { e.preventDefault(); api.reveal(current.job.id).catch((err) => toast(err.message, true)); }
+    else if (shown && !e.altKey && letter === "c" && !getSelection().toString() && !isVideo(current.job.outputs[current.index] || "")) { e.preventDefault(); copyImage(current.job, current.index); }
+  };
+  document.addEventListener("keydown", keys);
   const cleanup = root.cleanup;
-  root.cleanup = () => { watch.disconnect(); cleanup?.(); };
+  root.cleanup = () => { watch.disconnect(); off(); document.removeEventListener("keydown", keys); cleanup?.(); };
   return root;
 }

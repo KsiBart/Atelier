@@ -11,7 +11,6 @@ import { openQueue } from "./queue.js";
 const EMPTY = {
   image: ["Describe an image", "Write a prompt on the left and press Generate. Everything runs on this Mac."],
   video: ["Make a short video", "Write a scene, or add a start image to animate it. Videos include sound."],
-  faceswap: ["Swap a face", "Add a source face and a target image or video. FaceFusion does the rest."],
 };
 
 let toOpen = null; // a result the Gallery asked to open here
@@ -74,15 +73,14 @@ function actionsFor(screen, job, index, onReuse, onGo) {
   };
 }
 
-function resultActions(screen, job, index, onReuse) {
+// actions(job, index, a): a screen's own buttons and ⋯ items from these (Face Swap); a.extend() -> [button, popover].
+function resultActions(screen, job, index, onReuse, actions) {
   const video = isVideo(job.outputs[index] || "");
-  const a = actionsFor(screen, job, index, onReuse);
+  const a = { ...actionsFor(screen, job, index, onReuse), extend: () => extendButton(job, index) };
+  if (actions) return actions(job, index, a);
   if (video && screen === "video") return { buttons: [a.reuse, a.swap], more: [{ label: "Show in Gallery", href: "#gallery" }, a.copy, a.finder] }; // ux2 board 2 (v9)
   if (video) return screen === "faceswap" ? { buttons: [a.swap], more: [a.finder, a.reuse] } : { buttons: [a.reuse, a.swap], more: [a.finder, a.copy] };
   const [extend, pop] = extendButton(job, index);
-  if (screen === "faceswap")
-    return { buttons: [a.animate, a.edit], after: [pop],
-      more: [a.up2, a.up4, a.bg, { label: "Extend…", icon: "extend", run: () => extend.openFrom(document.querySelector(".canvas .result-bar [aria-haspopup=menu]")) }, a.refine, "-", a.finder, a.swap, a.reuse] };
   // Image (board 1-result-toolbar): change this picture | make something new, ⋯ with shortcuts, Download last
   const up = button("secondary", "Upscale", { icon: "upscale", title: "Upscale ×2 or ×4", attrs: { "aria-haspopup": "menu", "aria-expanded": "false" } });
   up.append(icon("chevron"));
@@ -146,7 +144,7 @@ export function restore(form, params, sizes = {}) {
   } else form.ratio = Object.keys(sizes).find((r) => sizes[r][0] === form.width && sizes[r][1] === form.height) || "";
 }
 
-// `look` lets a screen draw parts of the canvas its own way (Video, ux2 board 2); each falls back to the shared one:
+// `look` (or the same names as options, Face Swap) lets a screen draw parts of the canvas its own way (Video, ux2 board 2); each falls back to the shared one:
 //   empty() -> element | null      the stage with nothing to show (a missing-model card)
 //   busy(job) -> element | null    the stage while a run without outputs works or waits (its draft frame)
 //   progress(job, {others, position}) -> element | null   the progress card
@@ -155,7 +153,11 @@ export function restore(form, params, sizes = {}) {
 //   caption(job, index) -> [first, ...rest]   the result toolbar's caption
 //   player: true                   videos get the Mac-style player bar (kit.js player) instead of WebKit's controls
 //   stripEmpty: text               what the empty strip says
-export function studio(kind, controls, { onReuse, onInput, cleanup, look = {} } = {}) {
+// Face Swap's own options: actions (its result toolbar, see resultActions); tile(job) -> {info: [nodes], label} for its
+// strip tiles (instead of the age · model badge); line({sel, running, active, waiting}) -> a slim line under the picture
+// instead of the floating progress card; busy and empty as in look.
+export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, actions, tile, busy, line, empty } = {}) {
+  look = { empty, busy, ...look };
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
   toOpen = toUse = null;
@@ -207,7 +209,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {} } 
     const running = [...active, ...waiting].find((j) => j.id === sel?.id) || active.at(-1) || waiting.at(-1); // a selected waiting tile gets its own card and Stop
     const n = slides(sel);
     const focused = document.activeElement;
-    const refocus = notes.contains(focused) ? focused.dataset.act : strip.contains(focused) ? focused.dataset.id : null;
+    const refocus = [notes, stage, bar].some((x) => x.contains(focused)) ? focused.dataset.act : strip.contains(focused) ? focused.dataset.id : null;
     const barFocus = bar.contains(focused) && (focused.getAttribute("aria-label") || focused.textContent); // a rebuilt toolbar (after Move to Trash) keeps keyboard focus
     stage.replaceChildren();
     let toolKey = null;
@@ -230,7 +232,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {} } 
       toolKey = `${key}/${sel.state}`;
       if (tools?.key !== toolKey) {
         const busy = sel.state === "running" || sel.state === "queued";
-        const acts = resultActions(kind, sel, at, onReuse);
+        const acts = resultActions(kind, sel, at, onReuse, actions);
         const el = resultToolbar(sel, { index: at, ...acts, caption: look.caption?.(sel, at),
           trash: { run: () => trashResult(sel, at), disabled: busy, title: busy ? "Wait for the run to finish" : null } });
         shown.els[0].oncontextmenu = (e) => { e.preventDefault(); el.querySelector("[aria-haspopup=menu]").openAt(e.clientX, e.clientY); };
@@ -251,7 +253,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {} } 
           : `${at + 1} / ${sel.outputs.length}${hasLive(sel) ? " · more rendering" : ""}`),
       ].filter(Boolean)); // Element.append would print false as text
     if (!toolKey) tools = null;
-    bar.replaceChildren(...(tools ? [tools.el] : []));
+    bar.replaceChildren(...[tools?.el, line?.({ sel, running, active, waiting })].filter(Boolean));
     if (barFocus && !bar.contains(document.activeElement)) [...bar.querySelectorAll("button, a")].find((x) => (x.getAttribute("aria-label") || x.textContent) === barFocus)?.focus();
     // a failed run says why in a card that stays until closed (or the next run of this screen)
     const failed = jobs[0]?.state === "error" && !/^Stopped\b/.test(jobs[0].error || "") && !dismissed.has(jobs[0].id) ? jobs[0] : null;
@@ -265,34 +267,34 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {} } 
       ? [button("secondary", "Use Turbo", { compact: true, title: "Run the same job on Qwen-Image 2.1 Turbo: less memory, faster", onClick: retry(j, "qwen-image-2.1-turbo") })] : [];
     notes.replaceChildren(...[
       failed && errorCard(failed, { onDismiss: close(failed), onRetry: retry(failed), extra: lighter(failed) }),
-      running && (look.progress?.(running, { others: active.length + waiting.length - 1, position: waiting.length - waiting.indexOf(running) })
+      running && !line && (look.progress?.(running, { others: active.length + waiting.length - 1, position: waiting.length - waiting.indexOf(running) })
         || progressCard(running, active.length + waiting.length - 1, waiting.length - waiting.indexOf(running))),
     ].filter(Boolean));
     stage.append(notes);
-    if (refocus && notes.querySelector(`[data-act="${refocus}"]`)) notes.querySelector(`[data-act="${refocus}"]`).focus();
-    // shortcut: line order is oldest first, as the server runs them; a reorder in the queue drawer shows after it starts
-    const line = [...state.jobs.values()].filter((j) => j.state === "queued").sort((a, b) => a.created - b.created);
+    if (refocus) [notes, stage, bar].map((x) => x.querySelector(`[data-act="${refocus}"]`)).find(Boolean)?.focus();
+    // shortcut: queue order is oldest first, as the server runs them; a reorder in the queue drawer shows after it starts
+    const queue = [...state.jobs.values()].filter((j) => j.state === "queued").sort((a, b) => a.created - b.created);
     strip.replaceChildren(
       ...jobs.slice(0, 40).flatMap((j) => {
         const busy = j.state === "running" || j.state === "queued";
         const pick = () => { selected = { id: j.id, i: 0, live: hasLive(j) && !j.outputs.length }; onReuse?.(j); render(); };
-        if (!j.outputs.length && j.state === "queued") { // a waiting tile says what and where in line: "#1 · 2 images"
-          const n = line.indexOf(j) + 1, what = waitingWhat(j);
+        if (!tile && !j.outputs.length && j.state === "queued") { // a waiting tile says what and where in line: "#1 · 2 images"
+          const n = queue.indexOf(j) + 1, what = waitingWhat(j);
           return [h("div", { class: `thumb pending waiting${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${what} · waiting${n ? `, number ${n} in line` : ""}` },
             n > 0 && h("span", { class: "q-pos" }, `#${n}`), icon(j.kind === "video" ? "video" : j.kind === "faceswap" ? "face" : "image"), h("span", { class: "q-what" }, what))];
         }
         if (!j.outputs.length)
-          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },
+          return busy ? [h("div", { class: `thumb pending${j.id === sel?.id ? " sel" : ""}`, onclick: pick, role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": tile?.(j).label || `${kindLabel(j.kind)} · ${j.state === "queued" ? "waiting" : "running"}` },
             (hasLive(j) || look.preview?.(j)) && h("img", { src: look.preview?.(j) || previewUrl(j), alt: "", onerror: (e) => e.target.remove() }),
-            h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)))] : [];
+            h("span", {}, j.state === "queued" ? "Queued" : loading(j) ? "Loading" : pct(j.progress)), tile?.(j).info)] : [];
         // one tile per run: several images stack, a run still rendering shows its progress on top
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`,
           title: look.meta ? [j.params.prompt, `${ago(j.finished || j.created)}${ago(j.finished || j.created) === "now" ? "" : " ago"}`].filter(Boolean).join(" · ") : j.params.prompt || "",
-          role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": j.params.prompt || kindLabel(j.kind),
+          role: "option", "aria-selected": String(j.id === sel?.id), "data-id": j.id, "aria-label": tile?.(j).label || j.params.prompt || kindLabel(j.kind),
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           thumb(j.outputs[0]),
           j.id === sel?.id && h("span", { class: "check", "aria-label": "Shown" }),
-          !busy && h("span", { class: "badge meta" }, look.meta?.(j) || `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
+          tile ? tile(j).info : !busy && h("span", { class: "badge meta" }, look.meta?.(j) || `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
           badge(j),
           j.outputs.length > 1 && (busy ? h("span", { class: "count" }, j.outputs.length)
             : h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${j.outputs.length} · Compare`)),

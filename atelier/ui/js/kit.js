@@ -18,13 +18,16 @@
 //   openMenu(anchor, items, at?)            the menu itself: ↑ ↓ Home End move, ↩ / Space pick, Esc closes (focus back to anchor)
 //   confirmSheet({title, text, ok, danger}) -> Promise<boolean>   a modal sheet; Cancel only closes it
 //   resultToolbar(job, actions) -> <div>    caption (prompt · model · size · time), secondary buttons, ⋯, Download far right.
-//       actions {index, buttons: [element | {label, run, title, icon}], more: items, trash: run, after: [elements], caption}
+//       actions {index, buttons: [element | {label, run, title, icon}], more: items, trash: run, after: [elements], caption,
+//       inline}: inline puts the caption (strings or elements) in the row, right before Download (Face Swap)
 //   statusText(job) / statusLine(job)       "Image 1 of 3 · step 14 of 30 · ~50 s left" (string / <span class="status-line">)
+//   timeLeft(job)                            "~50 s left" from the progress so far, or ""
 //   pill(state | job, opts) -> <span>       running / queued (opts.n: "Waiting #2") / done / cancelled ("Stopped") / error
 //       ("Failed"); any other word with opts.tone "ok" | "warn" | "err" | "run" | "neutral". A user stop is never red.
 //   card({media, name, meta, pill, primary, actions, more, trash, remove, selected, onOpen, cls}) -> <article>
 //   emptyState({icon, pictures, title, text, actions, foot}) -> <div>   actions: elements or {label, run, href}; first is primary
-//   missingModel({screen, model, text}) -> <div>   "<Screen> needs <Model>", Install <Model> · <size>, Open Models
+//   missingModel({screen, model, text, name}) -> <div>   "<Screen> needs <Model>", Install <Model> · <size>, Open Models;
+//       name: a shorter display name ("FaceFusion" for "FaceFusion 3.9")
 //   friendlyError(err | job, {kind}) -> {title, reason, action}   never "RuntimeError:"; action {label, href} or null
 //   errorCard(job, {onRetry, onDismiss, extra}) -> <div role="alert">    a failed job's card that stays: title, reason, a way out
 //       (extra: more secondary buttons after Try again, e.g. "Use Turbo")
@@ -201,22 +204,23 @@ export function captionText(job, index = 0) {
   return [p.prompt, modelName(job.model), p.width && p.height && `${p.width}×${p.height}`, duration(job)].filter(Boolean);
 }
 
-export function resultToolbar(job, { index = 0, buttons = [], more = [], trash, after = [], caption } = {}) {
+export function resultToolbar(job, { index = 0, buttons = [], more = [], trash, after = [], caption, inline } = {}) {
   const [first, ...rest] = caption || captionText(job, index);
+  const meta = inline && h("span", { class: "result-meta" }, [first, ...rest].filter(Boolean).flatMap((c, i) => (i ? [" · ", c] : [c])));
   const more$ = moreMenu(more, { trash });
   const dl = downloadButton(job, { index, cls: "bt bt-secondary bt-icon" });
   return h("div", { class: "result-bar", role: "group", "aria-label": "Result" },
-    h("p", { class: "result-caption", title: job.params?.prompt || null }, first && h("b", {}, first), rest.length ? h("span", { class: "cap-meta" }, rest.join(" · ")) : ""),
+    !inline && h("p", { class: "result-caption", title: job.params?.prompt || null }, first && h("b", {}, first), rest.length ? h("span", { class: "cap-meta" }, rest.join(" · ")) : ""),
     h("div", { class: "result-acts" },
       buttons.filter(Boolean).map((b) => b instanceof Node ? b : button("secondary", b.label, { icon: b.icon, title: b.title, onClick: b.run })),
-      more$, h("span", { class: "grow" }), dl, after));
+      more$, h("span", { class: "grow" }), meta, dl, after));
 }
 
 // ---- status ---------------------------------------------------------------------------------------------------
 const isUserStop = (job) => job.state === "cancelled" || (job.state === "error" && /^Stopped\b/.test(job.error || ""));
 const loadingModel = (job) => /^Loading|\d+ of \d+ GB/.test(job.stage || "");
 
-function timeLeft(job) {
+export function timeLeft(job) {
   const p = job.progress || 0;
   if (job.state !== "running" || !job.started || p < 0.03 || p >= 1 || loadingModel(job)) return "";
   const left = ((Date.now() / 1000 - job.started) * (1 - p)) / p;
@@ -285,20 +289,20 @@ export function emptyState({ icon: ic, pictures, title, text, actions = [], foot
     foot && h("p", { class: "empty-foot" }, foot));
 }
 
-export function missingModel({ screen, model, text } = {}) {
+export function missingModel({ screen, model, text, name } = {}) {
   const box = h("div", { class: "missing-model" });
   const id = typeof model === "string" ? model : model?.id;
   const render = () => {
     const m = state.models.find((x) => x.id === id) || model;
     const s = m.status || {};
-    const busy = s.state === "downloading";
+    const busy = s.state === "downloading", label = name || m.name;
     const got = busy && s.total ? ` ${Math.round((s.done / s.total) * 100)}%` : "";
     box.replaceChildren(
-      h("h3", {}, `${screen} needs ${m.name}`),
+      h("h3", {}, `${screen} needs ${label}`),
       h("p", {}, text || "It runs on this Mac: one download, then nothing you make leaves it."),
       s.error ? h("p", { class: "err-text" }, friendlyError(s.error).reason) : "", // replaceChildren would print "undefined"
       h("div", { class: "missing-acts" },
-        button("primary", busy ? `Downloading${got}` : `Install ${m.name} · ${m.size_gb} GB`, { icon: "download", disabled: busy,
+        button("primary", busy ? `Downloading${got}` : `Install ${label} · ${m.size_gb} GB`, { icon: "download", disabled: busy,
           onClick: () => api.install(m.id).catch((e) => toast(e.message, true)) }),
         h("a", { class: "bt bt-quiet", href: "#models" }, "Open Models")));
   };
