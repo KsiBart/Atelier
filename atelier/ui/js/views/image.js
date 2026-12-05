@@ -98,6 +98,7 @@ export function imageView() {
     onReuse: reuse,
     cleanup: recent.cleanup,
     onInput: (p) => { // Refine in Image (image to image again) or Edit in Image (the result as the photo to edit)
+      if (p.image) advanced = true; // Refine: the start image sits under Advanced, so show it
       restore(form, { edit_image: null, avatars: [], ...p }, SIZES); measure(build); build();
       if (p.edit_image) setTimeout(() => controls.querySelector("textarea")?.focus()); // once on screen: type what to change
     },

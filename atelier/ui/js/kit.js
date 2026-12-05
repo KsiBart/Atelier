@@ -323,6 +323,7 @@ export function friendlyError(err, { kind } = {}) {
   const rule = RULES.find(([re]) => re.test(raw));
   if (technical) reason = rule?.[2] || "Something went wrong. The details are in Settings → App → Logs.";
   const model = rule === RULES[0] && err?.model && modelName(err.model); // "Not enough memory for Qwen-Image 2.1"
+  if (rule === RULES[0]) reason = reason.replace(/^Not enough memory[^.]*\.\s*/i, "") || rule[2]; // the title says it already
   return { title: rule ? `${rule[1]}${model ? ` for ${model}` : ""}` : `${kindLabel(kind)} didn't finish`, reason, action: rule?.[3] || null };
 }
 
