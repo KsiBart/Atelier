@@ -113,7 +113,7 @@ function updatesCard() {
   } else {
     status = row(`${brandName()} is up to date`, a.error || `Version ${a.current}. Last checked ${when}.`, check);
   }
-  return h("div", { class: "card" }, h("h3", {}, "Updates"),
+  return h("div", { class: "card" },
     status,
     row("Check for app updates", "On launch and every 6 hours. Nothing downloads until you press Update.", toggle("check_updates")),
     row("Check for model news", "New weights for your models and new releases from their publishers, every 12 hours.", toggle("check_model_updates")));
@@ -129,7 +129,7 @@ function networkCard() {
     const bytes = crypto.getRandomValues(new Uint8Array(18));
     save({ access_key: btoa(String.fromCharCode(...bytes)).replace(/[+/=]/g, "") });
   };
-  return h("div", { class: "card" }, h("h3", {}, "Network"),
+  return h("div", { class: "card" },
     row("Share on local network", `Lets the ${brandName()} iPhone app on your Wi-Fi generate, watch and manage results. Settings stay on this Mac. Applies after a restart.`, toggle("share_on_network")),
     s.network?.sharing && s.network.url && row("Address", "The iPhone app finds this Mac on its own; type this only if it does not.", h("code", {}, s.network.url)),
     h("div", { class: "setting path" },
@@ -139,66 +139,128 @@ function networkCard() {
         s.values.access_key && h("button", { class: "btn", onclick: () => save({ access_key: "" }) }, "Clear"))));
 }
 
+const SECTIONS = [
+  ["storage", "Storage", () => "Where models and your results live."],
+  ["performance", "Performance", (s) => `${s.tier.chip} · ${s.tier.ram_gb} GB unified memory · ${s.tier.name} tier. Settings marked Auto are tuned for the best quality this Mac can run.`],
+  ["network", "Network", () => "The iPhone app on your Wi-Fi, and the account gated model downloads use."],
+  ["appearance", "Appearance", () => "How the app looks and where it opens."],
+  ["updates", "Updates", () => "New versions of the app and news about its models."],
+  ["logs", "Logs", () => "What the app did and why it stopped, kept 14 days on this Mac. No prompts or pictures; nothing is sent anywhere."],
+];
+let section = "storage"; // the section shown, kept while the app runs
+const SEARCH_ICON = '<svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m20 20-4.5-4.5"/></svg>';
+
+// Each section's rows (the same controls as before, grouped by the index on the left)
+function sectionBody(id) {
+  const s = state.settings;
+  const p = s.paths;
+  switch (id) {
+    case "storage": return [h("div", { class: "card" },
+      folder("models_dir", "Models folder", "Model weights and engines (FaceFusion). Tens to hundreds of GB: use a fast drive.", p.models),
+      folder("data_dir", "Data folder", "Your outputs, uploads, history and logs.", p.data))];
+    case "performance": return [h("div", { class: "card" },
+      s.overridden.some((k) => k in s.tier.recommended) && row("Recommended for this Mac", "Some settings below differ from the values picked for this Mac.",
+        h("button", { class: "btn", onclick: () => save(Object.fromEntries(Object.keys(s.tier.recommended).map((k) => [k, null]))) }, "Use recommended")),
+      tuned("Keep models loaded", "Start the next job instantly. Off: switching between image, video and face swap frees the previous model.", "keep_models_loaded", toggle("keep_models_loaded")),
+      (() => {
+        const e = s.parallel;
+        return row("Jobs at once",
+          `This Mac fits up to ${e.max} at once (${e.usable_gb} GB after macOS's share; at peak video uses ~${e.peaks_gb.video} GB, image ~${e.peaks_gb.image} GB, face swap ~${e.peaks_gb["face swap"]} GB; ${e.cpu_cores} CPU cores). ` +
+            "1 is a strict queue. More lets image, video and face swap overlap (never two of the same kind); they share one GPU, so each runs slower.",
+          h("div", { class: "seg" }, [1, 2, 3].map((n) => h("button", {
+            class: s.values.parallel_jobs === n ? "on" : "", disabled: n > e.max, title: n > e.max ? "More than this Mac's memory holds" : n === 1 ? "Default" : "",
+            onclick: () => save({ parallel_jobs: n }) }, n === 1 ? "1 (queue)" : String(n)))));
+      })(),
+      tuned("Image model precision", "Full is best quality. 8-bit and 4-bit use less memory.", "image_precision", segmented("image_precision")),
+      tuned("Video memory saver", "Moves idle parts of the video model off the GPU. Slower, needs far less memory.", "video_cpu_offload", toggle("video_cpu_offload")),
+      row("Face swap runs on", "Core ML is about 3× faster for videos without “Enhance face detail”. With it on, face swap runs on the CPU, which is faster then.", segmented("face_swap_execution")),
+      row("Face swap model", "HyperSwap gives the most natural results; inswapper is the classic. Downloads on first use.", select("face_swap_model")))];
+    case "network": return [networkCard(), h("div", { class: "card" }, h("h3", {}, "App address"),
+      row("Port", "0 picks the first free port from 7860, so each copy of the app keeps its own.", (() => {
+        const el = h("input", { type: "number", min: 0, max: 65535, value: s.values.port, "aria-label": "Port" });
+        el.onchange = () => save({ port: Number(el.value) });
+        return el;
+      })())), hfCard()];
+    case "appearance": return [h("div", { class: "card" },
+      row("Appearance", "Theme: dark, light, or follow macOS.", segmented("theme")),
+      row("Open on", "The screen the app shows when it starts.", select("start_view")),
+      row("Monitor layout", "Graphs of the last 3 minutes, or a dashboard of gauges.", segmented("monitor_layout")),
+      row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as the built-in prompts.json.",
+        h("button", { class: "btn", onclick: () => api.open("prompts") }, "Show file")))];
+    case "updates": return [updatesCard(), h("div", { class: "card" }, h("h3", {}, "About"),
+      row(`${brandName()} ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings),
+        h("a", { class: "btn", href: `https://github.com/${state.brand.repo}`, target: "_blank" }, "GitHub")))];
+    case "logs": return [h("div", { class: "card" },
+      row("Logs folder", "Runs, jobs and errors, one file a day, plus a crash log. Open it to send a log with a bug report.",
+        h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs folder")))];
+  }
+}
+
 export function settingsView() {
-  const root = h("div", { class: "page" });
+  const search = h("input", { type: "search", placeholder: "Search settings", "aria-label": "Search settings" });
+  const none = h("p", { class: "settings-none", role: "status" });
+  const links = new Map(SECTIONS.map(([id, label]) => [id, h("button", { class: "settings-link", onclick: () => { search.value = ""; none.textContent = ""; show(id); } }, label)]));
+  const body = h("div", { class: "settings-body" });
+  const root = h("div", { class: "settings-layout" },
+    h("nav", { class: "settings-index", "aria-label": "Settings sections" },
+      h("h1", {}, "Settings"),
+      h("label", { class: "search" }, h("span", { html: SEARCH_ICON }), search), none,
+      [...links.values()]),
+    body);
+  const panes = new Map();
   const render = () => {
     const s = state.settings;
     const p = s.paths;
-    root.replaceChildren(h("div", { class: "settings" },
-      h("div", { class: "page-head" }, h("h1", {}, "Settings")),
+    panes.clear();
+    for (const [id, label, sub] of SECTIONS)
+      panes.set(id, h("section", { class: "settings-pane", "aria-label": label, hidden: id !== section },
+        h("h2", {}, label), h("p", { class: "sub" }, sub(s)), sectionBody(id)));
+    body.replaceChildren(...[
       p.warning && h("div", { class: "banner" }, p.warning),
       s.restart_needed && h("div", { class: "banner" }, h("span", {}, `Restart ${brandName()} to apply the new folders, port or network sharing. Move existing files between folders in Finder first if you want to keep them.`),
         h("button", { class: "btn", onclick: () => api.restart().then(() => setTimeout(() => location.reload(), 2500)).catch((e) => toast(e.message, true)) }, "Restart now")),
-
-      h("div", { class: "card" }, h("h3", {}, "Storage"),
-        folder("models_dir", "Models folder", "Model weights and engines (FaceFusion). Tens to hundreds of GB: use a fast drive.", p.models),
-        folder("data_dir", "Data folder", "Your outputs, uploads, history and logs.", p.data)),
-
-      h("div", { class: "card" }, h("h3", {}, "Performance"),
-        row("This Mac", `${s.tier.chip} · ${s.tier.ram_gb} GB unified memory · ${s.tier.name} tier. Settings marked Auto are tuned for the best quality this Mac can run.`,
-          s.overridden.some((k) => k in s.tier.recommended) &&
-            h("button", { class: "btn", onclick: () => save(Object.fromEntries(Object.keys(s.tier.recommended).map((k) => [k, null]))) }, "Use recommended")),
-        tuned("Keep models loaded", "Start the next job instantly. Off: switching between image, video and face swap frees the previous model.", "keep_models_loaded", toggle("keep_models_loaded")),
-        (() => {
-          const e = s.parallel;
-          return row("Jobs at once",
-            `This Mac fits up to ${e.max} at once (${e.usable_gb} GB after macOS's share; at peak video uses ~${e.peaks_gb.video} GB, image ~${e.peaks_gb.image} GB, face swap ~${e.peaks_gb["face swap"]} GB; ${e.cpu_cores} CPU cores). ` +
-              "1 is a strict queue. More lets image, video and face swap overlap (never two of the same kind); they share one GPU, so each runs slower.",
-            h("div", { class: "seg" }, [1, 2, 3].map((n) => h("button", {
-              class: s.values.parallel_jobs === n ? "on" : "", disabled: n > e.max, title: n > e.max ? "More than this Mac's memory holds" : n === 1 ? "Default" : "",
-              onclick: () => save({ parallel_jobs: n }) }, n === 1 ? "1 (queue)" : String(n)))));
-        })(),
-        tuned("Image model precision", "Full is best quality. 8-bit and 4-bit use less memory.", "image_precision", segmented("image_precision")),
-        tuned("Video memory saver", "Moves idle parts of the video model off the GPU. Slower, needs far less memory.", "video_cpu_offload", toggle("video_cpu_offload")),
-        row("Face swap runs on", "Core ML is about 3× faster for videos without “Enhance face detail”. With it on, face swap runs on the CPU, which is faster then.", segmented("face_swap_execution")),
-        row("Face swap model", "HyperSwap gives the most natural results; inswapper is the classic. Downloads on first use.", select("face_swap_model"))),
-
-      hfCard(),
-
-      h("div", { class: "card" }, h("h3", {}, "App"),
-        row("Appearance", null, segmented("theme")),
-        row("Open on", null, select("start_view")),
-        row("Monitor layout", null, segmented("monitor_layout")),
-        row("Example prompts", "Your own entries for the Examples menu on Image and Video, listed before the built-in ones. Same format as the built-in prompts.json.",
-          h("button", { class: "btn", onclick: () => api.open("prompts") }, "Show file")),
-        row("Logs", "What the app did and why it stopped, kept 14 days on this Mac. No prompts or pictures; nothing is sent anywhere.",
-          h("button", { class: "btn", onclick: () => api.open("logs") }, "Open logs folder")),
-        row("Port", "0 picks the first free port from 7860, so each copy of the app keeps its own.", (() => {
-          const el = h("input", { type: "number", min: 0, max: 65535, value: s.values.port });
-          el.onchange = () => save({ port: Number(el.value) });
-          return el;
-        })())),
-
-      networkCard(),
-
-      updatesCard(),
-
-      h("div", { class: "card" }, h("h3", {}, "About"),
-        row(`${brandName()} ${state.updates?.app?.current ?? ""}`, h("span", {}, "Settings file: ", p.settings),
-          h("a", { class: "btn", href: `https://github.com/${state.brand.repo}`, target: "_blank" }, "GitHub")))));
+      ...panes.values()].filter(Boolean)); // replaceChildren would print false as text
+    badges();
   };
-  const off = subscribe((w) => (w === "settings" || w === "updates") && render());
+  const show = (id) => {
+    section = id;
+    panes.forEach((el, k) => (el.hidden = k !== id));
+    links.forEach((a, k) => { a.classList.toggle("on", k === id); a.toggleAttribute("aria-current", k === id); });
+    body.scrollTop = 0;
+  };
+  const badges = () => {
+    const n = state.updates?.app?.available ? 1 : 0;
+    const a = links.get("updates");
+    a.replaceChildren("Updates", n ? h("span", { class: "tag new" }, `${n} new`) : "");
+  };
+  // Search: the first row whose name or hint matches opens its section, scrolls into view and lights up; Enter goes to the next
+  let hits = [], at = 0;
+  const jump = () => {
+    const row = hits[at];
+    if (!row) return;
+    show([...panes].find(([, el]) => el.contains(row))[0]);
+    document.querySelectorAll(".setting.hit").forEach((el) => el.classList.remove("hit"));
+    row.classList.add("hit");
+    row.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+  search.oninput = () => {
+    const q = search.value.trim().toLowerCase();
+    document.querySelectorAll(".setting.hit").forEach((el) => el.classList.remove("hit"));
+    hits = q ? [...body.querySelectorAll(".setting")].filter((el) => el.textContent.toLowerCase().includes(q) || [...panes.values()].some((p) => p.contains(el) && p.getAttribute("aria-label").toLowerCase().includes(q))) : [];
+    at = 0;
+    none.textContent = q && !hits.length ? "No setting matches." : q && hits.length > 1 ? `${hits.length} matches · Enter for the next` : "";
+    jump();
+  };
+  search.onkeydown = (e) => { if (e.key === "Enter" && hits.length) { at = (at + 1) % hits.length; jump(); } };
+  const off = subscribe((w) => {
+    if (w === "settings" || w === "updates") {
+      const keep = body.scrollTop;
+      render();
+      body.scrollTop = keep;
+    }
+  });
   render();
+  show(section);
   root.cleanup = off;
   return root;
 }
