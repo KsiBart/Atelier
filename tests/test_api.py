@@ -339,6 +339,13 @@ def test_other_websites_cannot_call_the_api():
     body = {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x"}}
     assert client.post("/api/jobs", json=body, headers={"Origin": "https://evil.example"}).status_code == 403
     assert client.post("/api/jobs", json=body, headers={"Origin": "http://testserver"}).status_code == 200  # the app itself
+    from starlette.websockets import WebSocketDisconnect
+
+    with pytest.raises(WebSocketDisconnect):  # the live connection streams every prompt: never to another site's page
+        with client.websocket_connect("/api/events", headers={"Origin": "https://evil.example"}) as ws:
+            ws.receive_json()
+    with client.websocket_connect("/api/events", headers={"Origin": "http://testserver"}) as ws:
+        assert ws.receive_json()["type"]
 
 
 def test_mcp_tool_generates_through_the_running_server():

@@ -1133,6 +1133,9 @@ def _stop_jobs():
 
 @app.websocket("/api/events")
 async def events(ws: WebSocket):
+    origin = ws.headers.get("origin")
+    if origin and origin != f"http://{ws.headers.get('host')}":  # _same_origin_only is http middleware: it never sees this
+        return await ws.close(code=1008)
     await ws.accept()
     loop = asyncio.get_running_loop()
     inbox: asyncio.Queue = asyncio.Queue()
