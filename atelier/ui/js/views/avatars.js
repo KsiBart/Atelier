@@ -1,8 +1,8 @@
 // Avatars: a person made once (from a description, or from your photos) and reused in Image and Video.
 
-import { api, state, subscribe } from "../store.js";
-import { button, icon, rovingFocus } from "../kit.js";
-import { h, pct, toast } from "../ui.js";
+import { api, state, subscribe, teamOf } from "../store.js";
+import { button, contextMenu, friendlyError, icon, moreMenu, pill, rovingFocus } from "../kit.js";
+import { h, mediaUrl, pct, toast } from "../ui.js";
 import { useAvatarInImage } from "./image.js";
 import { useAvatarInVideo } from "./video.js";
 
@@ -137,7 +137,7 @@ function openSheet(tab) {
       h("div", { class: "field" }, h("label", { for: "av-name" }, "Name"), name),
       photos ? h("div", { class: "field" }, h("div", { class: "av-lbl" }, h("span", {}, "Photos"), h("small", {}, `1–${MAX_PHOTOS} photos · drop more here`)), photoRow())
         : h("div", { class: "field" }, h("label", { for: "av-desc" }, "What they look like", h("output", {}, "age, face, hair, eyes, marks")), desc),
-      photos && h("div", { class: "field" }, whoRow()),
+      photos && (form.finding || form.people) && h("div", { class: "field" }, whoRow()),
       photos && h("label", { class: "av-consent" }, consent, "This person is fictional, or agreed to be drawn"),
       h("p", { class: "av-note" }, photos
         ? `We cut their head out of each photo they are in (about 2 min). You check the pictures before ${who} is saved.`
@@ -154,53 +154,155 @@ function openSheet(tab) {
   return dlg;
 }
 
+// ---- cards ---------------------------------------------------------------------------------------------------
+const VIEWS = ["Portrait", "Side view", "Full body"], SHORT = ["Portrait", "Side", "Body"];
+const WEAK = 0.6; // a drawn picture below this likeness is flagged (avatars.WEAK)
+const REDO = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/></svg>';
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const clock = (t) => new Date(t * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const ffInstalled = () => state.models.find((m) => m.id === "facefusion")?.status.state === "installed";
+const canDraw = (a) => !!a.description || a.source === "photos"; // one from plain photos (no job) cannot be drawn again
+const stopped = (a, job) => job?.state === "cancelled" || /^Stopped\b/.test(a.error || "");
+
+// "14 pictures · 2 videos · face lock": what it was used for, from the finished jobs
+function usage(a) {
+  let pics = 0, vids = 0;
+  for (const j of state.jobs.values()) if (j.state === "done" && teamOf(j.params).includes(a.id)) j.kind === "video" ? vids++ : (pics += j.outputs.length);
+  return [pics && plural(pics, "picture"), vids && plural(vids, "video")].filter(Boolean).join(" · ") || "Not used yet";
+}
+
+// "about 1 min left" from the job's pace so far
+function left(job) {
+  const p = job.progress || 0;
+  if (job.state !== "running" || !job.started || p < 0.03) return "";
+  const s = ((Date.now() / 1000 - job.started) * (1 - p)) / p;
+  return s < 60 ? "less than a minute left" : `about ${Math.round(s / 60)} min left`;
+}
+
+// Portrait large, side view and full body small; while drawing, the view being drawn and the ones still to come
+function refs(a, job) {
+  const pic = (src, label, score, at) => h("figure", {}, h("img", { src, alt: label ? `${a.name}, ${label.toLowerCase()}` : "", loading: "lazy" }),
+    score != null && h("figcaption", { class: `av-badge ${at}${score < WEAK ? " weak" : ""}`, title: "Face match with the person in your photos (above 0.5: the same person)" },
+      `${label} ${score.toFixed(2)}`));
+  const skel = (text, cls = "") => h("div", { class: `av-skel${cls}` }, text && h("small", {}, text));
+  let items;
+  if (a.state === "creating") {
+    const outs = (job?.outputs || []).map(mediaUrl);
+    if (a.source === "photos") items = outs.length ? outs.map((u) => pic(u)) : [skel(job?.state === "queued" ? "Waiting in queue" : job?.stage || "Starting")];
+    else {
+      const now = Math.min(2, Math.floor((job?.progress || 0) * 3)), part = (job?.progress || 0) * 3 - now;
+      items = VIEWS.map((v, k) => outs[k] ? pic(outs[k], v) : skel(job?.state === "queued" ? (k ? "" : "Waiting in queue")
+        : k === now ? `${v} · drawing ${pct(Math.max(0, part))}` : k > now ? `${v} · next` : v));
+    }
+  } else if (!a.urls.length) items = [skel("Not drawn", " mid")];
+  else {
+    const urls = a.face_url && !a.description && a.source !== "photos" ? [a.face_url] : a.urls.slice(0, 3); // made from plain photos: the face it found
+    const label = (i) => (a.source === "photos" ? `Photo ${i + 1}` : SHORT[i] || `Picture ${i + 1}`);
+    items = urls.map((u, i) => pic(u, label(i), a.state === "draft" ? a.likeness?.[i] : null, i ? "right" : "left"));
+  }
+  return h("div", { class: `av-refs n${Math.min(items.length, 3)}` }, items);
+}
+
+// Rename in place: ↩ saves, Esc keeps the old name
+function rename(el, a) {
+  const input = h("input", { type: "text", class: "av-rename", value: a.name, maxlength: 60, "aria-label": "Name" });
+  let done = false;
+  const finish = (save) => {
+    if (done) return;
+    done = true;
+    const name = input.value.trim();
+    if (save && name && name !== a.name) api.patchAvatar(a.id, { name }).catch((e) => { toast(e.message, true); input.replaceWith(el); });
+    else input.replaceWith(el);
+  };
+  input.onkeydown = (e) => { if (e.key === "Enter") finish(true); else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); finish(false); } };
+  input.onblur = () => finish(true);
+  el.replaceWith(input);
+  input.focus();
+  input.select();
+}
+
+// Edit description: a sheet; Save keeps the pictures, Draw again draws new ones from it
+function editDescription(a) {
+  const dlg = h("dialog", { class: "sheet av-sheet av-desc", "aria-labelledby": "av-desc-title" });
+  const end = () => { dlg.close(); dlg.remove(); };
+  const desc = h("textarea", { id: "av-desc-edit" }, a.description || "");
+  const act = (draw) => async () => {
+    try {
+      if (draw) { await api.drawAvatar(a.id, { description: desc.value }); toast(`Drawing ${a.name} again`); }
+      else { await api.patchAvatar(a.id, { description: desc.value }); toast("Description saved"); }
+      end();
+    } catch (e) { toast(e.message, true); }
+  };
+  dlg.addEventListener("cancel", (e) => { e.preventDefault(); end(); });
+  dlg.onkeydown = (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); act(true)(); } };
+  dlg.append(h("h2", { id: "av-desc-title" }, `${a.name}: description`),
+    h("div", { class: "field" }, h("label", { for: "av-desc-edit" }, "What they look like", h("output", {}, "age, face, hair, eyes, marks")), desc),
+    h("p", { class: "av-note" }, "Save keeps the pictures. Draw again draws a new portrait, side view and full body from it (about 2 min)."),
+    h("div", { class: "sheet-acts" }, button("secondary", "Cancel", { onClick: end }), button("secondary", "Save", { onClick: act(false) }),
+      button("primary", "Draw again", { kbd: "⌘↩", onClick: act(true) })));
+  document.body.append(dlg);
+  dlg.showModal();
+  desc.focus();
+}
+
+const fail = (e) => toast(e.message, true);
+const drawAgain = (a) => api.drawAvatar(a.id).then(() => toast(`Drawing ${a.name} again`), fail);
+
+function avatarCard(a) {
+  const job = a.job && state.jobs.get(a.job);
+  const busy = a.state === "creating", draft = a.state === "draft", ready = a.state === "ready";
+  const failed = a.state === "error", stop = failed && stopped(a, job);
+  const name = h("h3", { class: "av-name", title: a.name }, a.name);
+  let meta, side = null, note = null, acts = [];
+  if (busy) {
+    meta = job?.state === "queued" ? "Waiting in queue" : ["Drawing", job && left(job)].filter(Boolean).join(" · ");
+    side = job && button("secondary", "Stop", { icon: "stop", compact: true, title: `Stop drawing ${a.name}`, onClick: () => api.cancel(job.id).catch(fail) });
+  } else if (draft) {
+    meta = "From your photos · not saved yet";
+    side = pill("check", { label: "Needs your check", tone: "warn" });
+    const low = (a.likeness || []).map((x, i) => [x, i]).filter(([x]) => x != null && x < WEAK).sort((p, q) => p[0] - q[0])[0];
+    note = `Is this the person?${low ? ` ${a.source === "photos" ? `Photo ${low[1] + 1}` : `The ${VIEWS[low[1]]?.toLowerCase() || "picture"}`} looks only partly like them.` : ""}`;
+    acts = [
+      button("primary", `Keep ${a.name}`, { icon: CHECK, compact: true, onClick: () => api.acceptAvatar(a.id).then(() => toast(`${a.name} is ready`), fail) }),
+      button("secondary", "Draw again", { icon: REDO, compact: true, title: "Cut them out of your photos again", onClick: () => drawAgain(a) }),
+      button("quiet", "Someone else", { compact: true, title: "Drop this one and pick someone else in your photos", onClick: async () => {
+        try { await api.deleteAvatar(a.id); } catch (e) { return fail(e); }
+        const sheet = openSheet("photos");
+        if (!form.people && form.photos.length) findPeople(sheet.render);
+      } }),
+    ];
+  } else if (failed) {
+    meta = stop ? (job?.finished ? `You stopped the drawing at ${clock(job.finished)}` : "You stopped the drawing") : friendlyError(a.error || job || "", { kind: "avatar" }).reason;
+    side = pill(stop ? "cancelled" : "error");
+    acts = [canDraw(a) && button("secondary", stop ? "Draw again" : "Try again", { icon: REDO, compact: true, onClick: () => drawAgain(a) }),
+      button("danger", "Remove", { compact: true, title: `Remove ${a.name}: nothing was drawn`, onClick: () => api.deleteAvatar(a.id).catch(fail) })];
+  } else {
+    const lock = a.has_embedding ? "face lock" : h("span", { class: "av-nolock", title: ffInstalled()
+      ? "No clear face found in the pictures: likeness can't be measured or locked." : "Install FaceFusion (Models) to lock the face and measure the likeness." }, "no face lock");
+    meta = [usage(a), " · ", lock];
+    acts = [button("secondary", "New image", { icon: "image", compact: true, onClick: () => useAvatarInImage(a.id) }),
+      button("secondary", "New video", { icon: "video", compact: true, onClick: () => useAvatarInVideo(a.id) })];
+    side = moreMenu(() => [
+      { label: "Rename", run: () => rename(name, a) },
+      a.source !== "photos" && a.description && { label: "Edit description…", run: () => editDescription(a) },
+      canDraw(a) && { label: "Draw pictures again", run: () => drawAgain(a) },
+    ], { compact: true, label: `More for ${a.name}`, remove: { label: `Delete ${a.name}…`, run: () => api.deleteAvatar(a.id).catch(fail),
+      confirm: { title: `Delete ${a.name}?`, text: "Their pictures go with them. Images and videos you made with them stay.", ok: "Delete" } } });
+  }
+  const el = h("article", { class: `av-card${draft ? " draft" : ""}`, "data-id": a.id }, refs(a, job),
+    h("div", { class: "av-body" },
+      h("div", { class: "av-head" }, h("div", { class: "av-id" }, name, h("p", { class: "av-meta" }, meta)), side),
+      note && h("p", { class: "av-note" }, note),
+      busy && h("div", { class: "bar", role: "progressbar", "aria-label": `Drawing ${a.name}`, "aria-valuenow": Math.round((job?.progress || 0) * 100) },
+        h("i", { style: `width:${pct(job?.progress || 0)}` })),
+      acts.filter(Boolean).length > 0 && h("div", { class: "av-acts" }, acts)));
+  if (ready) contextMenu(el, side);
+  return el;
+}
+
 export function avatarsView() {
   const cards = h("div", { class: "cards avatars" });
-  const open = new Set(); // avatars whose Edit section is open, kept across re-renders
-
-  const card = (a) => {
-    const job = a.job && state.jobs.get(a.job);
-    const busy = a.state === "creating";
-    const draft = a.state === "draft"; // cut out of your photos: check it, then Accept
-    const rename = h("input", { type: "text", value: a.name, maxlength: 60, class: "avatar-name", title: "Rename" });
-    rename.onchange = () => api.patchAvatar(a.id, { name: rename.value }).catch((e) => toast(e.message, true));
-    const desc = h("textarea", {}, a.description || "");
-    let armed;
-    const del = h("button", { class: "btn danger", onclick: async () => {
-      if (!armed) { del.textContent = "Delete?"; armed = setTimeout(() => { armed = null; del.textContent = "Delete"; }, 3000); return; }
-      try { await api.deleteAvatar(a.id); } catch (e) { toast(e.message, true); }
-    } }, "Delete");
-    return h("div", { class: "card" },
-      // a drawn avatar shows its three pictures; one made from photos shows the face it found, not the whole photo
-      h("div", { class: "refs" }, a.urls.length ? (a.job || !a.face_url ? a.urls : [a.face_url]).map((u, i) => h("figure", {}, h("img", { src: u, alt: "", loading: "lazy" }),
-          a.likeness?.[i] != null && h("figcaption", { title: "Face match with the person in your photos (above 0.5: the same person)" }, a.likeness[i].toFixed(2))))
-        : (job?.outputs || []).map((o) => h("img", { src: `/outputs/${o}`, alt: "" }))),
-      h("h3", {}, rename, busy && h("span", { class: "tag warn" }, "Drawing"), draft && h("span", { class: "tag warn" }, "Check me"), a.state === "error" && h("span", { class: "tag err" }, "Failed")),
-      draft && h("p", { class: "sub" }, "Cut out of your photos. Is this the person?"),
-      busy && job && h("div", {}, h("small", { class: "sub" }, job.state === "queued" ? "Waiting in queue" : job.stage || "Starting"),
-        h("div", { class: "bar" }, h("i", { style: `width:${pct(job.progress)}` }))),
-      a.error && h("p", { class: "err-text" }, a.error),
-      a.state === "ready" && !a.has_embedding && h("p", { class: "sub" }, state.models.find((m) => m.id === "facefusion")?.status.state === "installed"
-        ? "No clear face found in the references: likeness can't be measured or locked." : "Install FaceFusion (Models) to lock the face and measure the likeness."),
-      a.description && !draft && h("details", { open: open.has(a.id), ontoggle: (e) => (e.target.open ? open.add(a.id) : open.delete(a.id)) }, h("summary", {}, "Edit"), h("div", { class: "field" },
-        h("label", {}, "Description"), desc,
-        h("button", { class: "btn", disabled: busy, title: "Draw the portrait, side view and full body again from this description",
-          onclick: () => api.drawAvatar(a.id, { description: desc.value }).then(() => toast("Drawing again…"), (e) => toast(e.message, true)) }, "Redraw"))),
-      h("div", { class: "actions" }, ...(draft ? [
-        h("button", { class: "btn primary", onclick: () => api.acceptAvatar(a.id).then(() => toast(`${a.name} is ready`), (e) => toast(e.message, true)) }, "Accept"),
-        h("button", { class: "btn", title: "Drop this one and pick someone else in your photos", onclick: async () => {
-          try { await api.deleteAvatar(a.id); } catch (e) { return toast(e.message, true); }
-          const sheet = openSheet("photos");
-          if (!form.people && form.photos.length) findPeople(sheet.render);
-        } }, "Choose another person"),
-      ] : [
-        h("button", { class: "btn primary", disabled: a.state !== "ready", onclick: () => useAvatarInImage(a.id) }, "Use in Image"),
-        h("button", { class: "btn", disabled: a.state !== "ready", onclick: () => useAvatarInVideo(a.id) }, "Use in Video"),
-        busy && job && button("secondary", "Stop", { icon: "stop", compact: true, onClick: () => api.cancel(job.id).catch((e) => toast(e.message, true)) }),
-        h("span", { style: "flex:1" }), del])));
-  };
-
-  const render = () => cards.replaceChildren(...(state.avatars.length ? state.avatars.map(card) : [h("p", { class: "sub" }, "No avatars yet.")]));
+  const render = () => cards.replaceChildren(...(state.avatars.length ? state.avatars.map(avatarCard) : [h("p", { class: "sub" }, "No avatars yet.")]));
   // job progress redraws the cards only while one is being drawn, and never under your typing
   const off = subscribe((w) => {
     if (w === "avatars" || (w === "jobs" && state.avatars.some((a) => a.state === "creating") && !cards.contains(document.activeElement))) render();

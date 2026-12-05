@@ -272,25 +272,9 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 .progress-card .bar.load i { background: color-mix(in srgb, var(--text) 45%, transparent); } /* reading the model from disk */
 
 /* Avatars */
-.avatar-new { margin-bottom: 18px; max-width: 760px; }
-.avatar-new textarea { min-height: 84px; }
-.photo-slots { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
-.photo-slots .drop { min-height: 110px; }
-.avatars .refs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-.avatars .refs img { width: 100%; aspect-ratio: 7/9; object-fit: cover; border-radius: 8px; background: var(--panel-2); }
-.avatars .avatar-name { flex: 1; font: inherit; font-weight: 600; background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; color: var(--text); }
-.avatars .avatar-name:hover, .avatars .avatar-name:focus { border-color: var(--border); }
-.avatars .bar { margin-top: 6px; }
 .avatar-chip { display: inline-flex; align-items: center; gap: 6px; }
 .avatar-chip img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-left: -5px; }
 .avatar-pick { display: flex; flex-direction: column; gap: 10px; }
-.people { display: flex; flex-wrap: wrap; gap: 10px; }
-.people .person { position: relative; padding: 0; width: 76px; height: 76px; border-radius: 50%; border: 2px solid var(--border); overflow: hidden; background: var(--panel-2); cursor: pointer; }
-.people .person.on { border-color: var(--accent); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 35%, transparent); }
-.people .person img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.people .person small { position: absolute; inset: auto 0 4px 0; font-size: 10px; color: #fff; text-shadow: 0 1px 2px #000; }
-.avatars .refs figure { margin: 0; position: relative; }
-.avatars .refs figcaption { position: absolute; left: 4px; bottom: 4px; font-size: 10.5px; padding: 1px 5px; border-radius: 5px; background: #000b; color: #fff; }
 
 /* Studio controls (r1, r2, i2): Style and Try chips under the prompt, Generate right under the settings, then
    recent prompts and presets */
@@ -700,3 +684,28 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-consent input { width: 16px; height: 16px; margin: 0; accent-color: var(--primary); }
 .av-note { margin: 0; font-size: 12.5px; line-height: 17px; color: var(--muted); }
 .av-sheet .sheet-acts { margin-top: 2px; padding-top: 14px; border-top: 1px solid var(--border); }
+/* A1 · calm avatar card: portrait large, side view and full body small; name and use under it; ≤2 buttons + ⋯ */
+.cards.avatars { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); }
+.av-card { display: flex; flex-direction: column; min-width: 0; background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
+.av-card.draft { border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); }
+.av-refs { display: grid; grid-template-columns: 2fr 1fr; grid-template-rows: repeat(2, minmax(0, 1fr)); gap: 3px; height: 236px; background: var(--panel-2); }
+.av-refs > :first-child { grid-row: 1 / 3; }
+.av-refs.n1 { grid-template-columns: 1fr; }
+.av-refs.n2 > :nth-child(2) { grid-row: 1 / 3; }
+.av-refs figure { position: relative; margin: 0; min-height: 0; }
+.av-refs img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 22%; display: block; }
+.av-refs .av-badge.left { left: 8px; bottom: 8px; }
+.av-refs .av-badge.right { left: auto; right: 6px; bottom: 6px; }
+.av-badge.weak { background: rgba(120, 70, 0, .85); }
+.av-skel { position: relative; display: grid; place-items: end start; min-height: 0; background: linear-gradient(100deg, var(--panel-2) 30%, color-mix(in srgb, var(--text) 5%, var(--panel-2)) 50%, var(--panel-2) 70%); }
+.av-skel.mid { place-items: center; }
+.av-skel small { margin: 8px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.av-body { display: flex; flex-direction: column; gap: 10px; padding: 13px 14px 14px; }
+.av-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.av-id { min-width: 0; }
+.av-name { margin: 0; font-size: 16px; line-height: 22px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.av-rename { width: 100%; font-size: 15px; font-weight: 650; padding: 1px 6px !important; }
+.av-meta { margin: 0; font-size: 12px; line-height: 17px; color: var(--muted); }
+.av-nolock { text-decoration: underline dotted; text-underline-offset: 2px; cursor: help; }
+.av-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.av-card .bar { height: 6px; }
