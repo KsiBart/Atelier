@@ -57,7 +57,7 @@ CATALOG: list[Model] = [
         description="8 steps instead of 40: fast drafts, slightly less detail.",
         repo="Qwen/Qwen-Image-2.1-Turbo",
         size_gb=32.5,
-        peak_gb=54,
+        peak_gb=94,  # Turbo measured 86 (edit) to 94 (extend) on 2026-12-05
         defaults={"steps": 8, "guidance": 1.0, "width": 1024, "height": 1024},
         license_url="https://huggingface.co/Qwen/Qwen-Image-2.1-Turbo",
     ),
