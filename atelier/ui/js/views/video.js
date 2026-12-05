@@ -135,7 +135,10 @@ export function videoView() {
   const foot = makeRow(go);
   const body = h("div", { class: "composer-body" });
   const controls = h("div", { class: "controls pinned vcomposer" }, body, h("div", { class: "composer-foot" }, foot));
-  let missing = null; // the missing-model card, kept so its download progress and focus survive redraws
+  let missing = null, missingTop = null; // the missing-model cards (stage, composer), kept so download progress and focus survive redraws
+  // clips already made: the stage shows them, so the composer offers the install instead (a removed model, not only first run)
+  const hasClips = () => jobsOf("video").some((j) => j.kind === "video" && j.outputs.length);
+  let clipsShown = hasClips();
   const reuse = (job) => {
     restore(form, { ...job.params, avatars: teamOf(job.params), model: job.model, seconds: Math.round((job.params.frames - 1) / job.params.fps) }, SIZES);
     if (form.ratio !== "Original") form.aspect = null; // another image: measure it, so Original can be offered
@@ -189,6 +192,8 @@ export function videoView() {
   const build = () => {
     const focusKey = controls.contains(document.activeElement) ? document.activeElement.dataset.k : null;
     const ready = installedVideo().length > 0;
+    clipsShown = hasClips();
+    const model = !ready && clipsShown && state.models.find((x) => x.kind === "video");
     const av = form.avatars?.length ? teamNames(form.avatars) : "";
     const prompt = h("textarea", { "data-k": "prompt", "aria-label": "Prompt", placeholder: av ? `Where ${av} ${form.avatars.length > 1 ? "are" : "is"} and what happens: "${form.avatars.length > 1 ? "they walk along the shore at sunset, talking" : "walks along the shore at sunset, waves, wind"}"…` : "Describe the scene, the motion and the camera. Mention sounds and speech too." }, form.prompt);
     prompt.oninput = () => (form.prompt = prompt.value);
@@ -215,6 +220,7 @@ export function videoView() {
     body.replaceChildren(...[
       h("header", {}, h("h1", {}, "Video"),
         h("p", { class: "sub" }, av && !form.image ? `${av} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Short clips with sound, from a prompt or a start image.")),
+      model && (missingTop ??= missingModel({ screen: "Video", model, text: "Your clips stay here. Install the model again to make new ones." })),
       h("div", { class: "vform", inert: !ready, "aria-disabled": String(!ready) },
         ready && modelPicker("video", Object.assign(form, { onModel: build })),
         h("div", { class: "field" }, h("div", { class: "label-row" }, h("label", {}, "Prompt"), enh.button), withPeople(form, prompt), promptChips("video", form, SIZES, build, { style: false })),
@@ -251,7 +257,7 @@ export function videoView() {
   const off = subscribe((w) => {
     if (w === "models" && installedVideo().length !== had) { had = installedVideo().length; build(); }
     else if (w === "avatars") build();
-    else if (w === "jobs" || w?.finished) showFoot();
+    else if (w === "jobs" || w?.finished) { showFoot(); if (!had && hasClips() !== clipsShown) build(); }
   });
   const root = studio("video", controls, {
     onReuse: reuse,
