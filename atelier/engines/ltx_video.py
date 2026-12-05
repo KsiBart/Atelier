@@ -27,7 +27,7 @@ from huggingface_hub import try_to_load_from_cache
 from PIL import Image
 
 from .. import config, crashlog
-from . import GRID, MEMORY, PREVIEWS, output_path, read_ahead
+from . import GRID, MEMORY, PREVIEWS, opaque, output_path, read_ahead
 from .memory import cap_torch, empty_torch_cache, free_torch_modules
 
 # The snapshot folders the pipeline and the upsampler load (others in the repo, like diffusion_decoder, are unused).
@@ -101,7 +101,7 @@ class Engine:
                 return kwargs
             return cb
 
-        image = load_image(str(config.UPLOADS / p["image"])) if p.get("image") else None
+        image = load_image(opaque(str(config.UPLOADS / p["image"]))) if p.get("image") else None  # a cut-out starts on white
         pipe = i2v if image is not None else t2v
         shared = dict(prompt=p["prompt"], negative_prompt=p.get("negative_prompt") or DEFAULT_NEGATIVE_PROMPT,
                       frame_rate=fps, num_frames=frames, generator=torch.Generator("mps").manual_seed(seed),

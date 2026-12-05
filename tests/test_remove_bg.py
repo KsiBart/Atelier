@@ -45,3 +45,14 @@ def test_cut_out_follows_exif_rotation():
     [out] = engine.run(types.SimpleNamespace(id="rbexif", params={"image": "phone.jpg"}), None, lambda *a: None)
     with Image.open(out) as res:
         assert res.size == (300, 400)
+
+
+def test_a_cut_out_given_to_an_rgb_engine_is_flattened_on_white_not_its_removed_background():
+    from atelier.engines import opaque
+
+    im = Image.new("RGB", (64, 64), (10, 120, 200))  # the harbour behind the person
+    cut = birefnet.cut_out(im, Image.new("L", (64, 64), 0))  # all background
+    cut.save(config.UPLOADS / "cut.png")
+    assert opaque(config.UPLOADS / "cut.png").getpixel((0, 0)) == (255, 255, 255)
+    im.save(config.UPLOADS / "plain.png")
+    assert opaque(config.UPLOADS / "plain.png") == config.UPLOADS / "plain.png"

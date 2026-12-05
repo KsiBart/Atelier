@@ -146,6 +146,18 @@ def unload_all() -> None:
         on_own_thread(name, engine.unload)
 
 
+def opaque(path):
+    """A picture for an engine that drops alpha: a transparent one (a Remove background result) flattened on white,
+    so the colours hidden under its alpha (the removed background) never come back. Opaque ones: the path as is."""
+    from PIL import Image
+
+    with Image.open(path) as im:
+        if not (im.mode in ("RGBA", "LA", "PA") or "transparency" in im.info):
+            return path
+        rgba = im.convert("RGBA")
+    return Image.alpha_composite(Image.new("RGBA", rgba.size, "white"), rgba).convert("RGB")
+
+
 def output_path(job, suffix: str, index: int = 0) -> Path:
     """outputs/YYYY-MM-DD/<job id>[-n].<suffix>"""
     day = config.OUTPUTS / time.strftime("%Y-%m-%d")
