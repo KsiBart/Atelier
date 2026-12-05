@@ -117,8 +117,8 @@ class Queue:
             unfinished = [j for j in self.jobs.values() if j.state in ("queued", "running")
                           and (j.id in self._mine or not crashlog.shared())]  # never another copy's jobs
             self._pending.clear()
-            for job in unfinished:
-                job.state, job.error, job.cancel_requested = "error", reason, True
+            for job in unfinished:  # images it already saved keep it in the galleries, as after a Cancel
+                job.state, job.error, job.cancel_requested = "cancelled" if job.outputs else "error", reason, True
                 self._finish(job)
 
     def cancel(self, job_id: str) -> None:

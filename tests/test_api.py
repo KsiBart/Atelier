@@ -722,6 +722,16 @@ def test_a_restart_or_quit_never_loses_or_strands_a_job():
     time.sleep(0.5)  # the engine notices at its next step and must keep the reason, not turn it into "cancelled"
     assert client.get(f"/api/jobs/{running['id']}").json()["error"] == "Stopped: quit"
 
+    run = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x", "count": 3}}).json()
+    for _ in range(100):  # until its first image is saved
+        if client.get(f"/api/jobs/{run['id']}").json()["outputs"]:
+            break
+        time.sleep(0.02)
+    server.queue.stop_unfinished("Stopped: quit")
+    time.sleep(0.5)
+    job = client.get(f"/api/jobs/{run['id']}").json()  # its saved images show in the galleries, which list done and cancelled runs
+    assert job["state"] == "cancelled" and job["outputs"] and job["error"] == "Stopped: quit"
+
 
 def test_live_connection_starts_with_every_job():
     job = wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "ws"}}).json()["id"])
