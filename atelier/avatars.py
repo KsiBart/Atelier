@@ -635,14 +635,15 @@ def from_person(name: str, detection: str, person: str) -> dict:
 def add_photos(avatar_id: str, photos: list[Path]) -> dict:
     """More photos of a photo avatar's person (A3 "Add photos of Rafael"): each is kept; the face in it most like the
     person (at least SAME) joins their faces, so the next cut-out has more heads. ValueError when none shows them or the
-    avatar would hold more than MAX_REFS photos. The caller draws it again."""
+    person would be in more than MAX_REFS photos (photos of someone else do not count). The caller draws it again."""
     with _lock:
         a = get(avatar_id)
         if a.get("source") != "photos" or not a.get("person"):
             raise ValueError("only an avatar made from photos takes more photos")
         names = a.get("sources") or sorted({f["photo"] for f in a["person"]["faces"]})
-        if len(names) + len(photos) > MAX_REFS:
-            raise ValueError(f"{MAX_REFS} photos at most: this avatar has {len(names)}")
+        held = len({f["photo"] for f in a["person"]["faces"]})
+        if held + len(photos) > MAX_REFS:
+            raise ValueError(f"{MAX_REFS} photos of {a['name']} at most: {held} already show them")
         found = embed(photos, every_face=True)
         if not found:
             raise ValueError("Adding photos needs FaceFusion. Install it from the Models screen.")

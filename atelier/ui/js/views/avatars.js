@@ -1,7 +1,7 @@
 // Avatars: a person made once (from a description, or from your photos) and reused in Image and Video.
 
 import { api, state, subscribe, teamOf } from "../store.js";
-import { button, contextMenu, emptyState, fmt, friendlyError, icon, likeness as inWords, moreMenu, pill, rovingFocus, stopButton, timeLeft } from "../kit.js";
+import { button, contextMenu, emptyState, fmt, friendlyError, icon, likeness as inWords, moreMenu, pill, rovingFocus, statusText, stopButton, timeLeft } from "../kit.js";
 import { h, mediaUrl, pct, toast } from "../ui.js";
 import { useAvatarInImage } from "./image.js";
 import { useAvatarInVideo } from "./video.js";
@@ -198,7 +198,10 @@ function usedIn(a) {
 
 // "Portrait 1 of 3 · step 9 of 30 · ~2 min left": a drawing's one status line (UX rule: Status)
 function drawing(a, job) {
-  if (!job || job.state === "queued") return "Waiting in queue";
+  if (!job || job.state === "queued") { // the tile's pill already says "Waiting #n": say what runs first
+    const first = [...state.jobs.values()].find((j) => j.state === "running");
+    return first ? `Starts after ${statusText(first).split(" · ")[0]}` : "Starts when the Mac has room";
+  }
   const step = /step (\d+)\s*(?:\/|of)\s*(\d+)/i.exec(job.stage || ""), left = timeLeft(job);
   let head;
   if (/^Loading/.test(job.stage || "")) head = job.stage;
@@ -223,10 +226,10 @@ function refs(a, job) {
   let items;
   if (a.state === "creating") {
     const outs = (job?.outputs || []).map(mediaUrl), queued = !job || job.state === "queued";
-    if (a.source === "photos") items = outs.length ? outs.map((u) => pic(u)) : [skel(queued ? "Waiting in queue" : "Cutting out · now", queued ? "" : " now")];
+    if (a.source === "photos") items = outs.length ? outs.map((u) => pic(u)) : [skel(queued ? "" : "Cutting out · now", queued ? "" : " now")];
     else {
       const now = Math.min(2, Math.floor((job?.progress || 0) * 3));
-      items = VIEWS.map((v, k) => outs[k] ? pic(outs[k], v) : skel(queued ? (k ? "" : "Waiting in queue")
+      items = VIEWS.map((v, k) => outs[k] ? pic(outs[k], v) : skel(queued ? ""
         : k === now ? `${v} · drawing` : k > now ? `${v} · next` : v, k === now && !queued ? " now" : "", k === 0 ? a.description || "" : ""));
     }
   } else if (!a.urls.length) items = [skel("Not drawn", " mid")];
@@ -378,7 +381,7 @@ function openAvatar(id, { at = 0 } = {}) {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); dlg.querySelector(".av-view-acts .bt-primary")?.click(); }
   };
   const addPhotos = async (a, files) => {
-    const room = MAX_PHOTOS - (a.sources?.length || 0);
+    const room = MAX_PHOTOS - (a.sources || []).filter((x) => x.person).length;
     const take = [...files].filter((f) => f.type.startsWith("image/")).slice(0, room);
     if (!take.length) return;
     adding = true;
@@ -429,7 +432,7 @@ function openAvatar(id, { at = 0 } = {}) {
         h("small", {}, `${a.person_n ? `Person ${a.person_n} · ` : ""}found in ${src.filter((x) => x.person).length || 1} of your ${plural(src.length || 1, "photo")}`)));
     const scores = (a.likeness || []).filter((x) => x != null);
     const score = cur?.score ?? (scores.length ? Math.max(...scores) : null);
-    const room = MAX_PHOTOS - src.length; // photos the server still takes (avatars.MAX_REFS, all photos given count)
+    const room = MAX_PHOTOS - src.filter((x) => x.person).length; // avatars.MAX_REFS counts only the photos the person is in
     const alike = photo && score != null && (() => {
       const w = inWords(score), alone = src.filter((x) => x.person).length < 2;
       return h("section", { class: "av-view-alike", "aria-label": "How alike" }, h("h3", {}, "How alike"),

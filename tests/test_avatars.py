@@ -397,7 +397,11 @@ def test_more_photos_of_the_person_cut_them_out_again(monkeypatch):
     wait(r["job"]["id"])
     a = client.get(f"/api/avatars/{aid}").json()
     assert [x["person"] for x in a["sources"]] == [True, False, True] and a["state"] == "draft" and len(a["refs"]) == 2
-    assert client.post(f"/api/avatars/{aid}/photos", json={"photos": [png(), png()]}).status_code == 400  # 4 photos at most
+    r = client.post(f"/api/avatars/{aid}/photos", json={"photos": [png(), png(), png()]})
+    assert r.status_code == 400 and "4 photos of More at most" in r.json()["detail"]  # 2 show them, 3 more would be 5
+    r = client.post(f"/api/avatars/{aid}/photos", json={"photos": [png(), png()]}).json()  # the photo of someone else does not count
+    wait(r["job"]["id"])
+    assert [x["person"] for x in client.get(f"/api/avatars/{aid}").json()["sources"]] == [True, False, True, True, True]
     assert not server._lan_allowed("POST", f"/api/avatars/{aid}/photos")  # this Mac only
 
 
