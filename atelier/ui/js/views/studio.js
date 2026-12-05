@@ -308,7 +308,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
           tile ? tile(j).info : !busy && h("span", { class: "badge meta" }, look.meta?.(j) || `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
           badge(j),
           j.outputs.length > 1 && (busy ? h("span", { class: "count" }, j.outputs.length)
-            : h("button", { class: "count compare-btn", title: "Compare this run's images side by side", onclick: (e) => { e.stopPropagation(); openCompare(j); } }, `${j.outputs.length} · Compare`)),
+            : button("secondary", `Compare ${j.outputs.length}`, { compact: true, cls: "compare-btn", title: "Compare this run's images side by side", onClick: (e) => { e.stopPropagation(); openCompare(j); } })),
           busy && h("span", { class: "live" }, pct(j.progress)))];
       }),
     );

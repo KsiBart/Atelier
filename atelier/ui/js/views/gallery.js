@@ -334,14 +334,17 @@ export function galleryView() {
   const doneB = button("quiet", "Done", { cls: "g-bb g-done", onClick: () => setSelecting(false), attrs: { "aria-keyshortcuts": "Escape" } });
   doneB.append(h("kbd", { class: "g-k", "aria-hidden": "true" }, "esc"));
   const bar = h("div", { class: "g-bar", role: "toolbar", "aria-label": "Selected results" }, count, favB, dlB, cmpB, h("span", { class: "g-sep" }), trashB, h("span", { class: "g-sep" }), doneB);
+  const why = h("p", { class: "g-why", id: "g-why", hidden: true }, "Compare works on one run of several pictures"); // a disabled Compare says why in words
   const syncBar = () => {
     if (!selecting) return;
     const js = pickedJobs(), files = js.reduce((s, j) => s + j.outputs.length, 0);
-    count.textContent = js.length ? `${plural(js.length, "run")} · ${plural(files, "file")}` : "Nothing selected";
+    const vids = js.filter(videoRun).length, unit = !vids ? "picture" : vids === js.length ? "video" : "file";
+    count.textContent = js.length ? `${js.length} selected · ${plural(files, unit)}` : "Nothing selected";
     [favB, dlB, trashB].forEach((b) => (b.disabled = !js.length));
     favB.setAttribute("aria-pressed", String(js.length > 0 && js.every((j) => j.params.favourite)));
     cmpB.disabled = !(js.length === 1 && js[0].outputs.length > 1 && !videoRun(js[0]));
-    cmpB.title = cmpB.disabled ? "Pick one run of several images to compare them" : "";
+    why.hidden = !(js.length && cmpB.disabled);
+    cmpB.setAttribute("aria-describedby", why.hidden ? "" : "g-why");
   };
 
   // ---- states: first run, active filters as tokens, no matches (why, and the nearest hit), running, new ----
@@ -490,7 +493,7 @@ export function galleryView() {
     now.textContent = day ? [day.querySelector("h2")?.textContent, day.querySelector(".g-dh > span")?.textContent].filter(Boolean).join(" · ") : "";
   };
   page.addEventListener("scroll", pin, { passive: true }); // a few rects per scroll event: cheap enough
-  const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, h("div", { class: "g-col" }, page, bar), pane);
+  const root = h("div", { class: `g-split${big ? " g-big" : ""}${info ? " g-info-on" : ""}` }, h("div", { class: "g-col" }, page, why, bar), pane);
   infoBtn.setAttribute("aria-pressed", String(info));
   askOrder();
   render();
