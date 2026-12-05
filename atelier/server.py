@@ -101,6 +101,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict
 from pathlib import Path
 
@@ -1017,10 +1018,15 @@ def delete_preset(kind: str, label: str):
     return {"ok": True}
 
 
+# Its own threads: a call keeps running after the client gives up (Stop, Keep mine) until the helper answers or times
+# out, and in the default pool those calls would leave none for uploads and new jobs.
+_HELPER_POOL = ThreadPoolExecutor(4, thread_name_prefix="prompt-helper")
+
+
 @app.get("/api/prompts/helper")
 async def prompt_helper_status():
     """The Settings test of the prompt helper: models loaded, or why it can't be used (state + message)."""
-    return await asyncio.to_thread(prompt_helper.status)
+    return await asyncio.get_running_loop().run_in_executor(_HELPER_POOL, prompt_helper.status)
 
 
 @app.post("/api/prompts/enhance")
@@ -1032,7 +1038,7 @@ async def enhance_prompt(request: Request):
     if not isinstance(prompt, str) or not prompt.strip() or len(prompt) > prompt_helper.MAX_PROMPT:
         raise HTTPException(400, f"prompt: text, at most {prompt_helper.MAX_PROMPT} characters")
     try:  # a slow helper must not stall the event loop
-        return await asyncio.to_thread(prompt_helper.enhance, kind, prompt)
+        return await asyncio.get_running_loop().run_in_executor(_HELPER_POOL, prompt_helper.enhance, kind, prompt)
     except prompt_helper.HelperError as e:
         return JSONResponse({"detail": e.message, "state": e.state}, status_code=e.status)
 

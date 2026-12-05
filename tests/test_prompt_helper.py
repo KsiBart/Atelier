@@ -167,3 +167,29 @@ def test_bad_requests_and_lan_cannot_reach_it(helper):
         assert phone.get("/api/prompts/helper").status_code == 403
     finally:
         config.save_settings({"share_on_network": None})
+
+
+def test_helper_calls_the_client_gave_up_on_leave_threads_for_uploads_and_jobs(monkeypatch):
+    import asyncio
+
+    from starlette.requests import Request
+
+    from atelier import server
+
+    release = threading.Event()
+    monkeypatch.setattr(prompt_helper, "enhance", lambda kind, prompt: release.wait(10) and {"enhanced": prompt})
+
+    async def receive():
+        return {"type": "http.request", "body": b'{"kind": "image", "prompt": "a red bicycle"}'}
+
+    async def main():
+        calls = [asyncio.create_task(server.enhance_prompt(Request({"type": "http", "method": "POST", "path": "/", "headers": []}, receive)))
+                 for _ in range(40)]  # more than the default pool's min(32, cpus + 4) threads
+        await asyncio.sleep(0.2)
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(lambda: "upload written"), 2)  # what an upload or a new job does
+        finally:
+            release.set()
+            await asyncio.gather(*calls)
+
+    assert asyncio.run(main()) == "upload written"
