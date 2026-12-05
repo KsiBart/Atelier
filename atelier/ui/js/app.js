@@ -22,7 +22,8 @@ const unseen = new Map(); // kind -> "done" | "error": finished while you were o
 let current;
 
 function route() {
-  const name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : state.settings?.values.start_view || "image";
+  let name = VIEWS[location.hash.slice(1)] ? location.hash.slice(1) : state.settings?.values.start_view || "image";
+  if (name === "faceswap" && state.features?.face_swap === false) name = "image"; // switched off in brand/features.json
   current = name;
   if (["avatars", "image", "video"].includes(name)) api.avatars().catch(() => {}); // made on another device meanwhile
   unseen.delete(name);

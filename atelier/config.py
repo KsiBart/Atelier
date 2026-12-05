@@ -127,7 +127,7 @@ CHOICES = {
         "simswap_unofficial_512", "simswap_256", "ghost_3_256", "uniface_256", "blendswap_256",
     ],  # fmt: skip
     "theme": ["system", "dark", "light"],
-    "start_view": ["image", "video", "faceswap", "gallery", "monitor"],
+    "start_view": ["image", "video", *(["faceswap"] if FEATURES.get("face_swap", True) else []), "gallery", "monitor"],
 }
 RESTART_KEYS = {"models_dir", "data_dir", "port", "share_on_network"}
 
