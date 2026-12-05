@@ -100,6 +100,9 @@ def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool =
         *(["--face-selector-mode", "one"] if every_frame and position is None else []),
         *(["--face-selector-mode", "reference", "--face-selector-order", "large-small", "--reference-face-position", str(position),
            "--reference-frame-number", "0"] if position is not None else []),
+        # a video's faces drift from the first frame (LTX-2.5: 0.91 -> 0.25 alike within 4 s); at FaceFusion's default 0.3
+        # the drifted frames were left as they were, at 0.6 one person's pass changed the other person too (2026-12-05)
+        *(["--reference-face-distance", "0.45"] if position is not None and is_video else []),
         "--output-video-quality", "90",
         "--log-level", "info",
     ]  # fmt: skip
