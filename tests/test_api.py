@@ -1069,7 +1069,10 @@ def test_malformed_job_requests_get_a_400_not_a_500():
     for body in ([1], {"kind": "image", "model": "qwen-image-2.1", "params": "x"},
                  {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": ["a"]}},
                  {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "image": "x" * 100000}},
-                 {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "image": "a\u0000b"}}):
+                 {"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", "image": "a\u0000b"}},
+                 *({"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "a", **bad}} for bad in (
+                     {"steps": "abc"}, {"seed": [1]}, {"count": "lots"}, {"width": -5}, {"height": 10000000}, {"steps": 1000000000},
+                     {"steps": 2.5}, {"guidance": True}))):
         assert client.post("/api/jobs", json=body).status_code == 400
     assert client.post("/api/avatars/detect", json={"photos": ["x" * 3000 + ".png"]}).status_code == 400
     r = client.post("/api/avatars", json={"name": "T", "photos": ["a\u0000b.png"]})

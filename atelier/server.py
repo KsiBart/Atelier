@@ -311,6 +311,10 @@ async def create_job(request: Request):
     return await asyncio.to_thread(_create_job, body)
 
 
+_NUMBERS = {"steps": (1, 150), "count": (1, 8), "width": (64, 8192), "height": (64, 8192), "seed": (0, 2**63 - 1),
+            "guidance": (0, 30), "strength": (0, 1)}  # the job params engines read as numbers; Image's Steps slider stops at 80
+
+
 def _create_job(body: dict) -> dict:
     if not isinstance(body, dict) or not isinstance(params := body.get("params") or {}, dict):
         raise HTTPException(400, "body: {kind, model, params} with params an object")
@@ -320,6 +324,12 @@ def _create_job(body: dict) -> dict:
         raise HTTPException(400, "prompt: text")
     if any(str(k).startswith("_") for k in params):  # _refs etc. are set by avatars.py only
         raise HTTPException(400, "params: unknown key")
+    for key, (lo, hi) in _NUMBERS.items():  # here, not after the model has loaded for minutes
+        v = params.get(key)
+        if v is None or (key == "seed" and v in ("", -1)):
+            continue
+        if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi or (key not in ("guidance", "strength") and v != int(v)):
+            raise HTTPException(400, f"{key}: a {'number' if key in ('guidance', 'strength') else 'whole number'} from {lo} to {hi}")
     if body.get("kind") == "avatar":
         raise HTTPException(400, "avatars are made with POST /api/avatars")
     if params.get("avatar") is not None or params.get("avatars") is not None:
