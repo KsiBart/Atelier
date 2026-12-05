@@ -47,14 +47,27 @@ def _rss(proc) -> int:
         return 0
 
 
-_disk = (0.0, None)  # (when, usage): the data drive is asked at most every 30 s (it can be slow while a model loads)
+_disk: dict = {}  # folder -> (when, usage): each drive is asked at most every 30 s (it can be slow while a model loads)
 
 
-def _disk_usage():
-    global _disk
-    if time.time() - _disk[0] > 30:
-        _disk = (time.time(), shutil.disk_usage(config.HOME))
-    return _disk[1]
+def _disk_usage(folder=None):
+    folder = folder or config.HOME
+    when, usage = _disk.get(folder, (0.0, None))
+    if time.time() - when > 30:
+        try:
+            usage = shutil.disk_usage(folder)
+        except OSError:  # the models drive was unplugged
+            usage = usage or shutil.disk_usage(config.HOME)
+        _disk[folder] = (time.time(), usage)
+    return usage
+
+
+def memory_split(total: int, used: int, wired: int, app: int, engines_gpu: int) -> dict:
+    """Used memory in honest parts for the Monitor's bar: this app (its processes and the GPU memory its engines hold),
+    macOS (wired memory other than our engines' GPU buffers, which macOS also counts as wired), other apps (the rest)."""
+    app = min(max(app, engines_gpu), used)
+    system = min(max(0, wired - engines_gpu), used - app)
+    return {"app": app, "system": system, "other": used - app - system, "free": total - used}
 
 
 def snapshot() -> dict:
@@ -75,6 +88,8 @@ def snapshot() -> dict:
         "disk_total": disk.total,
         "home": str(config.HOME),
         "models_dir": str(config.MODELS),
+        "models_free": _disk_usage(config.MODELS).free,
+        "memory": memory_split(vm.total, vm.total - vm.available, getattr(vm, "wired", 0), rss, sum(e["memory"] or 0 for e in loaded)),
         "engines": loaded,
         **gpu,
     }

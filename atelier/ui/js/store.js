@@ -66,6 +66,7 @@ export const api = {
   dismissCrash: () => call("POST", "/api/crash/dismiss"),
   restart: () => call("POST", "/api/restart"),
   unload: () => call("POST", "/api/engines/unload"),
+  unloadEngine: (name) => call("POST", `/api/engines/${name}/unload`),
   hf: () => call("GET", "/api/hf"),
   hfLogin: (token) => call("POST", "/api/hf/login", { token }),
   hfLogout: () => call("POST", "/api/hf/logout"),

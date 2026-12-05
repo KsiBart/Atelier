@@ -120,6 +120,15 @@ def loaded() -> list[dict]:
     return out
 
 
+def unload(name: str) -> bool:
+    """Free one engine's weights (the Monitor's Unload beside its memory); False if it was not loaded."""
+    with _lock:
+        engine = _loaded.pop(name, None)
+    if engine:
+        on_own_thread(name, engine.unload)
+    return engine is not None
+
+
 def unload_all() -> None:
     with _lock:
         engines = dict(_loaded)

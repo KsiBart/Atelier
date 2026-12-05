@@ -43,6 +43,7 @@ REST
   POST   /api/open/{models|data|logs|prompts} reveal a folder (or your prompts file, created empty) in Finder
   POST   /api/restart                re-exec the app (applies folder / port changes)
   POST   /api/engines/unload         free all loaded model weights
+  POST   /api/engines/{name}/unload  free one engine's weights (409 while it runs a job, 404 if not loaded)
   GET    /api/hf, POST /api/hf/login {token}, POST /api/hf/logout   Hugging Face account for gated models
   GET    /api/updates                {app: release status, models: new weights + new publisher releases}
   POST   /api/updates/check          check both now
@@ -892,6 +893,15 @@ def unload_engines():
     if any(j.state == "running" for j in queue.jobs.values()):
         raise HTTPException(409, "a job is running; cancel it or wait")
     engines.unload_all()
+    return {"ok": True}
+
+
+@app.post("/api/engines/{name}/unload")
+def unload_engine(name: str):
+    if name in queue._busy_engines(None):
+        raise HTTPException(409, "this engine is running a job; it can unload after the job")
+    if not engines.unload(name):
+        raise HTTPException(404, "not loaded")
     return {"ok": True}
 
 
