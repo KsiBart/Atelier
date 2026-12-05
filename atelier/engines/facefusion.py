@@ -84,9 +84,11 @@ def swap(sources: list[Path], target: Path, out: Path, progress, enhance: bool =
     one reads the others' half-written model, fails, and the exit leaves that entry broken, so every later video failed
     (2026-12-04, every swapper model). One thread compiles it cleanly; after that 8 threads load it from the cache.
     Measured 2026-12-05 on an M5 Ultra, 97 frames at 1280x704, hyperswap_1a: Core ML 4.9 s, first run 19 s, CPU 14.5 s.
+    With enhance it always runs on the CPU (faster: 40 s vs 59 s for that video, 3.6 s vs 4.5 s for a photo).
     every_frame: swap the largest face in every frame. FaceFusion's default only swaps faces like the first frame's, and a
     generated face that drifted (an avatar video after she turned away and back) no longer matched and was left as is."""
-    execution = execution or config.settings()["face_swap_execution"]
+    # GFPGAN (face_enhancer) on Core ML is ~0.6 s a frame whatever the threads: 97 frames took 59 s vs 40 s on the CPU
+    execution = execution or ("cpu" if enhance else config.settings()["face_swap_execution"])
     is_video = target.suffix.lower() in VIDEO_SUFFIXES
     processors = ["face_swapper"] + (["face_enhancer"] if enhance else [])
     cmd = [

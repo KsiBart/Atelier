@@ -170,7 +170,7 @@ export function settingsView() {
         })(),
         tuned("Image model precision", "Full is best quality. 8-bit and 4-bit use less memory.", "image_precision", segmented("image_precision")),
         tuned("Video memory saver", "Moves idle parts of the video model off the GPU. Slower, needs far less memory.", "video_cpu_offload", toggle("video_cpu_offload")),
-        row("Face swap runs on", null, segmented("face_swap_execution")),
+        row("Face swap runs on", "Core ML is about 3× faster for videos without “Enhance face detail”. With it on, face swap runs on the CPU, which is faster then.", segmented("face_swap_execution")),
         row("Face swap model", "HyperSwap gives the most natural results; inswapper is the classic. Downloads on first use.", select("face_swap_model"))),
 
       hfCard(),
