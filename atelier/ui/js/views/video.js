@@ -1,5 +1,5 @@
 import { dropZone, h, slider } from "../ui.js";
-import { aspectOf, avatarPicker, fit, generate, goLabel, modelPicker, promptChips, recentPanel, restore, studio, teamNames } from "./studio.js";
+import { aspectOf, avatarPicker, fit, generate, goLabel, modelPicker, promptChips, recentPanel, restore, studio, teamNames, withPeople } from "./studio.js";
 import { teamOf } from "../store.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
@@ -45,7 +45,7 @@ export function videoView() {
       h("p", { class: "sub" }, av && !form.image ? `${av} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Realistic short clips with sound, from text or a start image."),
       modelPicker("video", Object.assign(form, { onModel: build })),
       avatarPicker(form, build),
-      h("div", { class: "field" }, h("label", {}, "Prompt"), prompt, promptChips("video", form, SIZES, build, { style: false })),
+      h("div", { class: "field" }, h("label", {}, "Prompt"), withPeople(form, prompt), promptChips("video", form, SIZES, build, { style: false })),
       h("div", { class: "field" }, h("label", {}, "Start image (optional)"),
         dropZone({ label: "Animate an image", value: form.image, onChange: pickImage, examples: "start" })),
       h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),

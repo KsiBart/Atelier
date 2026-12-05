@@ -2,7 +2,8 @@
 // selected result, the progress of the running job, and a strip of this kind's recent results.
 
 import { api, avatarOf, jobsOf, likeness, MAX_TEAM, screenOf, state, subscribe, teamOf } from "../store.js";
-import { button, errorCard, kindLabel, pill, resultToolbar, rovingFocus, statusLine, trashResult } from "../kit.js";
+import { button, errorCard, ICONS, kindLabel, pill, resultToolbar, rovingFocus, statusLine, trashResult } from "../kit.js";
+import { newAvatar } from "./avatars.js";
 import { duration, h, isVideo, lightbox, media, pct, toast } from "../ui.js";
 import { openCompare } from "./compare.js";
 import { extendButton } from "./extend.js";
@@ -295,28 +296,52 @@ export function badge(j) {
     team.map((id) => [avatarOf(id)?.name || "Avatar", Number.isFinite(low(id)) && low(id).toFixed(2)].filter(Boolean).join(" ")).join(" · "));
 }
 
-// "Avatars": put up to MAX_TEAM of the same people in the picture (Avatars screen), in the order picked. With FaceFusion
-// installed, each one's face is locked on afterwards.
+// "People": put up to MAX_TEAM of the same people in the picture (Avatars screen), in the order picked: their faces with
+// the name under them, a check on who is in (click again to remove), "+ New" for the New avatar sheet. With FaceFusion
+// installed, each one's face is locked on afterwards (the switch under them).
+const PICK_CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>';
+const INFO = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></svg>';
 export function avatarPicker(form, rebuild) {
   const ready = state.avatars.filter((a) => a.state === "ready");
   form.avatars = (form.avatars || []).filter((id) => ready.some((a) => a.id === id));
-  if (!ready.length) return h("div", { class: "field" }, h("label", {}, "Avatars"), h("a", { class: "sub", href: "#avatars" }, "Create an avatar to keep the same person in every picture ›"));
-  const full = form.avatars.length >= MAX_TEAM;
-  const chip = (a) => {
-    const on = a ? form.avatars.includes(a.id) : !form.avatars.length;
-    return h("button", { class: `chip avatar-chip${on ? " on" : ""}`, disabled: !!a && !on && full, title: a ? (!on && full ? `${MAX_TEAM} at most` : a.description || "") : "",
-      onclick: () => { form.avatars = !a ? [] : on ? form.avatars.filter((x) => x !== a.id) : [...form.avatars, a.id]; rebuild(); } },
-      a ? [h("img", { src: a.face_url || a.urls[0], alt: "" }), a.name] : "None");
+  const n = form.avatars.length, full = n >= MAX_TEAM;
+  const again = (id) => { rebuild(); document.querySelector(`.av-pick[data-id="${id}"]`)?.focus(); }; // keyboard stays on the face
+  const face = (a) => {
+    const on = form.avatars.includes(a.id);
+    return h("button", { type: "button", class: `av-pick${on ? " on" : ""}`, "aria-pressed": String(on), "data-id": a.id, disabled: !on && full,
+      title: !on && full ? `${MAX_TEAM} at most` : a.description || a.name,
+      onclick: () => { form.avatars = on ? form.avatars.filter((x) => x !== a.id) : [...form.avatars, a.id]; again(a.id); } },
+    h("span", { class: "av-pick-f" }, h("img", { src: a.face_url || a.urls[0], alt: "" }), on && h("span", { class: "av-check", html: PICK_CHECK })),
+    h("span", { class: "av-pick-n" }, a.name));
   };
+  const add = h("button", { type: "button", class: "av-pick add", "data-id": "new", title: "Make a new avatar", onclick: () => newAvatar(ready.length ? "describe" : undefined) },
+    h("span", { class: "av-pick-f", html: ICONS.plus }), h("span", { class: "av-pick-n" }, "New"));
   const ff = state.models.find((m) => m.id === "facefusion")?.status.state === "installed";
-  const lock = h("input", { type: "checkbox", checked: form.face_lock !== false });
-  lock.onchange = () => (form.face_lock = lock.checked);
-  const n = form.avatars.length;
+  const word = n > 1 ? "Lock the faces" : "Lock the face";
+  let lock = null;
+  if (n > 0 && state.features?.face_lock !== false) {
+    if (ff) {
+      const box = h("input", { type: "checkbox", role: "switch", checked: form.face_lock !== false, "aria-label": word });
+      box.onchange = () => (form.face_lock = box.checked);
+      lock = h("label", { class: "av-lock" }, h("span", { class: "av-lock-t" }, word,
+        h("span", { class: "av-tip", title: "FaceFusion puts each avatar's face onto its person in the result: the closest likeness, a few seconds more", html: INFO })),
+      h("span", { class: "switch" }, box, h("i")));
+    } else lock = h("div", { class: "av-lock" }, h("span", { class: "av-lock-t" }, word), h("a", { href: "#models" }, "Install FaceFusion for the closest likeness"));
+  }
   return h("div", { class: "avatar-pick" },
-    h("div", { class: "field" },
-      h("label", {}, "Avatars", h("output", {}, n && !ff ? h("a", { href: "#models" }, "Install FaceFusion for the closest likeness") : n > 1 ? "use their names in the prompt" : `up to ${MAX_TEAM}, 2 work best`)),
-      h("div", { class: "chips" }, chip(null), ready.map(chip))),
-    n > 0 && ff && state.features?.face_lock !== false && h("label", { class: "toggle", title: "FaceFusion puts each avatar's face onto its person in the result: the closest likeness, a few seconds more" }, lock, n > 1 ? "Lock the faces" : "Lock the face"));
+    h("div", { class: "av-lbl" }, h("span", {}, "People"),
+      h("small", {}, n ? `${n} of ${MAX_TEAM} · click again to remove` : ready.length ? `up to ${MAX_TEAM}, 2 work best` : "the same person in every picture")),
+    h("div", { class: "av-picks", role: "group", "aria-label": "People" }, ready.map(face), add),
+    lock);
+}
+
+// The scene with the picked people as name tokens at its start, so the prompt and the people stay in step
+export function withPeople(form, field) {
+  const team = (form.avatars || []).map(avatarOf).filter(Boolean);
+  if (!team.length) return field;
+  return h("div", { class: "scene-well" },
+    h("div", { class: "scene-tokens", "aria-label": `In this scene: ${teamNames(form.avatars)}` },
+      team.map((a) => h("span", { class: "token" }, h("img", { src: a.face_url || a.urls[0], alt: "" }), a.name))), field);
 }
 
 // "Mira", "Mira and Tomas", "Mira, Tomas and Kofi"

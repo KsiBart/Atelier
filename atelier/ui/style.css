@@ -272,8 +272,6 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 .progress-card .bar.load i { background: color-mix(in srgb, var(--text) 45%, transparent); } /* reading the model from disk */
 
 /* Avatars */
-.avatar-chip { display: inline-flex; align-items: center; gap: 6px; }
-.avatar-chip img { width: 20px; height: 20px; border-radius: 50%; object-fit: cover; margin-left: -5px; }
 .avatar-pick { display: flex; flex-direction: column; gap: 10px; }
 
 /* Studio controls (r1, r2, i2): Style and Try chips under the prompt, Generate right under the settings, then
@@ -728,3 +726,33 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-choice-cta kbd { font: inherit; margin-left: 4px; }
 .av-empty .empty-foot { margin-top: 6px; }
 .av-empty .empty-foot a { color: var(--accent); }
+/* A3 · People picker on Image and Video: faces with names, a check on who is in, + New; Lock the face as a switch row */
+.av-picks { display: flex; flex-wrap: wrap; gap: 4px; align-items: flex-start; }
+.av-pick { display: flex; flex-direction: column; align-items: center; gap: 5px; width: 62px; padding: 2px 0; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
+.av-pick-f { position: relative; display: grid; place-items: center; width: 46px; height: 46px; border-radius: 50%; border: 2px solid transparent; }
+.av-pick-f img { width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; border-radius: 50%; display: block; }
+.av-pick-n { max-width: 62px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.av-pick:hover { color: var(--text); }
+.av-pick:hover .av-pick-f { border-color: color-mix(in srgb, var(--text) 25%, transparent); }
+.av-pick.on { color: var(--text); font-weight: 600; }
+.av-pick.on .av-pick-f { border-color: var(--focus); }
+.av-pick .av-check { right: -4px; bottom: -4px; }
+.av-pick:disabled { opacity: .45; cursor: not-allowed; }
+.av-pick.add .av-pick-f { border: 1.5px dashed var(--border); color: var(--muted); }
+.av-pick.add:hover .av-pick-f { border-color: var(--accent); color: var(--text); }
+.av-lock { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 2px; padding: 8px 11px; background: var(--panel); border: 1px solid var(--border); border-radius: 10px; font-size: 13px; cursor: pointer; }
+.av-lock a { color: var(--accent); font-size: 12.5px; }
+.av-lock-t { display: inline-flex; align-items: center; gap: 7px; }
+.av-tip { display: inline-grid; color: var(--muted); cursor: help; }
+.av-tip svg { width: 15px; height: 15px; }
+.av-lock .switch { width: 34px; height: 20px; }
+.av-lock .switch i::after { width: 14px; height: 14px; }
+.av-lock .switch input:checked + i { background: var(--primary); }
+.av-lock .switch input:checked + i::after { transform: translateX(14px); }
+.av-lock:has(input:focus-visible) .switch i { outline: 2px solid var(--focus); outline-offset: 2px; }
+.scene-well { background: var(--panel-2); border: 1px solid var(--border); border-radius: 10px; transition: border-color .15s; }
+.scene-well:focus-within { border-color: var(--accent); }
+.scene-tokens { display: flex; flex-wrap: wrap; gap: 6px; padding: 9px 11px 0; }
+.scene-well textarea { border: 0; background: none; padding-top: 6px; }
+.token { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 7px 0 2px; border-radius: 99px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--text); font-size: 13px; font-weight: 600; }
+.token img { width: 18px; height: 18px; border-radius: 50%; object-fit: cover; object-position: 50% 20%; }
