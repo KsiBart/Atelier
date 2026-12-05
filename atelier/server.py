@@ -899,9 +899,9 @@ def unload_engines():
 @app.post("/api/engines/{name}/unload")
 def unload_engine(name: str):
     if name in queue._busy_engines(None):
-        raise HTTPException(409, "this engine is running a job; it can unload after the job")
+        raise HTTPException(409, "it is running a job. Try again when the job is done")
     if not engines.unload(name):
-        raise HTTPException(404, "not loaded")
+        raise HTTPException(404, "it is not loaded any more")
     return {"ok": True}
 
 

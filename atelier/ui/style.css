@@ -281,7 +281,7 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 .mon-jobs-title { display: flex; align-items: center; gap: 14px; }
 .mon-jobs-title .chips { gap: 6px; }
 .mon .chip.sm { min-height: 28px; }
-.mon-link, .mon-card-head a { color: var(--accent); font-weight: 600; font-size: 13px; text-decoration: none; }
+.mon-link, .mon-card-head a { color: var(--accent); font-weight: 600; font-size: 13px; text-decoration: none; display: inline-flex; align-items: center; min-height: 28px; }
 .mon-link:hover, .mon-card-head a:hover { text-decoration: underline; }
 .mon-jobs { width: 100%; border-collapse: collapse; font-size: 13px; }
 .mon-jobs[hidden] { display: none; }
@@ -307,7 +307,7 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 .mon-empty .empty-state h2 { margin: 0; font-size: 14px; line-height: 20px; }
 .mon-empty .empty-state p { grid-column: 2; font-size: 12.5px; }
 .mon-empty .empty-acts { grid-column: 3; grid-row: 1 / span 2; margin: 0; }
-@media (max-width: 1360px) { .mon-value { font-size: 21px; } .mon-jobs .c-job { width: 36%; } }
+@media (max-width: 1360px) { .mon-value { font-size: 21px; } .mon-wide { display: none; } .mon-jobs .c-job { width: 36%; } }
 @media (max-width: 1100px) { .mon-now { flex-wrap: wrap; } .mon-now-body { flex-basis: calc(100% - 70px); } .mon-now-acts { margin-left: 70px; } .mon-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .crash { position: fixed; top: 16px; left: calc(50% + 110px); transform: translateX(-50%); z-index: 30; background: var(--panel-2); box-shadow: 0 10px 30px rgba(0,0,0,.35); max-width: min(720px, calc(100vw - 280px)); }

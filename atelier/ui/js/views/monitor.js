@@ -150,7 +150,7 @@ const METRICS = [
   { name: "GPU memory", frac: (s) => (s.gpu_mem_used ?? 0) / s.gpu_limit,
     value: (s) => [gb(s.gpu_mem_used ?? 0), ` of ${num(s.gpu_limit)}`],
     read: (s) => { const free = Math.max(0, s.gpu_limit - (s.gpu_mem_used ?? 0)); return low(free, s.gpu_limit) ? `Running low · ${gb(free)} free` : free / s.gpu_limit > 0.3 ? `Plenty free · ${gb(free)}` : `${gb(free)} free`; } },
-  { name: "Memory (RAM)", frac: (s) => s.ram_used / s.ram_total,
+  { name: "Memory", more: " (RAM)", frac: (s) => s.ram_used / s.ram_total,
     value: (s) => [gb(s.ram_used), ` of ${num(s.ram_total)}`],
     read: (s) => { const free = s.ram_total - s.ram_used; return low(free, s.ram_total) ? `Running low · ${gb(free)} free` : `${gb(free)} free`; } },
   { name: "CPU", frac: (s) => s.cpu_percent / 100,
@@ -164,7 +164,7 @@ function graphTiles() {
     const canvas = h("canvas", { role: "img" });
     const read = h("p", { class: "mon-read" });
     return { m, value, canvas, read, el: h("div", { class: "card mon-tile" },
-      h("div", { class: "mon-tile-head" }, h("h2", {}, m.name), value), canvas,
+      h("div", { class: "mon-tile-head" }, h("h2", {}, m.name, m.more && h("span", { class: "mon-wide" }, m.more)), value), canvas,
       h("div", { class: "mon-axis", "aria-hidden": "true" }, h("span", {}, "3 min ago"), h("span", {}, "now")), read) };
   });
   const sofar = h("span", { class: "mon-muted" });
@@ -183,7 +183,7 @@ function graphTiles() {
       const [big, small] = t.m.value(s);
       t.value.replaceChildren(big, h("small", {}, small));
       t.read.textContent = t.m.read(s, job);
-      t.canvas.setAttribute("aria-label", `${t.m.name}: ${big}${small}. ${t.read.textContent}. Graph of the last 3 minutes${spans.length ? ", jobs shaded" : ""}.`);
+      t.canvas.setAttribute("aria-label", `${t.m.name}${t.m.more || ""}: ${big}${small}. ${t.read.textContent}. Graph of the last 3 minutes${spans.length ? ", jobs shaded" : ""}.`);
       spark(t.canvas, hist, t.m.frac, spans, t.m.smooth);
     }
     const took = hist.length ? end - hist[0].at : 0;
@@ -271,7 +271,7 @@ function memoryCard() {
       const name = ENGINE[e.name] || e.name;
       const b = button("secondary", `Unload ${name}${e.memory ? ` · frees ${gb(e.memory)}` : ""}`, { icon: EJECT, compact: true,
         disabled: busy.has(e.name), title: busy.has(e.name) ? "Busy with a job: unload it when the job is done" : "Free this model's memory; the next job loads it again",
-        onClick: () => api.unloadEngine(e.name).then(() => toast(`${name} unloaded`)).catch((err) => toast(err.message, true)) });
+        onClick: () => api.unloadEngine(e.name).then(() => toast(`${name} unloaded`)).catch((err) => toast(`Couldn't unload ${name}: ${err.message}`, true)) });
       return b;
     }) : [h("span", { class: "mon-muted" }, "No model loaded · the next job loads one")]));
   };
@@ -311,8 +311,9 @@ function jobsCard() {
       : bad ? pill("error", { label: (({ title }) => (/didn't finish$/.test(title) ? "Failed" : title))(friendlyError(j)) })
       : pill(j);
     const where = SCREEN[screenOf(j.kind)] || "Image";
-    const acts = isWait ? [button("quiet", "", { icon: "close", title: "Stop", compact: true, attrs: { "data-act": "stop" }, onClick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) })]
+    const acts = isWait ? [button("quiet", "", { icon: "close", title: "Stop this job", compact: true, attrs: { "data-act": "stop" }, onClick: () => api.cancel(j.id).catch((e) => toast(e.message, true)) })]
       : bad ? [button("secondary", "Try again", { compact: true, attrs: { "data-act": "retry" }, onClick: () => runAgain(j, true) })]
+      : userStop(j) && !j.outputs?.length ? [button("quiet", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) })]
       : !isRun && j.outputs?.length ? [button("secondary", `Open in ${where}`, { compact: true, attrs: { "data-act": "open" }, onClick: () => openInStudio(j) }),
         button("quiet", "Run again", { compact: true, attrs: { "data-act": "again" }, onClick: () => runAgain(j, false) })]
       : [];
