@@ -1472,3 +1472,19 @@ def test_a_key_that_is_not_utf8_is_refused_with_401():
     finally:
         client.put("/api/settings", json={"share_on_network": None, "access_key": None})
     assert sent[0]["status"] == 401
+
+
+def test_a_new_access_key_refreshes_the_bonjour_announcement(monkeypatch):
+    from atelier import network, server
+
+    announced = []
+    monkeypatch.setattr(network, "_announcer", object())  # sharing is on and announced
+    monkeypatch.setattr(network, "announce", lambda port: announced.append((port, config.settings()["access_key"])))
+    monkeypatch.setattr(server, "listen_port", 7907)
+    try:
+        client.put("/api/settings", json={"access_key": "fict-key-123"})
+        assert announced == [(7907, "fict-key-123")]  # TXT key=yes from now on
+        client.put("/api/settings", json={"theme": "dark"})
+        assert len(announced) == 1
+    finally:
+        client.put("/api/settings", json={"access_key": None, "theme": None})

@@ -835,9 +835,12 @@ def get_settings():
 @app.put("/api/settings")
 async def put_settings(request: Request):
     try:
-        config.save_settings(await _body(request))
+        body = await _body(request)
+        config.save_settings(body)
     except (ValueError, OSError) as e:
         raise HTTPException(400, str(e))
+    if "access_key" in body and network._announcer and listen_port:  # the key applies at once: so does the TXT key=yes|no phones read
+        await asyncio.to_thread(network.announce, listen_port)
     return _settings_payload()
 
 
