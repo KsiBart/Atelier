@@ -61,23 +61,8 @@ svg .ac.strong { fill-opacity: .6; stroke: currentColor; }
 svg .ac.solid { fill-opacity: 1; stroke: var(--accent); }
 svg .ac-line { stroke: var(--accent); stroke-width: 3; }
 svg .knob { fill: var(--panel); }
-.mini-monitor { margin-top: auto; display: grid; gap: 8px; padding: 12px 8px 4px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--muted); -webkit-app-region: no-drag; }
-.mini-monitor .row { display: grid; grid-template-columns: 36px 1fr 66px; align-items: center; gap: 8px; }
+.mini-monitor { margin-top: auto; display: grid; gap: 8px; font-size: 12px; color: var(--muted); -webkit-app-region: no-drag; }
 .mini-monitor a { color: inherit; text-decoration: none; }
-.mm-head { display: flex; align-items: center; gap: 7px; font-weight: 600; color: var(--text) !important; font-size: 12px; margin-bottom: 2px; }
-.mm-head span { margin-left: auto; color: var(--muted); }
-.mm-head .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border); }
-.mm-head .dot.on { background: var(--ok, #4ade80); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok, #4ade80) 25%, transparent); animation: pulse 1.6s infinite; }
-@keyframes pulse { 50% { box-shadow: 0 0 0 5px transparent; } }
-.mm-job { display: grid; gap: 5px; padding: 9px 10px; margin-top: 4px; border-radius: 10px; background: var(--panel-2); border: 1px solid var(--border); }
-.mm-job:hover { border-color: var(--accent); }
-.mm-job .top { display: flex; justify-content: space-between; color: var(--text); }
-.mm-job .bar { height: 5px; }
-.mm-job small { font-size: 10.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.mm-queue { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: baseline; padding: 2px 2px 0; }
-.mm-queue b { color: var(--text); font-weight: 600; width: 100%; }
-.mm-queue a:hover { color: var(--text); }
-.mini-monitor .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
 .bar { height: 5px; background: var(--panel-2); border-radius: 99px; overflow: hidden; }
 .bar i { display: block; height: 100%; background: var(--accent-grad); border-radius: 99px; transition: width .4s; }
 
@@ -345,3 +330,34 @@ input[type=password] { width: 100%; background: var(--panel-2); border: 1px soli
 .preset-save { display: flex; gap: 6px; margin-top: 4px; }
 .preset-save input { padding: 6px 9px; }
 .preset-save .btn { padding: 6px 10px; }
+
+/* Sidebar (r3, r9): brand with a second line, a gradient marker on the active tab, the job card over 2×2 mini gauges */
+.brand { padding: 2px 6px 16px; font-size: 17px; }
+.brand b { display: block; font-weight: 650; line-height: 22px; }
+.brand small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 500; line-height: 16px; letter-spacing: 0; }
+nav a.active { background: var(--panel-2); }
+nav a.active::before { content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px; border-radius: 3px; background: linear-gradient(180deg, #8b5cf6, #ec4899 60%, #f5a65b); }
+nav a.active svg { color: var(--accent); }
+nav a:focus-visible, .mini-monitor a:focus-visible, .mm-waiting:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mm-card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 10px 11px; display: grid; gap: 7px; }
+.mm-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.mm-top { min-width: 0; color: var(--text) !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-top b { font-size: 13px; font-weight: 650; }
+.mm-time { font-variant-numeric: tabular-nums; color: var(--muted); flex: none; }
+.mm-card .bar { height: 6px; background: var(--border); }
+.mm-card .bar[hidden], .mm-foot[hidden] { display: none; }
+.mm-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.mm-model { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mm-waiting { flex: none; border: 0; background: none; padding: 0; cursor: pointer; color: var(--accent); font: inherit; font-weight: 600; }
+.mm-waiting[hidden] { display: none; }
+.mm-waiting:hover { text-decoration: underline; }
+.mm-defs { position: absolute; width: 0; height: 0; overflow: hidden; } /* not display:none: WebKit drops gradients inside it */
+.gauges { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.gauges .g { background: var(--panel-2); border: 1px solid var(--border); border-radius: 12px; padding: 8px 6px 7px; text-align: center; color: inherit; text-decoration: none; }
+.gauges .g:hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); }
+.gauges .g svg { width: 54px; height: 30px; display: block; margin: 0 auto; }
+.gauges .g path { fill: none; stroke-width: 5; stroke-linecap: round; }
+.gauges .g .track { stroke: var(--border); }
+.gauges .g .fill { stroke: url(#mm-grad); transition: stroke-dasharray .6s; }
+.gauges .g b { display: block; font-size: 15px; line-height: 18px; margin-top: 2px; color: var(--text); font-variant-numeric: tabular-nums; }
+.gauges .g span { font-size: 11.5px; font-weight: 600; color: var(--muted); }

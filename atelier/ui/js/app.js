@@ -1,7 +1,7 @@
 // Router + the always-visible mini monitor in the sidebar.
 
-import { api, boot, brandName, jobsOf, screenOf, state, subscribe } from "./store.js";
-import { duration, h, pct, toast } from "./ui.js";
+import { api, boot, brandName, jobsOf, screenOf, setting, state, subscribe } from "./store.js";
+import { h, pct, toast } from "./ui.js";
 import { avatarsView } from "./views/avatars.js";
 import { faceswapView } from "./views/faceswap.js";
 import { imageView } from "./views/image.js";
@@ -51,39 +51,74 @@ function onFinished(job) {
   toast(job.state === "error" ? `${what} failed` : `${what} ready`, job.state === "error");
 }
 
-const short = (bytes) => `${(bytes / 2 ** 30).toFixed(bytes >= 100 * 2 ** 30 ? 0 : 1)}`;
+const gig = (bytes) => Math.round(bytes / 2 ** 30);
+const clock = (job) => { const t = ((job.finished || Date.now() / 1000) - (job.started || Date.now() / 1000)) | 0; return `${(t / 60) | 0}:${String(t % 60).padStart(2, "0")}`; };
+// "Image 3 of 8 ready", "step 18/30" -> "3 / 8"; reading the model from disk -> "Loading"
+const step = (job) => /GB/.test(job.stage || "") ? "Loading" : (/(\d+)\s*(?:of|\/)\s*(\d+)/.exec(job.stage || "") || []).slice(1).join(" / ") || job.stage || "Starting";
+const modelName = (id) => state.models.find((m) => m.id === id)?.name || id;
 
-function left(job) {
-  if (!job.started || job.progress < 0.05) return "";
-  const spent = Date.now() / 1000 - job.started;
-  const rest = spent * (1 - job.progress) / job.progress;
-  return rest < 60 ? ` · ~${Math.max(1, rest | 0)}s left` : ` · ~${Math.round(rest / 60)}m left`;
+// Sidebar footer: the job card (what runs, its step and time, how many wait ›) over a 2×2 of mini gauges. Built once
+// and updated in place every second, so keyboard focus and a click in progress survive the ticks.
+const ARC = 69.1; // length of the gauge's half circle (r 22)
+const mm = (() => {
+  const title = h("b"), time = h("span", { class: "mm-time" }), fill = h("i"), model = h("span", { class: "mm-model" });
+  const top = h("a", { class: "mm-top" }, title);
+  const row = h("div", { class: "mm-row" }, top, time);
+  const bar = h("div", { class: "bar" }, fill);
+  const waiting = h("button", { class: "mm-waiting", onclick: () => openQueue() });
+  const foot = h("div", { class: "mm-foot" }, model, waiting);
+  const card = h("div", { class: "mm-card" }, row, bar, foot);
+  const gauge = (name) => {
+    const el = h("a", { class: "g", href: "#monitor" });
+    el.innerHTML = `<svg viewBox="0 0 54 30" aria-hidden="true"><path d="M5 27a22 22 0 0 1 44 0" class="track"/><path d="M5 27a22 22 0 0 1 44 0" class="fill" stroke-dasharray="0 80"/></svg><b></b><span>${name}</span>`;
+    return el;
+  };
+  const g = { gpu: gauge("GPU"), vram: gauge("VRAM"), ram: gauge("RAM"), cpu: gauge("CPU") };
+  const defs = h("span", { class: "mm-defs", html: '<svg width="0" height="0" aria-hidden="true"><defs><linearGradient id="mm-grad" x1="0" x2="1"><stop offset="0" stop-color="#8b5cf6"/><stop offset=".6" stop-color="#ec4899"/><stop offset="1" stop-color="#f5a65b"/></linearGradient></defs></svg>' });
+  document.getElementById("mini-monitor").replaceChildren(defs, card, h("div", { class: "gauges" }, Object.values(g)));
+  return { title, time, fill, model, top, row, bar, foot, waiting, card, g };
+})();
+
+function setGauge(el, frac, value, label) {
+  el.querySelector(".fill").setAttribute("stroke-dasharray", `${(Math.max(0, Math.min(1, frac)) * ARC).toFixed(1)} 80`);
+  el.querySelector("b").textContent = value;
+  el.querySelector("span").textContent = label;
+  el.title = el.ariaLabel = `${label.split(" · ")[0]} ${value}${label.includes("·") ? ` of ${label.split(" · ")[1]} G` : ""} · open Monitor`;
 }
 
-// Sidebar: the machine at a glance, then what is running and what waits. Click a job to open its screen.
 function miniMonitor() {
   const s = state.system;
-  if (!s) return;
   const jobs = jobsOf();
   const running = jobs.filter((j) => j.state === "running").reverse();
-  const waiting = jobs.filter((j) => j.state === "queued").reverse();
-  const meter = (label, frac, text) => h("div", { class: "row" }, h("span", {}, label), h("div", { class: "bar" }, h("i", { style: `width:${pct(Math.min(1, frac))}` })), h("span", {}, text));
-  const busy = running.length + waiting.length;
-  document.getElementById("mini-monitor").replaceChildren(...[
-    h("a", { class: "mm-head", href: "#monitor", title: "Open Monitor" },
-      h("i", { class: `dot${running.length ? " on" : ""}` }), running.length ? `Working${busy > 1 ? ` · ${busy} jobs` : ""}` : "Idle", h("span", {}, "›")),
-    meter("GPU", (s.gpu_util ?? 0) / 100, `${s.gpu_util ?? 0}%`),
-    meter("VRAM", (s.gpu_mem_used ?? 0) / s.gpu_limit, `${short(s.gpu_mem_used ?? 0)}/${short(s.gpu_limit)}G`),
-    meter("RAM", s.ram_used / s.ram_total, `${short(s.ram_used)}/${short(s.ram_total)}G`),
-    meter("CPU", (s.cpu_percent ?? 0) / 100, `${Math.round(s.cpu_percent ?? 0)}%`),
-    ...running.map((j) => h("a", { class: "mm-job", href: `#${screenOf(j.kind)}`, title: j.params.prompt || "" },
-      h("div", { class: "top" }, h("b", {}, label(j.kind)), h("span", {}, pct(j.progress))),
-      h("div", { class: "bar" }, h("i", { style: `width:${pct(j.progress)}` })),
-      h("small", {}, `${j.stage || "Starting"} · ${duration(j)}${left(j)}`))),
-    waiting.length > 0 && h("div", { class: "mm-queue" }, h("b", {}, `${waiting.length} waiting`),
-      waiting.slice(0, 3).map((j, n) => h("a", { href: `#${screenOf(j.kind)}`, title: j.params.prompt || "" }, `${n + 1}. ${label(j.kind)}`)),
-      waiting.length > 3 && h("small", {}, `+${waiting.length - 3} more`)),
-  ].filter(Boolean)); // replaceChildren would print false as text
+  const waiting = jobs.filter((j) => j.state === "queued").length;
+  const j = running[0];
+  mm.card.classList.toggle("idle", !j);
+  mm.title.textContent = j ? `${label(j.kind)} · ${step(j)}` : "Idle";
+  mm.time.textContent = j ? clock(j) : waiting ? "" : "Queue empty";
+  const home = j ? mm.foot : mm.row; // idle: "n waiting ›" moves up beside "Idle"
+  if (mm.waiting.parentNode !== home) home.append(mm.waiting); // only on a change: moving it every tick would drop its focus
+  mm.foot.hidden = !j;
+  mm.top.href = j ? `#${screenOf(j.kind)}` : "#monitor";
+  mm.top.title = j ? j.params.prompt || "" : "Open Monitor";
+  mm.bar.hidden = !j;
+  mm.fill.style.width = j ? pct(j.progress) : "0";
+  mm.model.textContent = j ? modelName(j.model) + (running.length > 1 ? ` · +${running.length - 1} running` : "") : "";
+  mm.waiting.textContent = waiting ? `${waiting} waiting ›` : "Queue ›";
+  mm.waiting.hidden = !j && !waiting;
+  mm.waiting.title = "Open the queue: reorder or cancel jobs";
+  if (!s) return;
+  setGauge(mm.g.gpu, (s.gpu_util ?? 0) / 100, `${s.gpu_util ?? 0}%`, "GPU");
+  setGauge(mm.g.vram, (s.gpu_mem_used ?? 0) / s.gpu_limit, `${gig(s.gpu_mem_used ?? 0)} G`, `VRAM · ${gig(s.gpu_limit)}`);
+  setGauge(mm.g.ram, s.ram_used / s.ram_total, `${gig(s.ram_used)} G`, `RAM · ${gig(s.ram_total)}`);
+  setGauge(mm.g.cpu, (s.cpu_percent ?? 0) / 100, `${Math.round(s.cpu_percent ?? 0)}%`, "CPU");
+}
+
+// The queue: Monitor for now
+function openQueue() { location.hash = "monitor"; }
+
+// The brand block's second line: where this copy runs
+function brandLine() {
+  document.getElementById("brandLine").textContent = setting("share_on_network") ? "On this Mac · shared" : "On this Mac";
 }
 
 // A dot on Settings when a new release is out, on Models when a model has news.
@@ -100,6 +135,7 @@ function badges() {
 
 window.addEventListener("hashchange", route);
 subscribe((w) => w === "updates" && badges());
+subscribe((w) => w === "settings" && brandLine());
 subscribe((w) => (w === "system" || w === "jobs") && miniMonitor());
 subscribe((w) => {
   if (w?.finished) onFinished(w.finished);
@@ -123,5 +159,5 @@ async function crashNotice() {
 boot().then(() => {
   // App Store-restricted features switched off in brand/features.json disappear from the sidebar
   document.querySelector('nav a[data-view="faceswap"]').hidden = state.features?.face_swap === false;
-  route(); badges(); crashNotice();
+  route(); badges(); crashNotice(); brandLine(); miniMonitor();
 });
