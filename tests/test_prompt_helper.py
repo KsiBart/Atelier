@@ -265,6 +265,12 @@ def test_a_small_overrun_keeps_the_clips_sound():
     assert "hear" in prompt_helper.clean(text, "video")
 
 
+def test_this_macs_own_name_is_local(monkeypatch):
+    monkeypatch.setattr(socket, "gethostname", lambda: "Mac-Studio.local")
+    assert prompt_helper.is_local("http://Mac-Studio.local:47911/v1") and prompt_helper.is_local("http://mac-studio:1/v1")
+    assert not prompt_helper.is_local("http://Other-Mac.local:47911/v1")
+
+
 def test_this_macs_own_lan_address_is_local(monkeypatch):
     import psutil
 

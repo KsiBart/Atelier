@@ -11,6 +11,7 @@ import http.client
 import ipaddress
 import json
 import re
+import socket
 import time
 import urllib.error
 import urllib.parse
@@ -66,8 +67,8 @@ class HelperError(Exception):
 def is_local(address: str) -> bool:
     """On this Mac: localhost, a loopback address or one of this Mac's own addresses (its LAN address too)."""
     host = urllib.parse.urlsplit(address).hostname or ""
-    if host == "localhost":
-        return True
+    if host == "localhost" or host.lower().removesuffix(".local") == socket.gethostname().lower().removesuffix(".local"):
+        return True  # this Mac's own name, as Mac-Studio.local
     try:
         ip = ipaddress.ip_address(host)
     except ValueError:
