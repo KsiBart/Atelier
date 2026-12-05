@@ -184,6 +184,8 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
         return [h("div", { class: `thumb${j.outputs.length > 1 ? " stack" : ""}${j.id === sel?.id ? " sel" : ""}${j.kind === "remove_background" ? " cutout" : ""}`, title: j.params.prompt || "",
           onclick: pick, ondblclick: () => lightbox(j, { onReuse, index: 0 }) },
           thumb(j.outputs[0]),
+          j.id === sel?.id && h("span", { class: "check", "aria-label": "Shown" }),
+          !busy && h("span", { class: "badge meta" }, `${ago(j.finished || j.created)} · ${shortModel(j.model)}`),
           badge(j),
           j.kind === "remove_background" && h("span", { class: "badge" }, "Background removed"),
           j.outputs.length > 1 && h("span", { class: "count" }, j.outputs.length),
@@ -208,10 +210,11 @@ export function studio(kind, controls, { onReuse, onInput, cleanup } = {}) {
     if (what === "jobs" || what?.finished) render();
   });
   render();
+  const tick = setInterval(render, 60000); // the strip's "2 min" ages move on
   if (opened) onReuse?.(opened);
   if (input) { onInput?.(input); toast("Result added as input"); }
   const root = h("div", { class: "studio" }, controls, h("section", { class: "canvas" }, stage, strip));
-  root.cleanup = () => { off(); cleanup?.(); document.removeEventListener("keydown", keys); };
+  root.cleanup = () => { off(); cleanup?.(); clearInterval(tick); document.removeEventListener("keydown", keys); };
   return root;
 }
 
@@ -306,6 +309,11 @@ export function promptChips(kind, form, sizes, rebuild, { style = true, tries = 
 // The Generate button's label, with its shortcut inside
 export const goLabel = (btn, text) => { btn.replaceChildren(text, h("kbd", { "aria-hidden": "true" }, "⌘↩")); btn.setAttribute("aria-keyshortcuts", "Meta+Enter"); };
 
+// A model's short name for a result tile: "Qwen-Image 2.1" -> Qwen, "… Turbo" -> Turbo, "LTX-2.5" -> LTX, "SeedVR2 7B" -> SeedVR2
+export function shortModel(id) {
+  const words = (state.models.find((m) => m.id === id)?.name || id).split(" ");
+  return words.length > 1 && !/^[\d.]+[BM]?$/i.test(words.at(-1)) ? words.at(-1) : words[0].split("-")[0];
+}
 const ago = (t) => { const s = Date.now() / 1000 - t; return s < 60 ? "now" : s < 3600 ? `${(s / 60) | 0} min` : s < 86400 ? `${(s / 3600) | 0} h` : `${(s / 86400) | 0} d`; };
 export { ago };
 
