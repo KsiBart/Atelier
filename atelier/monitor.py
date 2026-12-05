@@ -77,7 +77,7 @@ def snapshot() -> dict:
     loaded = engines.loaded()
     gpu = _gpu()
     # macOS's IOAccelerator counter misses MLX buffers; never report less than our own engines hold.
-    gpu["gpu_mem_used"] = max(gpu.get("gpu_mem_used", 0), sum(e["memory"] or 0 for e in loaded))
+    gpu["gpu_mem_used"] = max(gpu.get("gpu_mem_used", 0), engines.held(loaded))
     return {
         "cpu_percent": psutil.cpu_percent(),
         "ram_total": vm.total,
@@ -89,7 +89,7 @@ def snapshot() -> dict:
         "home": str(config.HOME),
         "models_dir": str(config.MODELS),
         "models_free": _disk_usage(config.MODELS).free,
-        "memory": memory_split(vm.total, vm.total - vm.available, getattr(vm, "wired", 0), rss, sum(e["memory"] or 0 for e in loaded)),
+        "memory": memory_split(vm.total, vm.total - vm.available, getattr(vm, "wired", 0), rss, engines.held(loaded)),
         "engines": loaded,
         **gpu,
     }

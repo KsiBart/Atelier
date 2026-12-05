@@ -105,6 +105,14 @@ def on_own_thread(name: str, fn, *args):
     return pool.submit(fn, *args).result()
 
 
+MLX = ("mlx_image", "mlx_upscale")  # engines on the process's one MLX allocator
+
+
+def held(engines_: list[dict]) -> int:
+    """GPU memory loaded() engines hold together: the shared MLX figure counted once."""
+    return sum(e["memory"] or 0 for e in engines_ if e["name"] not in MLX) + max((e["memory"] or 0 for e in engines_ if e["name"] in MLX), default=0)
+
+
 def loaded() -> list[dict]:
     """Engines holding weights right now, with the GPU memory their framework reports. Never imports a framework."""
     import sys
@@ -112,7 +120,7 @@ def loaded() -> list[dict]:
     out = []
     for name in _loaded:
         mem = None
-        if name in ("mlx_image", "mlx_upscale") and "mlx.core" in sys.modules:
+        if name in MLX and "mlx.core" in sys.modules:  # one counter for the whole process: each MLX engine shows the total
             mx = sys.modules["mlx.core"]
             mem = mx.get_active_memory() + mx.get_cache_memory()  # freed buffers MLX keeps still count in the footprint
         else:  # torch's MPS counters wait for the engine's GPU work: never call them from the Monitor's thread

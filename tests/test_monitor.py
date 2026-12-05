@@ -43,3 +43,11 @@ def test_an_mlx_engines_memory_counts_mlxs_cache_too(monkeypatch):
     wait(client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "x"}}).json()["id"])
     monkeypatch.setitem(sys.modules, "mlx.core", types.SimpleNamespace(get_active_memory=lambda: 30 * GB, get_cache_memory=lambda: 60 * GB))
     assert next(e for e in engines.loaded() if e["name"] == "mlx_image")["memory"] == 90 * GB
+
+
+def test_two_mlx_engines_share_one_counter_and_count_once(monkeypatch):
+    two = [{"name": "mlx_image", "memory": 48 * GB}, {"name": "mlx_upscale", "memory": 48 * GB}, {"name": "ltx_video", "memory": 5 * GB}]
+    monkeypatch.setattr(engines, "loaded", lambda: two)
+    monkeypatch.setattr(monitor, "_gpu", lambda: {"gpu_mem_used": 0})
+    s = monitor.snapshot()
+    assert s["gpu_mem_used"] == 53 * GB and (s["memory"]["app"] == 53 * GB or s["memory"]["app"] == s["ram_used"])
