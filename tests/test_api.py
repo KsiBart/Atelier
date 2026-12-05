@@ -1432,6 +1432,24 @@ def test_undoing_a_partial_trash_after_a_later_one_emptied_the_run(monkeypatch, 
     assert client.post(f"/api/jobs/{job['id']}/untrash", json={"undo": t2["undo"]}).json()["outputs"] == job["outputs"]
 
 
+def test_a_job_read_as_done_already_has_its_finish_time_and_length(monkeypatch):
+    from atelier import jobs
+
+    seen = []
+
+    def add(job):  # the poster and length step, which decodes the video
+        seen.append(job.state)
+        time.sleep(0.3)
+        job.params["duration"] = 4.0
+        return True
+
+    monkeypatch.setattr(jobs.posters, "add", add)
+    job = client.post("/api/jobs", json={"kind": "image", "model": "qwen-image-2.1", "params": {"prompt": "poll"}}).json()
+    while (j := client.get(f"/api/jobs/{job['id']}").json())["state"] in ("queued", "running"):
+        time.sleep(0.02)
+    assert seen == ["running"] and j["state"] == "done" and j["finished"] and j["params"]["duration"] == 4.0
+
+
 def test_presets_refuse_non_finite_numbers_and_never_drop_a_bad_kind_list():
     from atelier import server
 

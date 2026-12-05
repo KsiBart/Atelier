@@ -295,7 +295,8 @@ class Queue:
             try:
                 outputs = self._run(job)
                 job.outputs = [rel for p in outputs if (config.OUTPUTS / (rel := str(p.relative_to(config.OUTPUTS)))).exists()]  # not images deleted meanwhile
-                job.state, job.progress = "done", 1.0
+                posters.add(job)  # while still running: a poll that sees done also sees params.duration (and the history line has it)
+                job.finished, job.state, job.progress = time.time(), "done", 1.0  # finished first: whoever reads done reads it too
             except Cancelled:
                 if job.state != "error":  # an error here: stop_unfinished ended it and recorded why
                     job.state = "cancelled"  # images finished before the cancel stay in job.outputs
@@ -303,8 +304,6 @@ class Queue:
                 job.state, job.error = "error", friendly_error(e)
                 (config.LOGS / f"job-{job.id}.log").write_text(traceback.format_exc())
                 crashlog.log.error("job %s failed", job.id, exc_info=True)
-            if job.state == "done":
-                posters.add(job)  # before _finish, so params.duration is in the history line
             if job.id in self._deleted:  # deleted while it ran: images it saved since go too, and it stays gone
                 for rel in job.outputs:
                     _unlink(rel)
