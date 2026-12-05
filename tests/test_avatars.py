@@ -415,3 +415,17 @@ def test_minors_block_reads_the_avatars_name_and_description_and_the_record_afte
     assert client.patch(f"/api/avatars/{sailor['id']}", json={"description": "a teen sailor"}).status_code == 200
     assert client.patch(f"/api/avatars/{sailor['id']}", json={"name": "nsfw"}).status_code == 400
     assert client.get(f"/api/avatars/{sailor['id']}").json()["name"] == "Sam"
+
+
+def test_parallel_deletes_of_one_avatar_give_one_200_and_404s(monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+
+    from fastapi.testclient import TestClient
+
+    a = client.post("/api/avatars", json={"name": "Twice", "photos": [png()]}).json()["avatar"]
+    real = avatars.delete
+    monkeypatch.setattr(avatars, "delete", lambda i: (__import__("time").sleep(0.05), real(i)))  # widen the race
+    loose = TestClient(server.app, raise_server_exceptions=False)
+    with ThreadPoolExecutor(8) as pool:
+        codes = sorted(pool.map(lambda _: loose.delete(f"/api/avatars/{a['id']}").status_code, range(8)))
+    assert codes == [200] + [404] * 7

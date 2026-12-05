@@ -770,12 +770,16 @@ async def draw_avatar(avatar_id: str, request: Request):
     return _draw(a, body)
 
 
+_deleting = threading.Lock()  # check and delete in one go: parallel deletes of one avatar get one 200, then 404s
+
+
 @app.delete("/api/avatars/{avatar_id}")
 def delete_avatar(avatar_id: str):
-    a = _avatar(avatar_id)
-    if any(j.state in ("queued", "running") and a["id"] in avatars.team(j.params) for j in queue.jobs.values()):
-        raise HTTPException(409, "a job is using this avatar; cancel it or wait")
-    avatars.delete(a["id"])
+    with _deleting:
+        a = _avatar(avatar_id)
+        if any(j.state in ("queued", "running") and a["id"] in avatars.team(j.params) for j in queue.jobs.values()):
+            raise HTTPException(409, "a job is using this avatar; cancel it or wait")
+        avatars.delete(a["id"])
     return {"ok": True}
 
 
