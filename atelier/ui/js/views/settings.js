@@ -457,7 +457,7 @@ export function settingsView() {
         const sub = r.classList.contains("set-sub"); // a notice under a row follows that row
         const on = sub ? !r.previousElementSibling?.classList.contains("s-out") && !!r.previousElementSibling : whole || r.textContent.toLowerCase().includes(q);
         r.classList.toggle("s-out", !on);
-        if (on && !sub) { n++; r.querySelectorAll(".name, .hint").forEach((x) => mark(x, q)); }
+        if (on && !sub) { n++; r.querySelectorAll(".name, .hint").forEach((x) => mark(x, q)); r.querySelectorAll("details:has(mark)").forEach((d) => (d.open = true)); } // a word found in a closed "Why…" shows
       }
       pane.querySelectorAll(".set-group").forEach((g) => g.classList.toggle("s-out", !g.querySelector(".set-row:not(.s-out)")));
       pane.querySelectorAll(".set-gh").forEach((t) => t.classList.toggle("s-out", !!t.nextElementSibling?.classList.contains("s-out")));
