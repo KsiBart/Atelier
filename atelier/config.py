@@ -113,6 +113,11 @@ DEFAULT_SETTINGS = {
     # updates
     "check_updates": True,  # look for a new release on GitHub at launch and every 6 h (no download until asked)
     "check_model_updates": True,  # look for new weights of installed models and new releases from model publishers
+    # prompt helper (prompt_helper.py): an OpenAI-compatible chat server rewrites prompts; off = no Enhance button
+    "prompt_helper": False,
+    "prompt_helper_url": "http://127.0.0.1:47831/v1",  # this Mac (Strata); any other host is sent the prompt text
+    "prompt_helper_model": "",  # "" = the first model the server has loaded
+    "prompt_helper_timeout": 60,  # seconds to wait for an answer
 }
 
 CHOICES = {
@@ -210,6 +215,18 @@ def save_settings(values: dict) -> dict:
             value = int(value)
             if not 1 <= value <= 3:
                 raise ValueError("parallel jobs: 1 to 3 (one per engine)")
+        elif key == "prompt_helper_url":
+            from .prompt_helper import check_address
+
+            value = check_address(value)
+        elif key == "prompt_helper_model":
+            value = str(value).strip()
+            if len(value) > 200:
+                raise ValueError("prompt helper model: up to 200 characters")
+        elif key == "prompt_helper_timeout":
+            value = int(value)
+            if not 1 <= value <= 600:
+                raise ValueError("prompt helper wait: 1 to 600 seconds")
         elif key == "access_key":
             value = str(value).strip()
             if len(value) > 128 or not value.isprintable() or " " in value:
