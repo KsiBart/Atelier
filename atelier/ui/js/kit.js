@@ -8,7 +8,7 @@
 //   makeRow(btn, reason) -> <div>          the Make button with its one-line reason under it;
 //       row.setReason(text, disabled): "Install a video model first" (disabled) or "One job is running · this one joins the queue".
 //   icon(name) -> <span>                    ICONS: more, download, trash, stop, queue, alert, close, plus, image, video, face,
-//       upscale, cutout, extend, edit, animate, refine, swap, copy, finder, reuse, info, chevron
+//       upscale, cutout, extend, edit, animate, refine, swap, copy, finder, reuse, info, chevron, sparkle
 //   moreMenu(items, opts) -> <button>      the ⋯ icon button ("More"). items: [{label, icon, run, kbd, title, disabled, danger, href}]
 //       or "-" for a separator, or a function returning that list (read when it opens). opts {trash, remove, compact, label}:
 //       trash: run | {run, disabled, title} adds "Move to Trash ⌘⌫" last, separated, red (files; follow with trashResult's
@@ -66,6 +66,7 @@ export const ICONS = {
   reuse: svg('<path d="M4 12a8 8 0 1 0 3-6.2M4 4v4h4"/>'),
   info: svg('<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
   chevron: svg('<path d="m6 9 6 6 6-6"/>'),
+  sparkle: svg('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M5.6 5.6l2.5 2.5M15.9 15.9l2.5 2.5M5.6 18.4l2.5-2.5M15.9 8.1l2.5-2.5"/>'), // the prompt helper
   play: svg('<path d="M8 5.5v13l10.5-6.5z" fill="currentColor" stroke="none"/>'),
   pause: svg('<path d="M8.5 5.5v13M15.5 5.5v13" stroke-width="3"/>'),
   sound: svg('<path d="M4 10v4h4l5 4V6L8 10z"/><path d="M16.5 8.5a5 5 0 0 1 0 7"/>'),

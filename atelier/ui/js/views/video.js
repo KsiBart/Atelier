@@ -3,6 +3,7 @@ import { ago, aspectOf, avatarPicker, fit, generate, modelPicker, plainPrompt, p
 import { api, jobsOf, state, subscribe, teamOf } from "../store.js";
 import { button, icon, makeRow, missingModel, modelName, rovingFocus, statusText } from "../kit.js";
 import { openQueue } from "./queue.js";
+import { enhancer } from "./enhance.js";
 
 const SIZES = { "16:9": [1280, 704], "9:16": [704, 1280], "1:1": [960, 960], "3:2": [768, 512] };
 const LENGTHS = [3, 5, 8, 10]; // seconds; [URGENT] fixed steps instead of the 2-10 s slider (ux2 board 2, v1)
@@ -183,6 +184,8 @@ export function videoView() {
         examples));
   };
 
+  const enh = enhancer("video", { get: () => form.prompt, model: () => form.model, hidden: () => !installedVideo().length,
+    set: (text) => { form.prompt = text; build(); controls.querySelector("textarea")?.focus(); } });
   const build = () => {
     const focusKey = controls.contains(document.activeElement) ? document.activeElement.dataset.k : null;
     const ready = installedVideo().length > 0;
@@ -214,7 +217,7 @@ export function videoView() {
         h("p", { class: "sub" }, av && !form.image ? `${av} in a short clip with sound. A start frame of them in the scene is drawn first (about a minute).` : "Short clips with sound, from a prompt or a start image.")),
       h("div", { class: "vform", inert: !ready, "aria-disabled": String(!ready) },
         ready && modelPicker("video", Object.assign(form, { onModel: build })),
-        h("div", { class: "field" }, h("label", {}, "Prompt"), withPeople(form, prompt), promptChips("video", form, SIZES, build, { style: false })),
+        h("div", { class: "field" }, h("div", { class: "label-row" }, h("label", {}, "Prompt"), enh.button), withPeople(form, prompt), promptChips("video", form, SIZES, build, { style: false })),
         h("div", { class: "field" }, h("label", {}, "Start image", h("span", { class: "opt" }, "optional")), startImage(pickImage)),
         people,
         h("div", { class: "field clip" }, h("label", {}, "Clip"),
@@ -232,6 +235,7 @@ export function videoView() {
         recent),
     ].filter(Boolean));
     showFoot();
+    enh.refresh();
     if (focusKey) controls.querySelector(`[data-k="${CSS.escape(focusKey)}"]`)?.focus();
   };
   go.onclick = () => {
@@ -251,7 +255,8 @@ export function videoView() {
   });
   const root = studio("video", controls, {
     onReuse: reuse,
-    cleanup: () => { off(); recent.cleanup(); },
+    cleanup: () => { off(); recent.cleanup(); enh.cleanup(); },
+    overlay: enh.card,
     onInput: (p) => {  // a start image from another screen keeps its own shape
       Object.assign(form, { image: p.image, aspect: p.aspect });
       original();

@@ -157,7 +157,8 @@ export function restore(form, params, sizes = {}) {
 // Face Swap's own options: actions (its result toolbar, see resultActions); tile(job) -> {info: [nodes], label} for its
 // strip tiles (instead of the age · model badge); line({sel, running, active, waiting}) -> a slim line under the picture
 // instead of the floating progress card; busy and empty as in look.
-export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, actions, tile, busy, line, empty } = {}) {
+// overlay: an element kept over the canvas across renders (the prompt helper's compare card, views/enhance.js).
+export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, actions, tile, busy, line, empty, overlay } = {}) {
   look = { empty, busy, ...look };
   const opened = toOpen && screenOf(toOpen.job.kind) === kind ? toOpen : null;
   const input = toUse?.kind === kind ? toUse.input : null;
@@ -329,7 +330,7 @@ export function studio(kind, controls, { onReuse, onInput, cleanup, look = {}, a
   const tick = setInterval(render, 60000); // the strip's "2 min" ages move on
   if (opened) onReuse?.(opened.job);
   if (input) { onInput?.(input); toast("Result added as input"); }
-  const root = h("div", { class: `studio studio-${kind}` }, controls, h("section", { class: "canvas" }, stage, bar, strip));
+  const root = h("div", { class: `studio studio-${kind}` }, controls, h("section", { class: "canvas" }, stage, bar, strip, overlay));
   root.cleanup = () => { off(); cleanup?.(); clearInterval(tick); document.removeEventListener("keydown", keys); };
   return root;
 }

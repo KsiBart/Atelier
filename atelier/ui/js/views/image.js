@@ -2,6 +2,7 @@ import { state } from "../store.js";
 import { dropZone, h, slider } from "../ui.js";
 import { aspectOf, avatarPicker, fit, generate, goLabel, modelPicker, plainPrompt, promptChips, recentPanel, restore, studio, teamNames, withPeople, withStyle } from "./studio.js";
 import { teamOf } from "../store.js";
+import { enhancer } from "./enhance.js";
 
 const SIZES = { "1:1": [1024, 1024], "4:3": [1184, 880], "3:4": [880, 1184], "16:9": [1360, 768], "9:16": [768, 1360], "2K": [2048, 2048] };
 
@@ -26,6 +27,8 @@ export function imageView() {
   const reuse = (job) => { restore(form, { edit_image: null, style: "", ...job.params, prompt: plainPrompt(job.params), ...(job.params.extend && { image: null }), avatars: teamOf(job.params), model: job.model }, SIZES); measure(build); build(); };
   const recent = recentPanel("image", form, SIZES, { reuse, rebuild: () => build(),
     settings: () => ({ width: form.width, height: form.height, count: form.count, steps: form.steps, guidance: form.guidance, style: form.style || null }) });
+  const enh = enhancer("image", { get: () => form.prompt, model: () => form.model, hidden: () => !!form.edit_image,
+    set: (text) => { form.prompt = text; build(); controls.querySelector("textarea")?.focus(); } });
   const build = () => {
     const picker = modelPicker("image", Object.assign(form, { onModel: build }));
     const m = state.models.find((x) => x.id === form.model);
@@ -63,7 +66,7 @@ export function imageView() {
         : av ? `${av} in any scene: describe where, what they wear and do.` : m ? m.description : "Text to image"),
       picker,
       avatarPicker(form, build),
-      h("div", { class: "field" }, h("label", {}, edit ? "What to change" : av ? "Scene" : "Prompt"), withPeople(form, prompt),
+      h("div", { class: "field" }, h("div", { class: "label-row" }, h("label", {}, edit ? "What to change" : av ? "Scene" : "Prompt"), enh.button), withPeople(form, prompt),
         !edit && promptChips("image", form, SIZES, build, { tries: !av })),
       h("div", { class: "field" }, h("label", {}, av ? "Into a photo (optional)" : "Start from a photo (optional)"), photo),
       !edit && h("div", { class: "field" }, h("label", {}, "Shape", h("output", {}, `${form.width}×${form.height}`)), h("div", { class: "chips" }, ratios)),
@@ -83,6 +86,7 @@ export function imageView() {
       recent,
     ].filter(Boolean));
     if (refocus) controls.querySelector(`[data-k="${refocus}"]`)?.focus();
+    enh.refresh();
   };
   go.onclick = () => {
     const { negative_prompt, width, height, steps, guidance, seed, count, strength, edit_image } = form;
@@ -96,7 +100,8 @@ export function imageView() {
   build();
   return studio("image", controls, {
     onReuse: reuse,
-    cleanup: recent.cleanup,
+    cleanup: () => { recent.cleanup(); enh.cleanup(); },
+    overlay: enh.card,
     onInput: (p) => { // Refine in Image (image to image again) or Edit in Image (the result as the photo to edit)
       if (p.image) advanced = true; // Refine: the start image sits under Advanced, so show it
       restore(form, { edit_image: null, avatars: [], ...p }, SIZES); measure(build); build();

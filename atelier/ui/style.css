@@ -1308,3 +1308,39 @@ dialog.av-sheet:not([open]) { display: none; }
 .av-card.draft .av-acts { gap: 4px; }
 .av-card { container-type: inline-size; }
 @container (max-width: 330px) { .av-card.draft .av-acts .bt svg { display: none; } } /* Keep / Draw again / Someone else stay on one line at 1280 */
+
+/* ── Prompt helper (board "Proposed v2 · Prompt helper", views/enhance.js): Enhance on the Prompt label row, the
+   compare card over the canvas (yours unchanged | the helper's, added words underlined), one card for every state ── */
+.label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: -6px 0; }
+.bt-enhance { color: var(--accent); font-weight: 600; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.bt-enhance:hover { color: var(--accent); background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.bt-enhance[hidden] { display: none; }
+.canvas { position: relative; }
+.enh-card { position: absolute; z-index: 6; top: 20px; left: 28px; right: 28px; max-width: 780px; max-height: calc(100% - 150px); margin: 0 auto; display: flex; flex-direction: column; overflow: auto;
+  background: var(--panel); border: 1px solid var(--border); border-radius: var(--radius); box-shadow: 0 30px 80px -24px #000c; }
+.enh-card[hidden] { display: none; }
+.enh-head { display: flex; align-items: center; gap: 10px; padding: 12px 12px 12px 16px; border-bottom: 1px solid var(--border); }
+.enh-head > svg { width: 16px; height: 16px; flex: none; color: var(--accent); }
+.enh-head h3 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 650; white-space: nowrap; }
+.enh-meta { flex: 1; min-width: 0; font-size: 12.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+.enh-body { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; }
+.enh-body > p { margin: 0; line-height: 20px; }
+.enh-note { color: var(--muted); font-size: 12.5px; }
+.enh-body .enh-note { font-size: 12.5px; }
+.enh-yours { color: var(--muted); font-size: 13px; }
+.enh-skel { display: flex; flex-direction: column; gap: 9px; }
+.enh-skel i { display: block; height: 10px; border-radius: 5px; background: var(--panel-2); animation: pill-pulse 1.4s ease-in-out infinite; }
+.enh-skel i:nth-child(2) { width: 82%; } .enh-skel i:nth-child(3) { width: 90%; } .enh-skel i:nth-child(4) { width: 60%; }
+@media (prefers-reduced-motion: reduce) { .enh-skel i { animation: none; } }
+.enh-warn { display: flex; gap: 10px; align-items: flex-start; margin: 0; padding: 9px 12px; font-size: 13px; line-height: 18px; border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); border-radius: 10px; background: color-mix(in srgb, var(--warn) 8%, transparent); }
+.enh-warn svg { width: 16px; height: 16px; flex: none; margin-top: 1px; color: var(--warn); }
+.enh-cols { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); margin: -14px -16px; }
+.enh-warn + .enh-cols, .enh-warn ~ .enh-cols { margin-top: 0; border-top: 1px solid var(--border); }
+.enh-col { padding: 14px 16px; min-width: 0; }
+.enh-col + .enh-col { border-left: 1px solid var(--border); background: color-mix(in srgb, var(--panel-2) 45%, var(--panel)); }
+.enh-col p { margin: 0; line-height: 21px; overflow-wrap: anywhere; }
+.enh-label { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 12.5px; font-weight: 600; color: var(--muted); }
+.enh-text u { text-decoration: underline; text-decoration-color: var(--accent); text-decoration-thickness: 1.5px; text-underline-offset: 3px; }
+.enh-foot { display: flex; align-items: center; gap: 8px; padding: 10px 12px 10px 16px; border-top: 1px solid var(--border); }
+.enh-foot .enh-note { margin-left: auto; }
+.enh-card[data-state="loading"] .enh-foot .enh-note { margin-left: auto; }
